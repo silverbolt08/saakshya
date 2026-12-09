@@ -20,9 +20,14 @@ class Base(DeclarativeBase):
     pass
 
 
+SQLITE_BUSY_TIMEOUT_S = 30
+
+
 def make_engine(db_url: str) -> Engine:
-    engine = create_engine(db_url)
-    if engine.dialect.name == "sqlite":
+    is_sqlite = db_url.startswith("sqlite")
+    connect_args = {"timeout": SQLITE_BUSY_TIMEOUT_S} if is_sqlite else {}
+    engine = create_engine(db_url, connect_args=connect_args)
+    if is_sqlite:
 
         @event.listens_for(engine, "connect")
         def _sqlite_pragmas(dbapi_conn, _record) -> None:

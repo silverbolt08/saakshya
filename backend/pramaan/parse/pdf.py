@@ -37,15 +37,23 @@ def parse_document(
     document: Document,
     ocr: Callable[[Path], OcrResult] | None = None,
 ) -> list[Page]:
-    """Parse a PDF into Page rows; never raises.
+    """Parse a PDF into Page rows; never raises for parse failures.
 
-    Must be called with a clean session (no pending uncommitted work): this function
-    commits on success, and rolls back then commits on failure.
+    Must be called with a clean session (no pending uncommitted work). Rendering and OCR
+    run with no open transaction (so the SQLite write lock is never held while a slow
+    page is OCR'd); the results are then written in one short transaction and committed.
+    On failure the session is rolled back and the failure is recorded and committed.
     """
-    document.parse_status = ParseStatus.parsing
-    document.parse_error = None
+    doc_id, storage_path = document.id, document.storage_path
+    session.commit()  # end any read transaction before the slow, DB-free extraction
     try:
-        pages = _parse(session, settings, document, ocr)
+        pages, page_count = _extract(settings, doc_id, storage_path, ocr)
+        session.execute(delete(Page).where(Page.document_id == doc_id))
+        session.add_all(pages)
+        document.page_count = page_count
+        document.parse_status = ParseStatus.parsed
+        document.parse_error = None
+        session.flush()
     except Exception as exc:  # noqa: BLE001 - parse failures are recorded, never raised
         session.rollback()
         document.parse_status = ParseStatus.failed
@@ -74,18 +82,18 @@ def parse_document(
     return pages
 
 
-def _parse(
-    session: Session,
+def _extract(
     settings: Settings,
-    document: Document,
+    doc_id: int,
+    storage_path: str,
     ocr: Callable[[Path], OcrResult] | None,
-) -> list[Page]:
-    img_dir = settings.storage_dir / "pages" / str(document.id)
+) -> tuple[list[Page], int]:
+    """Render, read and OCR every page into transient Page rows. No database access."""
+    img_dir = settings.storage_dir / "pages" / str(doc_id)
     img_dir.mkdir(parents=True, exist_ok=True)
-    session.execute(delete(Page).where(Page.document_id == document.id))
 
     pages: list[Page] = []
-    with pymupdf.open(document.storage_path) as pdf:
+    with pymupdf.open(storage_path) as pdf:
         if pdf.needs_pass:
             raise ValueError("PDF is password-protected")
         if pdf.page_count == 0:
@@ -104,20 +112,18 @@ def _parse(
                 text = result.text
                 words = _scale_words(result.words, 72 / RENDER_DPI)
                 confidence = result.mean_confidence
-            row = Page(
-                document_id=document.id,
-                page_no=page_no,
-                width_pt=float(src.rect.width),
-                height_pt=float(src.rect.height),
-                text=text,
-                words_json=json.dumps([w.model_dump() for w in words]),
-                is_scanned=is_scanned,
-                ocr_confidence=confidence,
-                image_path=str(image_path),
+            pages.append(
+                Page(
+                    document_id=doc_id,
+                    page_no=page_no,
+                    width_pt=float(src.rect.width),
+                    height_pt=float(src.rect.height),
+                    text=text,
+                    words_json=json.dumps([w.model_dump() for w in words]),
+                    is_scanned=is_scanned,
+                    ocr_confidence=confidence,
+                    image_path=str(image_path),
+                )
             )
-            session.add(row)
-            pages.append(row)
-        document.page_count = pdf.page_count
-    document.parse_status = ParseStatus.parsed
-    session.flush()
-    return pages
+        page_count = pdf.page_count
+    return pages, page_count

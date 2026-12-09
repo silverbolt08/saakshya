@@ -1,5 +1,7 @@
 import hashlib
+import os
 import shutil
+import tempfile
 from datetime import date, datetime
 from pathlib import Path
 
@@ -44,6 +46,25 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def _store_original(src: Path, dest: Path, sha: str) -> None:
+    """Copy src to dest atomically (temp file in the same dir, verify, os.replace).
+
+    An existing dest is kept only if its checksum matches; a corrupt/partial one is replaced.
+    """
+    if dest.exists() and sha256_file(dest) == sha:
+        return
+    fd, tmp_name = tempfile.mkstemp(dir=dest.parent, prefix=f".{dest.name}.", suffix=".tmp")
+    os.close(fd)
+    tmp = Path(tmp_name)
+    try:
+        shutil.copyfile(src, tmp)
+        if sha256_file(tmp) != sha:
+            raise OSError(f"copy of {src.name} into storage failed checksum verification")
+        os.replace(tmp, dest)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def _hierarchy_rank(settings: Settings, doc_type: DocType) -> int | None:
     with open(settings.config_dir / "source_hierarchy.yaml", encoding="utf-8") as f:
         ranks = yaml.safe_load(f)
@@ -62,8 +83,7 @@ def register_document(
     originals = settings.storage_dir / "originals"
     originals.mkdir(parents=True, exist_ok=True)
     dest = originals / f"{sha}{file_path.suffix.lower()}"
-    if not dest.exists():
-        shutil.copyfile(file_path, dest)
+    _store_original(file_path, dest, sha)
 
     existing = session.scalars(
         select(Document)
