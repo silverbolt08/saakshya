@@ -1,5 +1,19 @@
+from datetime import UTC, datetime
+
 from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+
+
+def utc_now() -> datetime:
+    """Current time as naive UTC (the storage convention; SQLite drops tzinfo)."""
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
+def to_naive_utc(dt: datetime) -> datetime:
+    """Aware datetimes are converted to UTC and stripped; naive ones are assumed UTC."""
+    if dt.tzinfo is None:
+        return dt
+    return dt.astimezone(UTC).replace(tzinfo=None)
 
 
 class Base(DeclarativeBase):

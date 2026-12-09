@@ -1,4 +1,4 @@
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
     Boolean,
@@ -14,7 +14,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from pramaan.db import Base
+from pramaan.db import Base, utc_now
 from pramaan.domain import (
     Confidentiality,
     DocType,
@@ -23,10 +23,6 @@ from pramaan.domain import (
     ParseStatus,
     Role,
 )
-
-
-def _utcnow() -> datetime:
-    return datetime.now(UTC)
 
 
 def _enum(e: type) -> Enum:
@@ -42,7 +38,7 @@ class Case(Base):
     issue_profile: Mapped[IssueProfile] = mapped_column(_enum(IssueProfile))
     lifecycle_stage: Mapped[LifecycleStage] = mapped_column(_enum(LifecycleStage))
     as_of: Mapped[datetime] = mapped_column(DateTime)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
 
     documents: Mapped[list["Document"]] = relationship(back_populates="case")
 
@@ -60,7 +56,7 @@ class Document(Base):
     confidentiality: Mapped[Confidentiality] = mapped_column(_enum(Confidentiality))
     sha256: Mapped[str] = mapped_column(String(64), index=True)
     storage_path: Mapped[str] = mapped_column(String(1000))
-    ingested_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    ingested_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
     retrieved_at: Mapped[datetime | None] = mapped_column(DateTime)
     source_url: Mapped[str | None] = mapped_column(String(2000))
     hierarchy_rank: Mapped[int | None] = mapped_column(Integer)
@@ -117,3 +113,21 @@ class User(Base):
     username: Mapped[str] = mapped_column(String(100), unique=True)
     display_name: Mapped[str] = mapped_column(String(200))
     role: Mapped[Role] = mapped_column(_enum(Role))
+
+
+class AuditEvent(Base):
+    __tablename__ = "audit_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    case_id: Mapped[int | None] = mapped_column(ForeignKey("cases.id"), index=True)
+    actor: Mapped[str] = mapped_column(String(100))
+    action: Mapped[str] = mapped_column(String(100))
+    entity_type: Mapped[str] = mapped_column(String(100))
+    entity_id: Mapped[str] = mapped_column(String(100))
+    before_json: Mapped[str | None] = mapped_column(Text)
+    after_json: Mapped[str | None] = mapped_column(Text)
+    reason: Mapped[str | None] = mapped_column(Text)
+    version: Mapped[int | None] = mapped_column(Integer)
+    ts: Mapped[datetime] = mapped_column(DateTime, default=utc_now)  # naive UTC
+    prev_hash: Mapped[str] = mapped_column(String(64))
+    hash: Mapped[str] = mapped_column(String(64))
