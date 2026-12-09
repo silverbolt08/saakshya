@@ -1,8 +1,29 @@
 import pytest
 
+from pramaan.db import init_db, make_engine, make_session_factory
 from pramaan.settings import Settings
 
 
 @pytest.fixture
 def settings(tmp_path) -> Settings:
-    return Settings(repo_root=tmp_path)
+    storage = tmp_path / "storage"
+    storage.mkdir(parents=True, exist_ok=True)
+    return Settings(
+        repo_root=tmp_path,
+        storage_dir=storage,
+        db_url=f"sqlite:///{(storage / 'test.db').as_posix()}",
+    )
+
+
+@pytest.fixture
+def engine(settings):
+    eng = make_engine(settings.db_url)
+    init_db(eng)
+    yield eng
+    eng.dispose()
+
+
+@pytest.fixture
+def session(engine):
+    with make_session_factory(engine)() as s:
+        yield s
