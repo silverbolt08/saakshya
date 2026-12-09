@@ -2,6 +2,7 @@ from datetime import date, datetime
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     Date,
     DateTime,
     Enum,
@@ -94,6 +95,7 @@ class Page(Base):
 
 class SectionSpan(Base):
     __tablename__ = "section_spans"
+    __table_args__ = (CheckConstraint("method IN ('toc', 'header_scan')", name="ck_section_method"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     document_id: Mapped[int] = mapped_column(ForeignKey("documents.id"), index=True)

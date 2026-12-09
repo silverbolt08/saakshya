@@ -1,0 +1,67 @@
+# Canonical RHP section keys (SEBI ICDR order) with uppercase title aliases.
+- key: definitions
+  aliases: ["DEFINITIONS AND ABBREVIATIONS", "DEFINITIONS", "GENERAL INFORMATION AND DEFINITIONS"]
+- key: risk_factors
+  aliases: ["RISK FACTORS"]
+- key: introduction
+  aliases: ["INTRODUCTION"]
+- key: summary_of_offer_document
+  aliases: ["SUMMARY OF THE OFFER DOCUMENT", "SUMMARY OF OFFER DOCUMENT", "SUMMARY OF THE RED HERRING PROSPECTUS"]
+- key: the_offer
+  aliases: ["THE OFFER"]
+- key: general_information
+  aliases: ["GENERAL INFORMATION"]
+- key: capital_structure
+  aliases: ["CAPITAL STRUCTURE"]
+- key: objects_of_the_offer
+  aliases: ["OBJECTS OF THE OFFER"]
+- key: basis_for_offer_price
+  aliases: ["BASIS FOR OFFER PRICE"]
+- key: statement_of_tax_benefits
+  aliases: ["STATEMENT OF SPECIAL TAX BENEFITS", "STATEMENT OF TAX BENEFITS"]
+- key: industry_overview
+  aliases: ["INDUSTRY OVERVIEW"]
+- key: our_business
+  aliases: ["OUR BUSINESS"]
+- key: key_regulations
+  aliases: ["KEY REGULATIONS AND POLICIES", "KEY REGULATIONS AND POLICIES IN INDIA", "KEY REGULATIONS"]
+- key: history_and_corporate_structure
+  aliases: ["HISTORY AND CERTAIN CORPORATE MATTERS", "HISTORY AND CORPORATE STRUCTURE"]
+- key: our_management
+  aliases: ["OUR MANAGEMENT"]
+- key: our_promoters
+  aliases: ["OUR PROMOTERS AND PROMOTER GROUP", "OUR PROMOTERS"]
+- key: our_group_companies
+  aliases: ["OUR GROUP COMPANIES", "OUR GROUP COMPANY"]
+- key: dividend_policy
+  aliases: ["DIVIDEND POLICY"]
+- key: restated_financial_information
+  aliases: ["RESTATED FINANCIAL INFORMATION", "FINANCIAL INFORMATION", "RESTATED FINANCIAL STATEMENTS"]
+- key: other_financial_information
+  aliases: ["OTHER FINANCIAL INFORMATION"]
+- key: capitalisation_statement
+  aliases: ["CAPITALISATION STATEMENT", "STATEMENT OF CAPITALISATION"]
+- key: financial_indebtedness
+  aliases: ["FINANCIAL INDEBTEDNESS"]
+- key: mdna
+  aliases:
+    - "MANAGEMENT'S DISCUSSION AND ANALYSIS OF FINANCIAL CONDITION AND RESULTS OF OPERATIONS"
+    - "MANAGEMENT'S DISCUSSION AND ANALYSIS"
+- key: outstanding_litigation
+  aliases: ["OUTSTANDING LITIGATION AND MATERIAL DEVELOPMENTS", "OUTSTANDING LITIGATION"]
+- key: government_approvals
+  aliases: ["GOVERNMENT AND OTHER APPROVALS", "GOVERNMENT APPROVALS"]
+- key: other_regulatory_disclosures
+  aliases: ["OTHER REGULATORY AND STATUTORY DISCLOSURES", "OTHER REGULATORY DISCLOSURES"]
+- key: terms_of_the_offer
+  aliases: ["TERMS OF THE OFFER"]
+- key: offer_structure
+  aliases: ["OFFER STRUCTURE"]
+- key: offer_procedure
+  aliases: ["OFFER PROCEDURE"]
+- key: main_provisions_of_aoa
+  aliases: ["MAIN PROVISIONS OF THE ARTICLES OF ASSOCIATION", "MAIN PROVISIONS OF ARTICLES OF ASSOCIATION"]
+- key: material_contracts
+  aliases: ["MATERIAL CONTRACTS AND DOCUMENTS FOR INSPECTION", "MATERIAL CONTRACTS AND DOCUMENTS"]
+- key: declaration
+  aliases: ["DECLARATION"]
