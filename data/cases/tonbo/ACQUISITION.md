@@ -31,4 +31,17 @@ source_url: https://...
 
 Record RHP section keys missing after `pramaan seed tonbo` (feeds Plan 2 alias tuning):
 
-- (none recorded yet)
+Trial run on 2026-12-09 (throwaway DB; `build_section_map` on the real RHP):
+- Parse took 36 s for 554 pages; 3 pages (4, 319, 448) had no text layer and were OCR'd.
+- The method was `toc`, the offset was +5 (PDF page = printed page + 5), and 30 of 32 keys were found. The TOC is on PDF page 5.
+- **Missing: `mdna`.** This is a real miss and must be fixed in Plan 2.
+  - The heading on PDF p.410 / printed 405 reads `MANAGEMENT�S DISCUSSION AND ANALYSIS…`: the PDF's apostrophe extracts as U+FFFD.
+  - The "SECTION II � RISK FACTORS" headers have the same problem with their dash.
+  - Fix: `_norm` should drop or fold U+FFFD and the curly quotes and dashes before matching.
+  - Because MD&A was missed, `other_financial_information` (409–448) currently swallows it. MD&A should start at p.410.
+- **Missing: `summary_of_offer_document`.** This looks genuinely absent from this RHP: the TOC has no such entry and no heading was found on pp.6–40. Missing is the correct outcome, and nothing was invented.
+- Group-level items:
+  - `risk_factors`, `introduction`, `our_group_companies` and `other_regulatory_disclosures` exist only as "SECTION n – …" group lines. The TOC rule skips those, so header scan found them. Their pages are correct.
+  - `restated_financial_information` starts at p.327, the SECTION V divider, whose same page also carries "RESTATED CONSOLIDATED FINANCIAL STATEMENTS". That start is acceptable.
+  - `introduction` (89–100) overlaps `the_offer` (89).
+- `detect_printed_page_numbers` reads cover-page years as page numbers (PDF p.1 → 2025, p.3 → 2026). The mode-based offset is unaffected, but stray values are stored in `printed_page_no`.

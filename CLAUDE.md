@@ -34,7 +34,10 @@ Tesseract 5.4 is installed with only eng and osd; `hin` is missing. LibreOffice 
   - [ ] `public/price_band_ad_financial_express.pdf` and `public/price_band_ad_jansatta.pdf`: from the newspapers' online print-edition archives, about 10–12 Oct 2026. Not on the company site.
   - [ ] `public/rating_rationale.pdf`: none found at CRISIL, ICRA, CARE or India Ratings. It is optional, so the case can treat Tonbo as unrated, which matters for rule IP/EQ/4.2.1.
   - [ ] Install `hin.traineddata` into Tesseract's tessdata. Ask the user first, because it is a download.
-  - [ ] Run `pramaan seed tonbo`, check that the section map is `toc` with at least 25 of 32 keys, and record missing keys in ACQUISITION.md.
+  - [x] Trial section map on the real RHP (throwaway DB): `toc`, offset +5, **30/32 found**, which meets the "at least 25" target. Details are in ACQUISITION.md.
+    - `mdna` was missed because the PDF's apostrophe extracts as U+FFFD. Plan 2 must normalise U+FFFD and curly punctuation.
+    - `summary_of_offer_document` is genuinely absent from this RHP.
+  - [ ] Run `pramaan seed tonbo` once all required files exist (the full seed refuses while any are missing).
   - [ ] Pre-fill about 80 `ground_truth.yaml` entries straight from the RHP pages, with `verified_by: null`. The user then verifies them, which takes about 2–3 hours; at least 75 must be scorable.
 - **Next:** write Plan 2 (Extraction & verification) in detail from the real section map and the ground-truth field list.
   - Its first task fixes the parked residual: `build_section_map` holds a stale SQLite read snapshot while it computes. Commit after loading the pages, or retry on error 517.
