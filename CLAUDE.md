@@ -39,6 +39,13 @@ Tesseract 5.4 is installed with only eng and osd; `hin` is missing. LibreOffice 
     - `summary_of_offer_document` is genuinely absent from this RHP.
   - [ ] Run `pramaan seed tonbo` once all required files exist (the full seed refuses while any are missing).
   - [ ] Pre-fill about 80 `ground_truth.yaml` entries straight from the RHP pages, with `verified_by: null`. The user then verifies them, which takes about 2–3 hours; at least 75 must be scorable.
+- **Idea deck (submitted separately), DONE 2026-12-09:** `pitch/Pramaan_Idea_Deck.pptx` (+ `.pdf`), 10 slides. The visual direction is in `pitch/VISUAL_DIRECTION.md`: evergreen ink, a saffron highlight and citation chips.
+  - Rebuild from `pitch/build_deck.js`:
+    1. `cd pitch && npm install`.
+    2. From the repo root, run `node pitch/build_deck.js` with these variables set:
+       - `NODE_PATH=C:/AU_Hackathon/pitch/node_modules`
+       - `PPTX_SKILL_DIR=<the pptx skill folder>`, needed for `apply_theme.js`.
+  - QA renders come from PowerPoint COM export, because LibreOffice is not installed. The skill's `validate.py` cannot load its schemas here (path too long), so ignore its errors.
 - **Next:** write Plan 2 (Extraction & verification) in detail from the real section map and the ground-truth field list.
   - Its first task fixes the parked residual: `build_section_map` holds a stale SQLite read snapshot while it computes. Commit after loading the pages, or retry on error 517.
 
