@@ -33,6 +33,7 @@ RATING = {
 def hierarchy_config(settings):
     settings.config_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy(REPO_CONFIG / "source_hierarchy.yaml", settings.config_dir)
+    shutil.copy(REPO_CONFIG / "rhp_sections.yaml", settings.config_dir)
 
 
 def _write(tmp_path, docs) -> Path:
@@ -149,3 +150,45 @@ def test_cli_seed_exit_codes(settings, monkeypatch, tmp_path):
     make_text_pdf(case_dir / "public" / "rhp.pdf", ["x"])
     res = runner.invoke(app, ["seed", "demo"])
     assert res.exit_code == 0 and "registered 1" in res.output
+
+
+SNAP = {
+    "path": "public/nse.pdf",
+    "meta": {"doc_type": "market_snapshot", "source_owner": "NSE", "confidentiality": "public"},
+}
+
+
+def test_snapshot_without_sidecar_fails_closed_then_uses_sidecar(session, settings, tmp_path):
+    _pdf(tmp_path, "public/nse.pdf")
+    manifest = _write(tmp_path, [SNAP])
+    report = seed_case(session, settings, manifest)
+    assert report.missing_required == ["public/nse.pdf"] and report.registered == 0
+    (tmp_path / "case" / "public" / "nse.pdf.meta.yaml").write_text(
+        "retrieved_at: 2026-10-14T10:00:00+05:30\nsource_url: https://example.com/n\n",
+        encoding="utf-8",
+    )
+    report = seed_case(session, settings, manifest)
+    assert report.registered == 1 and report.missing_required == []
+    doc = session.scalars(select(Document).where(Document.case_id == report.case_id)).one()
+    assert doc.source_url == "https://example.com/n"
+    assert doc.retrieved_at.hour == 4 and doc.retrieved_at.minute == 30
+
+
+@pytest.mark.parametrize("content", ["a: [unclosed\n", "- just\n- a list\n"])
+def test_malformed_sidecar_reported_missing(session, settings, tmp_path, content):
+    _pdf(tmp_path, "public/nse.pdf")
+    (tmp_path / "case" / "public" / "nse.pdf.meta.yaml").write_text(content, encoding="utf-8")
+    report = seed_case(session, settings, _write(tmp_path, [SNAP]))
+    assert report.missing_required == ["public/nse.pdf"] and report.registered == 0
+
+
+def test_reseed_retries_pending_documents(session, settings, tmp_path):
+    _pdf(tmp_path, "public/rhp.pdf")
+    manifest = _write(tmp_path, [RHP])
+    first = seed_case(session, settings, manifest, run_jobs=False)
+    doc = session.scalars(select(Document).where(Document.case_id == first.case_id)).one()
+    assert doc.parse_status.value == "pending"
+    second = seed_case(session, settings, manifest)
+    session.refresh(doc)
+    assert second.registered == 0
+    assert doc.parse_status.value == "parsed" and doc.page_count == 1
