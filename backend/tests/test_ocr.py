@@ -1,0 +1,125 @@
+import logging
+import shutil
+from pathlib import Path
+
+import pytest
+
+from pramaan.db import utc_now
+from pramaan.domain import Confidentiality, DocType, IssueProfile, LifecycleStage
+from pramaan.ingest.registry import DocumentMeta, register_document
+from pramaan.models import Case
+from pramaan.parse import ocr as ocr_mod
+from pramaan.parse.ocr import available_langs, ocr_image
+from pramaan.parse.pdf import parse_document
+from tests.fixtures.pdfs import make_mixed_pdf, make_scanned_pdf
+
+REPO_CONFIG = Path(__file__).resolve().parents[2] / "config"
+NIRMALA = Path(r"C:\Windows\Fonts\Nirmala.ttc")
+
+
+@pytest.fixture(autouse=True)
+def hierarchy_config(settings):
+    settings.config_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy(REPO_CONFIG / "source_hierarchy.yaml", settings.config_dir)
+
+
+@pytest.fixture
+def case(session):
+    c = Case(
+        slug="tonbo",
+        issuer_name="Tonbo",
+        issue_profile=IssueProfile.mainboard,
+        lifecycle_stage=LifecycleStage.pre_anchor,
+        as_of=utc_now(),
+    )
+    session.add(c)
+    session.commit()
+    return c
+
+
+def _register(session, settings, case, path):
+    meta = DocumentMeta(
+        doc_type=DocType.rhp, source_owner="Issuer", confidentiality=Confidentiality.public
+    )
+    doc = register_document(session, settings, case, path, meta)
+    session.commit()
+    return doc
+
+
+def test_ocr_reads_english(session, settings, case, tmp_path):
+    pdf = make_scanned_pdf(tmp_path / "s.pdf", ["Price Band: Rs 665 to Rs 700 per Equity Share"])
+    doc = _register(session, settings, case, pdf)
+    (page,) = parse_document(session, settings, doc, ocr=ocr_image)
+    flat = page.text.lower().replace(" ", "")
+    assert "665" in flat and "700" in flat
+    assert page.ocr_confidence > 60
+    import json
+
+    words = json.loads(page.words_json)
+    assert words
+    for w in words:
+        assert 0 <= w["x0"] <= w["x1"] <= page.width_pt
+        assert 0 <= w["y0"] <= w["y1"] <= page.height_pt
+
+
+@pytest.mark.skipif(
+    "hin" not in available_langs() or not NIRMALA.exists(),
+    reason="requires Tesseract 'hin' language data (missing) and Nirmala.ttc",
+)
+def test_ocr_reads_hindi(session, settings, case, tmp_path):
+    pdf = make_scanned_pdf(tmp_path / "h.pdf", ["मूल्य दायरा ₹665 से ₹700"], font=str(NIRMALA))
+    doc = _register(session, settings, case, pdf)
+    (page,) = parse_document(session, settings, doc, ocr=ocr_image)
+    assert "665" in page.text
+    assert "मूल्य" in page.text
+
+
+def test_mixed_pdf_only_ocrs_scanned_pages(session, settings, case, tmp_path):
+    pdf = make_mixed_pdf(
+        tmp_path / "m.pdf",
+        [
+            ("Native text page one with plenty of characters here.", False),
+            ("Scanned page two: Price Band Rs 665 to Rs 700", True),
+            ("Native text page three with plenty of characters here.", False),
+        ],
+    )
+    doc = _register(session, settings, case, pdf)
+    calls = []
+
+    def spy(image_path):
+        calls.append(image_path)
+        return ocr_image(image_path)
+
+    pages = parse_document(session, settings, doc, ocr=spy)
+    assert len(calls) == 1
+    assert [p.is_scanned for p in pages] == [False, True, False]
+    assert pages[0].ocr_confidence is None
+    assert pages[2].ocr_confidence is None
+    assert pages[1].ocr_confidence is not None
+
+
+def test_missing_language_is_dropped_with_one_warning(tmp_path, monkeypatch, caplog):
+    seen = {}
+
+    def fake_image_to_data(image, lang, output_type, config=""):
+        seen["lang"] = lang
+        return {"text": ["Hi"], "conf": ["90"], "left": [1], "top": [2],
+                "width": [3], "height": [4]}
+
+    monkeypatch.setattr(ocr_mod, "available_langs", lambda: {"eng"})
+    monkeypatch.setattr(ocr_mod.pytesseract, "image_to_data", fake_image_to_data)
+    img = tmp_path / "x.png"
+    from PIL import Image
+
+    Image.new("RGB", (10, 10), "white").save(img)
+    with caplog.at_level(logging.WARNING, logger="pramaan.parse.ocr"):
+        res = ocr_image(img, langs="eng+hin")
+    assert seen["lang"] == "eng"
+    assert res.text == "Hi"
+    assert len([r for r in caplog.records if "hin" in r.getMessage()]) == 1
+
+
+def test_no_requested_language_available_raises(tmp_path, monkeypatch):
+    monkeypatch.setattr(ocr_mod, "available_langs", lambda: {"eng"})
+    with pytest.raises(RuntimeError, match="hin"):
+        ocr_image(tmp_path / "x.png", langs="hin")

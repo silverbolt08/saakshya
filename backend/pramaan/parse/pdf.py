@@ -1,36 +1,20 @@
 import json
 from collections.abc import Callable
 from pathlib import Path
-from typing import Protocol
 
 import pymupdf
-from pydantic import BaseModel
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from pramaan.audit import append_event
 from pramaan.domain import ParseStatus
 from pramaan.models import Document, Page
+from pramaan.parse.ocr import OcrResult
+from pramaan.parse.types import WordBox
 from pramaan.settings import Settings
 
 RENDER_DPI = 150
 SCANNED_TEXT_THRESHOLD = 40
-
-
-class WordBox(BaseModel):
-    text: str
-    x0: float
-    y0: float
-    x1: float
-    y1: float
-
-
-class OcrLike(Protocol):
-    """Shape of Task 6's OcrResult: words are in image-pixel coordinates."""
-
-    text: str
-    words: list[WordBox]
-    mean_confidence: float
 
 
 def _native_words(page: "pymupdf.Page") -> list[WordBox]:
@@ -51,7 +35,7 @@ def parse_document(
     session: Session,
     settings: Settings,
     document: Document,
-    ocr: Callable[[Path], OcrLike] | None = None,
+    ocr: Callable[[Path], OcrResult] | None = None,
 ) -> list[Page]:
     """Parse a PDF into Page rows; never raises.
 
@@ -94,7 +78,7 @@ def _parse(
     session: Session,
     settings: Settings,
     document: Document,
-    ocr: Callable[[Path], OcrLike] | None,
+    ocr: Callable[[Path], OcrResult] | None,
 ) -> list[Page]:
     img_dir = settings.storage_dir / "pages" / str(document.id)
     img_dir.mkdir(parents=True, exist_ok=True)
