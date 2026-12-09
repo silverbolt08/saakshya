@@ -1,0 +1,11 @@
+# doc_type -> hierarchy rank (lower = more authoritative). null = never evidence.
+rhp: 1
+exchange_filing: 2
+price_band_ad: 2
+rating_rationale: 2
+anchor_filing: 3
+investment_policy: 4
+cme_summary: 4
+market_snapshot: 5
+previous_note: 6
+template: null
