@@ -1,4 +1,5 @@
 import json
+import mimetypes
 import re
 import tempfile
 from pathlib import Path
@@ -167,4 +168,7 @@ def get_file(doc_id: int, session: Session = Depends(get_session)):
     doc = _doc_or_404(session, doc_id)
     if not Path(doc.storage_path).exists():
         raise HTTPException(404, "Original file missing")
-    return FileResponse(doc.storage_path, media_type="application/pdf")
+    return FileResponse(
+        doc.storage_path,
+        media_type=mimetypes.guess_type(doc.storage_path)[0] or "application/octet-stream",
+    )

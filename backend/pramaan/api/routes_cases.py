@@ -7,8 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from pramaan.api.app import get_session
-from pramaan.audit import append_event
-from pramaan.db import to_naive_utc
+from pramaan.case_service import create_case as create_case_record
 from pramaan.domain import IssueProfile, LifecycleStage
 from pramaan.models import Case, Document
 
@@ -37,28 +36,18 @@ def case_out(case: Case) -> dict:
 
 @router.post("/cases", status_code=201)
 def create_case(body: CaseIn, session: Session = Depends(get_session)) -> dict:
-    case = Case(
-        slug=body.slug,
-        issuer_name=body.issuer_name,
-        issue_profile=body.issue_profile,
-        lifecycle_stage=body.lifecycle_stage,
-        as_of=to_naive_utc(body.as_of),
-    )
-    session.add(case)
     try:
-        session.flush()
+        case = create_case_record(
+            session,
+            slug=body.slug,
+            issuer_name=body.issuer_name,
+            issue_profile=body.issue_profile,
+            lifecycle_stage=body.lifecycle_stage,
+            as_of=body.as_of,
+        )
     except IntegrityError:
         session.rollback()
         raise HTTPException(409, f"Case '{body.slug}' already exists") from None
-    append_event(
-        session,
-        case_id=case.id,
-        actor="system",
-        action="create_case",
-        entity_type="case",
-        entity_id=str(case.id),
-        after={"slug": case.slug, "issuer_name": case.issuer_name},
-    )
     session.commit()
     return case_out(case)
 

@@ -38,3 +38,27 @@ def verify_audit(case: str | None = typer.Option(None, "--case", help="Case slug
         return
     typer.echo(f"audit chain broken at event {report.first_bad_event_id}")
     raise typer.Exit(1)
+
+
+@app.command()
+def seed(slug: str, no_jobs: bool = typer.Option(False, "--no-jobs", help="Register only")) -> None:
+    """Seed a case from data/cases/<slug>/manifest.yaml; exit 2 if required files are missing."""
+    from pramaan.ingest.manifest import seed_case
+
+    settings = get_settings()
+    manifest_path = settings.data_dir / "cases" / slug / "manifest.yaml"
+    if not manifest_path.is_file():
+        typer.echo(f"No manifest at {manifest_path}", err=True)
+        raise typer.Exit(2)
+    engine = make_engine(settings.db_url)
+    init_db(engine)
+    with make_session_factory(engine)() as session:
+        report = seed_case(session, settings, manifest_path, run_jobs=not no_jobs)
+    engine.dispose()
+    typer.echo(f"case {report.case_id}: registered {report.registered}")
+    for p in report.skipped_missing_optional:
+        typer.echo(f"skipped optional (missing): {p}")
+    for p in report.missing_required:
+        typer.echo(f"MISSING required: {p}", err=True)
+    if report.missing_required:
+        raise typer.Exit(2)

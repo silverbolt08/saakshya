@@ -1,4 +1,5 @@
 import logging
+from pathlib import Path
 
 from sqlalchemy.orm import Session
 
@@ -47,6 +48,20 @@ def run_ingest_job(session: Session, settings: Settings, document_id: int) -> No
         entity_id=str(doc.id),
         after={"status": "parsing"},
     )
+    if Path(doc.storage_path).suffix.lower() != ".pdf":
+        doc.parse_status = ParseStatus.parsed
+        doc.page_count = None
+        append_event(
+            session,
+            case_id=doc.case_id,
+            actor="system",
+            action="parse_skipped_non_pdf",
+            entity_type="document",
+            entity_id=str(doc.id),
+            after={"suffix": Path(doc.storage_path).suffix.lower()},
+        )
+        session.commit()
+        return
     session.commit()  # parse_document requires a clean session
     step = "parse_failed"
     try:

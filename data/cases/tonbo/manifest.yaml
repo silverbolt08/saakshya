@@ -1,0 +1,27 @@
+slug: tonbo
+issuer_name: "Tonbo Imaging India Limited"
+issue_profile: mainboard
+lifecycle_stage: post_anchor
+as_of: 2026-10-14T18:00:00+05:30
+documents:
+  - path: public/rhp.pdf
+    meta: {doc_type: rhp, source_owner: Tonbo Imaging India Limited, confidentiality: public}
+  - path: public/anchor_intimation.pdf
+    meta: {doc_type: anchor_filing, source_owner: Tonbo Imaging India Limited, confidentiality: public}
+  - path: public/nse_issue_information.pdf
+    meta: {doc_type: market_snapshot, source_owner: NSE, confidentiality: public, retrieved_at: 2026-10-14T18:00:00+05:30, source_url: "https://www.nseindia.com/"}
+  - path: public/nse_post_anchor_parameters.pdf
+    meta: {doc_type: exchange_filing, source_owner: NSE, confidentiality: public}
+  - path: public/price_band_ad_financial_express.pdf
+    meta: {doc_type: price_band_ad, source_owner: Financial Express, confidentiality: public}
+  - path: public/price_band_ad_jansatta.pdf
+    meta: {doc_type: price_band_ad, source_owner: Jansatta, confidentiality: public}
+  - path: public/rating_rationale.pdf
+    optional: true
+    meta: {doc_type: rating_rationale, source_owner: Rating agency, confidentiality: public}
+  - path: "public/snapshots/*.pdf"
+    meta: {doc_type: market_snapshot, source_owner: Public web, confidentiality: public}
+  - path: synthetic/investment_policy_scanned.pdf
+    meta: {doc_type: investment_policy, source_owner: Bank (synthetic), confidentiality: confidential, is_synthetic: true}
+  - path: synthetic/cme_summary_2026-09-30.xlsx
+    meta: {doc_type: cme_summary, source_owner: Bank (synthetic), confidentiality: confidential, is_synthetic: true}
