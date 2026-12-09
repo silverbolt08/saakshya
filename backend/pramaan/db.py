@@ -36,10 +36,19 @@ def make_engine(db_url: str) -> Engine:
 
         @event.listens_for(engine, "connect")
         def _sqlite_pragmas(dbapi_conn, _record) -> None:
+            # Disable pysqlite's legacy implicit transactions; SQLAlchemy emits BEGIN
+            # itself (below), so SAVEPOINT/RELEASE never start or commit a transaction
+            # on their own. See SQLAlchemy "Serializable isolation / Savepoints /
+            # Transactional DDL" for pysqlite.
+            dbapi_conn.isolation_level = None
             cur = dbapi_conn.cursor()
             cur.execute("PRAGMA journal_mode=WAL")
             cur.execute("PRAGMA foreign_keys=ON")
             cur.close()
+
+        @event.listens_for(engine, "begin")
+        def _sqlite_begin(conn) -> None:
+            conn.exec_driver_sql("BEGIN")
 
     return engine
 

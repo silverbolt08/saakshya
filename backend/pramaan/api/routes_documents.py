@@ -82,6 +82,7 @@ def upload_document(
     except (json.JSONDecodeError, ValidationError) as exc:
         raise HTTPException(422, f"Invalid meta: {exc}") from None
     settings: Settings = request.app.state.settings
+    session.commit()  # end the read transaction: a snapshot held across slow I/O goes stale
     original_name = file.filename or "upload"
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp) / f"upload{_safe_suffix(original_name)}"
@@ -185,19 +186,22 @@ def get_page(doc_id: int, page_no: int, session: Session = Depends(get_session))
 
 
 @router.get("/documents/{doc_id}/pages/{page_no}/image")
-def get_page_image(doc_id: int, page_no: int, session: Session = Depends(get_session)):
+def get_page_image(
+    doc_id: int, page_no: int, request: Request, session: Session = Depends(get_session)
+):
     page = _page_or_404(session, doc_id, page_no)
-    if not page.image_path or not Path(page.image_path).exists():
+    settings: Settings = request.app.state.settings
+    if not page.image_path or not settings.storage_abs(page.image_path).is_file():
         raise HTTPException(404, "Page image not found")
-    return FileResponse(page.image_path, media_type="image/png")
+    return FileResponse(settings.storage_abs(page.image_path), media_type="image/png")
 
 
 @router.get("/documents/{doc_id}/file")
-def get_file(doc_id: int, session: Session = Depends(get_session)):
+def get_file(doc_id: int, request: Request, session: Session = Depends(get_session)):
     doc = _doc_or_404(session, doc_id)
-    if not Path(doc.storage_path).exists():
+    path = request.app.state.settings.storage_abs(doc.storage_path)
+    if not path.is_file():
         raise HTTPException(404, "Original file missing")
     return FileResponse(
-        doc.storage_path,
-        media_type=mimetypes.guess_type(doc.storage_path)[0] or "application/octet-stream",
+        path, media_type=mimetypes.guess_type(path.name)[0] or "application/octet-stream"
     )

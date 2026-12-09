@@ -4,7 +4,7 @@ from collections import Counter
 from dataclasses import dataclass
 
 import yaml
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from pramaan.audit import append_event
@@ -157,7 +157,11 @@ def _verify_toc(
 
 
 def build_section_map(session: Session, settings: Settings, document: Document) -> SectionMapResult:
-    pages = sorted(document.pages, key=lambda p: p.page_no)
+    pages = list(
+        session.scalars(
+            select(Page).where(Page.document_id == document.id).order_by(Page.page_no)
+        )
+    )
     page_count = document.page_count or len(pages)
     all_keys, alias_to_key = _load_aliases(settings)
 

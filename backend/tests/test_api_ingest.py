@@ -245,3 +245,22 @@ def test_reparse_recovers_failed_document(client, tmp_path, monkeypatch):
     assert client.post(f"/documents/{did}/reparse").status_code == 202
     doc = client.get(f"/cases/{cid}/documents").json()[0]
     assert doc["parse_status"] == "parsed" and doc["parse_error"] is None
+
+
+def test_storage_paths_stored_relative(client, settings, tmp_path):
+    from pramaan.models import Document, Page
+
+    cid = _case(client)
+    pdf = make_text_pdf(tmp_path / "rhp.pdf", ["Hello Pramaan page one text for the RHP."])
+    did = _upload(client, cid, pdf).json()["id"]
+    sf = make_session_factory(client.app.state.engine)
+    with sf() as s:
+        doc = s.get(Document, did)
+        page = s.query(Page).filter_by(document_id=did, page_no=1).one()
+        assert doc.storage_path == f"originals/{doc.sha256}.pdf"
+        assert page.image_path == f"pages/{did}/1.png"
+        assert (settings.storage_dir / page.image_path).is_file()
+    assert client.get(f"/documents/{did}/file").content.startswith(b"%PDF")
+    assert client.get(f"/documents/{did}/pages/1/image").headers["content-type"] == "image/png"
+    assert client.post(f"/documents/{did}/reparse").status_code == 202
+    assert client.get(f"/cases/{cid}/documents").json()[0]["parse_status"] == "parsed"

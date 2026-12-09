@@ -214,3 +214,59 @@ def test_naive_sidecar_timestamp_reported_missing(session, settings, tmp_path):
     )
     report = seed_case(session, settings, _write(tmp_path, [SNAP]))
     assert report.missing_required == ["public/nse.pdf"] and report.registered == 0
+
+
+def test_sidecar_in_cp1252_reported_missing(session, settings, tmp_path):
+    _pdf(tmp_path, "public/nse.pdf")
+    (tmp_path / "case" / "public" / "nse.pdf.meta.yaml").write_bytes(
+        "retrieved_at: 2026-10-14T10:00:00+05:30\nsource_url: https://example.com/café\n".encode(
+            "cp1252"
+        )
+    )
+    report = seed_case(session, settings, _write(tmp_path, [SNAP]))
+    assert report.missing_required == ["public/nse.pdf"] and report.registered == 0
+
+
+def test_reseed_reports_case_drift_without_mutating(session, settings, tmp_path):
+    _pdf(tmp_path, "public/rhp.pdf")
+    manifest = _write(tmp_path, [RHP])
+    first = seed_case(session, settings, manifest, run_jobs=False)
+    assert first.case_drift == []
+    manifest.write_text(
+        yaml.safe_dump(
+            {
+                **HEADER,
+                "issuer_name": "Renamed Ltd",
+                "lifecycle_stage": "post_listing",
+                "as_of": "2026-10-20T18:00:00+05:30",
+                "documents": [RHP],
+            }
+        ),
+        encoding="utf-8",
+    )
+    second = seed_case(session, settings, manifest, run_jobs=False)
+    assert sorted(second.case_drift) == ["as_of", "issuer_name", "lifecycle_stage"]
+    case = session.get(Case, first.case_id)
+    session.refresh(case)
+    assert case.issuer_name == "Demo Ltd" and case.lifecycle_stage.value == "post_anchor"
+
+
+def test_cli_seed_warns_on_case_drift(settings, monkeypatch):
+    from typer.testing import CliRunner
+
+    from pramaan.cli import app
+
+    monkeypatch.setattr("pramaan.cli.get_settings", lambda: settings)
+    case_dir = settings.data_dir / "cases" / "demo"
+    (case_dir / "public").mkdir(parents=True)
+    make_text_pdf(case_dir / "public" / "rhp.pdf", ["x"])
+    path = case_dir / "manifest.yaml"
+    path.write_text(yaml.safe_dump({**HEADER, "documents": [RHP]}), encoding="utf-8")
+    runner = CliRunner()
+    assert runner.invoke(app, ["seed", "demo", "--no-jobs"]).exit_code == 0
+    path.write_text(
+        yaml.safe_dump({**HEADER, "issuer_name": "Renamed", "documents": [RHP]}), encoding="utf-8"
+    )
+    res = runner.invoke(app, ["seed", "demo", "--no-jobs"])
+    assert res.exit_code == 0
+    assert "WARNING" in res.output and "issuer_name" in res.output

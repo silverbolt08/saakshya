@@ -93,7 +93,7 @@ def _extract(
     img_dir.mkdir(parents=True, exist_ok=True)
 
     pages: list[Page] = []
-    with pymupdf.open(storage_path) as pdf:
+    with pymupdf.open(settings.storage_abs(storage_path)) as pdf:
         if pdf.needs_pass:
             raise ValueError("PDF is password-protected")
         if pdf.page_count == 0:
@@ -122,7 +122,7 @@ def _extract(
                     words_json=json.dumps([w.model_dump() for w in words]),
                     is_scanned=is_scanned,
                     ocr_confidence=confidence,
-                    image_path=str(image_path),
+                    image_path=settings.storage_rel(image_path),
                 )
             )
         page_count = pdf.page_count

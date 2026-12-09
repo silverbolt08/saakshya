@@ -100,7 +100,7 @@ def register_document(
         source_owner=meta.source_owner,
         confidentiality=meta.confidentiality,
         sha256=sha,
-        storage_path=str(dest),
+        storage_path=settings.storage_rel(dest),
         retrieved_at=to_naive_utc(meta.retrieved_at) if meta.retrieved_at else None,
         source_url=meta.source_url,
         hierarchy_rank=_hierarchy_rank(settings, meta.doc_type),

@@ -3,7 +3,7 @@ import json
 from dataclasses import dataclass
 
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from pramaan.db import utc_now
@@ -11,6 +11,11 @@ from pramaan.models import AuditEvent
 
 GENESIS_HASH = "0" * 64
 _MAX_ATTEMPTS = 5
+_SQLITE_BUSY_SNAPSHOT = 517
+
+
+def _is_stale_snapshot(exc: OperationalError) -> bool:
+    return getattr(exc.orig, "sqlite_errorcode", None) == _SQLITE_BUSY_SNAPSHOT
 
 
 def _tail_hash(session: Session) -> str:
@@ -62,7 +67,13 @@ def append_event(
 
     The unique constraint on prev_hash rejects a forked append (two writers that read the
     same tail); the insert runs in a savepoint and is retried against the fresh tail.
+    On SQLite (WAL, real BEGIN) a writer whose read snapshot went stale gets
+    SQLITE_BUSY_SNAPSHOT instead; if this call opened the transaction itself (nothing
+    else read or pending in it), rolling back loses nothing, so it is retried too.
     """
+    owns_txn = not session.in_transaction() and not (
+        session.new or session.dirty or session.deleted
+    )
     for attempt in range(_MAX_ATTEMPTS):
         event = AuditEvent(
             case_id=case_id,
@@ -85,6 +96,11 @@ def append_event(
         except IntegrityError:
             if attempt == _MAX_ATTEMPTS - 1:
                 raise
+            continue
+        except OperationalError as exc:
+            if not (owns_txn and _is_stale_snapshot(exc)) or attempt == _MAX_ATTEMPTS - 1:
+                raise
+            session.rollback()
             continue
         return event
     raise AssertionError("unreachable")

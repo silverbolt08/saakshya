@@ -209,3 +209,16 @@ def test_bad_toc_entry_dropped_and_filled_by_header_scan(session, settings, case
     assert spans["our_business"].method == "header_scan"
     assert spans["capital_structure"].method == "toc"
     assert "dividend_policy" in result.missing_keys and "dividend_policy" not in spans
+
+
+def test_section_map_queries_pages_not_a_stale_relationship(session, settings, case, tmp_path):
+    meta = DocumentMeta(
+        doc_type=DocType.rhp, source_owner="Issuer", confidentiality=Confidentiality.public
+    )
+    doc = register_document(session, settings, case, make_rhp_like_pdf(tmp_path / "rhp.pdf"), meta)
+    session.commit()
+    assert doc.pages == []  # relationship loaded (empty) before parsing
+    parse_document(session, settings, doc)
+    result = build_section_map(session, settings, doc)
+    assert result.offset == 2
+    assert result.spans

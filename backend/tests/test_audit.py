@@ -71,3 +71,15 @@ def test_concurrent_append_retries_instead_of_forking(engine, monkeypatch):
         report = verify_chain(s)
         assert report.ok is True and report.checked == 2
         assert eb.prev_hash != "0" * 64
+
+
+def test_append_event_as_first_statement_is_rolled_back(engine):
+    from pramaan.db import make_session_factory
+    from pramaan.models import AuditEvent
+
+    factory = make_session_factory(engine)
+    with factory() as s:
+        append_event(s, case_id=None, actor="t", action="a", entity_type="x", entity_id=1)
+        s.rollback()
+    with factory() as s:
+        assert s.query(AuditEvent).count() == 0

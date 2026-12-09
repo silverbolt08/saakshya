@@ -162,3 +162,42 @@ def test_load_rejects_non_mapping(tmp_path):
 def test_scaffold_loads_empty():
     gt = load_ground_truth(REPO / "data/cases/tonbo/ground_truth.yaml", case="tonbo")
     assert gt.scorable() == []
+
+
+@pytest.mark.parametrize("value", ["20261015", "2026-W42-4", "2026-10-15T00:00"])
+def test_date_unit_requires_plain_iso_date(value):
+    with pytest.raises(ValidationError, match="YYYY-MM-DD"):
+        entry(unit="date", value=value)
+
+
+@pytest.mark.parametrize("value", ["1_000", " 5", "5 ", "1e3", "+5", ".5"])
+def test_numeric_unit_requires_plain_decimal_string(value):
+    with pytest.raises(ValidationError, match="decimal"):
+        entry(value=value)
+
+
+@pytest.mark.parametrize("value", ["5", "-5", "852.18", "0.05"])
+def test_numeric_unit_accepts_plain_decimals(value):
+    assert entry(value=value).value == value
+
+
+def test_verified_by_must_be_non_empty():
+    with pytest.raises(ValidationError):
+        entry(verified_by="", verified_at=date(2026, 10, 15))
+
+
+def test_whitespace_only_quote_rejected():
+    with pytest.raises(ValidationError, match="quote"):
+        entry(quote="   ")
+
+
+def test_case_must_be_non_empty():
+    with pytest.raises(ValidationError):
+        GroundTruth(case="", entries=[])
+
+
+def test_malformed_yaml_is_value_error(tmp_path):
+    p = tmp_path / "gt.yaml"
+    p.write_text("case: tonbo\nentries: [unclosed\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="YAML"):
+        load_ground_truth(p)

@@ -56,6 +56,12 @@ def seed(slug: str, no_jobs: bool = typer.Option(False, "--no-jobs", help="Regis
         report = seed_case(session, settings, manifest_path, run_jobs=not no_jobs)
     engine.dispose()
     typer.echo(f"case {report.case_id}: registered {report.registered}")
+    if report.case_drift:
+        typer.echo(
+            "WARNING: manifest differs from the stored case (not applied): "
+            + ", ".join(report.case_drift),
+            err=True,
+        )
     for p in report.skipped_missing_optional:
         typer.echo(f"skipped optional (missing): {p}")
     for p in report.missing_required:

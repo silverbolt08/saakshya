@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pramaan.case_service import create_case
+from pramaan.db import to_naive_utc
 from pramaan.domain import IssueProfile, LifecycleStage, ParseStatus
 from pramaan.ingest.registry import DocumentMeta, register_document, sha256_file
 from pramaan.models import Case, Document
@@ -59,6 +60,17 @@ class SeedReport(BaseModel):
     registered: int
     skipped_missing_optional: list[str]
     missing_required: list[str]
+    case_drift: list[str] = []  # case fields where the manifest differs from the stored case
+
+
+def _case_drift(case: Case, manifest: CaseManifest) -> list[str]:
+    wanted = {
+        "issuer_name": manifest.issuer_name,
+        "issue_profile": manifest.issue_profile,
+        "lifecycle_stage": manifest.lifecycle_stage,
+        "as_of": to_naive_utc(manifest.as_of),
+    }
+    return [name for name, value in wanted.items() if getattr(case, name) != value]
 
 
 def load_manifest(path: Path) -> CaseManifest:
@@ -77,7 +89,7 @@ def _read_sidecar(match: Path) -> dict | None:
     try:
         with open(sidecar, encoding="utf-8") as f:
             extra = yaml.safe_load(f)
-    except (yaml.YAMLError, OSError):
+    except (yaml.YAMLError, OSError, UnicodeDecodeError):
         return None
     return extra if isinstance(extra, dict) else None
 
@@ -123,7 +135,10 @@ def seed_case(
     manifest = load_manifest(manifest_path)
     base = manifest_path.parent
     case = session.scalars(select(Case).where(Case.slug == manifest.slug)).first()
-    if case is None:
+    drift: list[str] = []
+    if case is not None:
+        drift = _case_drift(case, manifest)  # reported, never applied
+    else:
         case = create_case(
             session,
             slug=manifest.slug,
@@ -153,6 +168,7 @@ def seed_case(
                     new_ids.append(existing.id)
                     retried += 1
                 continue
+            session.commit()  # end the read transaction before register_document's file I/O
             doc = register_document(session, settings, case, file_path, meta, entry.original_name)
             session.commit()
             new_ids.append(doc.id)
@@ -165,4 +181,5 @@ def seed_case(
         registered=len(new_ids) - retried,
         skipped_missing_optional=skipped_optional,
         missing_required=missing_required,
+        case_drift=drift,
     )

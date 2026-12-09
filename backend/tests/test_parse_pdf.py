@@ -71,7 +71,8 @@ def test_text_pdf_pages_and_words(session, settings, case, tmp_path):
     assert set(words[0]) == {"text", "x0", "y0", "x1", "y1"}
     assert pages[0].width_pt == pytest.approx(595)
     assert pages[0].is_scanned is False
-    assert Path(pages[0].image_path).exists()
+    assert pages[0].image_path == f"pages/{doc.id}/1.png"
+    assert (settings.storage_dir / pages[0].image_path).exists()
     assert doc.parse_status == ParseStatus.parsed
     assert doc.page_count == 3
     ev = [e for e in session.query(AuditEvent).all() if e.action == "parse_completed"]

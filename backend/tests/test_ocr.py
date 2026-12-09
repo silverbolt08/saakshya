@@ -17,6 +17,14 @@ REPO_CONFIG = Path(__file__).resolve().parents[2] / "config"
 NIRMALA = Path(r"C:\Windows\Fonts\Nirmala.ttc")
 
 
+def _langs_or_empty() -> set[str]:
+    """Installed Tesseract languages, or empty if Tesseract is missing (never raises)."""
+    try:
+        return available_langs()
+    except Exception:  # noqa: BLE001 - any probe failure means "unavailable"
+        return set()
+
+
 @pytest.fixture(autouse=True)
 def hierarchy_config(settings):
     settings.config_dir.mkdir(parents=True, exist_ok=True)
@@ -63,7 +71,7 @@ def test_ocr_reads_english(session, settings, case, tmp_path):
 
 
 @pytest.mark.skipif(
-    "hin" not in available_langs() or not NIRMALA.exists(),
+    "hin" not in _langs_or_empty() or not NIRMALA.exists(),
     reason="requires Tesseract 'hin' language data (missing) and Nirmala.ttc",
 )
 def test_ocr_reads_hindi(session, settings, case, tmp_path):

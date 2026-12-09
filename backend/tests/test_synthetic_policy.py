@@ -4,7 +4,6 @@ import sys
 from pathlib import Path
 
 import pymupdf
-import pytesseract
 import pytest
 
 from pramaan.parse.ocr import ocr_image
@@ -18,7 +17,7 @@ def _tesseract_available() -> bool:
         from pramaan.parse.ocr import available_langs
 
         return "eng" in available_langs()
-    except (pytesseract.TesseractNotFoundError, OSError):
+    except Exception:  # noqa: BLE001 - any probe failure means "unavailable"
         return False
 
 

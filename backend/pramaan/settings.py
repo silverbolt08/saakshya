@@ -33,6 +33,14 @@ class Settings(BaseSettings):
             values["db_url"] = f"sqlite:///{(storage / 'pramaan.db').as_posix()}"
         return values
 
+    def storage_rel(self, path: Path) -> str:
+        """Path under storage_dir as stored in the DB: relative, posix separators."""
+        return path.relative_to(self.storage_dir).as_posix()
+
+    def storage_abs(self, stored: str) -> Path:
+        """Resolve a stored path (relative to storage_dir; legacy absolute paths pass through)."""
+        return self.storage_dir / stored
+
 
 @lru_cache
 def get_settings() -> Settings:
