@@ -15,9 +15,10 @@ FOOTER_FRACTION = 0.92
 TOC_SEARCH_PAGES = 20
 MIN_TOC_MATCHES = 5
 HEADER_LINES = 3
+VERIFY_LINES = 5
 
 _TOC_LINE = re.compile(
-    r"^(?P<title>[A-Z][A-Z0-9 ,'&()\-/]+?)(?:\s*\.{2,}\s*|\s+)(?P<printed>\d{1,4})\s*$"
+    r"^(?P<title>[A-Z][A-Z0-9 ,'&()\-/.:\u2013]+?)(?:\s*\.{2,}\s*|\s+)(?P<printed>\d{1,4})\s*$"
 )
 _GROUP_PREFIX = re.compile(r"^SECTION\s+[IVXLC\d]+\s*[-–—:]\s*", re.IGNORECASE)
 
@@ -57,40 +58,102 @@ def detect_printed_page_numbers(pages: list[Page]) -> dict[int, int]:
 
 
 def _line_title(line: str) -> str:
+    """Normalised line with any 'SECTION V –' group prefix removed (for headings)."""
     return _GROUP_PREFIX.sub("", _norm(line))
 
 
-def _toc_starts(pages: list[Page], alias_to_key: dict[str, str]) -> dict[str, tuple[str, int]]:
-    """section_key -> (title_as_found, printed page) from the first CONTENTS page."""
-    toc = next((p for p in pages[:TOC_SEARCH_PAGES] if "CONTENTS" in p.text.upper()), None)
-    if toc is None:
-        return {}
+def _toc_match(text: str, alias_to_key: dict[str, str]) -> tuple[str, str, int] | None:
+    norm = _norm(text)
+    if _GROUP_PREFIX.match(norm):
+        return None  # group headers are never section keys
+    m = _TOC_LINE.match(norm)
+    if not m:
+        return None
+    title = m["title"].strip().rstrip(". ").strip()
+    key = alias_to_key.get(title)
+    return (key, title, int(m["printed"])) if key else None
+
+
+def _toc_entries(page: Page, alias_to_key: dict[str, str]) -> list[tuple[str, str, int]]:
+    lines = [ln for ln in page.text.splitlines() if ln.strip()]
+    entries: list[tuple[str, str, int]] = []
+    i = 0
+    while i < len(lines):
+        hit = _toc_match(lines[i], alias_to_key)
+        step = 1
+        if hit is None and i + 1 < len(lines):
+            hit = _toc_match(f"{lines[i]} {lines[i + 1]}", alias_to_key)  # wrapped title
+            step = 2
+        if hit:
+            entries.append(hit)
+            i += step
+        else:
+            i += 1
+    return entries
+
+
+def _toc_starts(
+    pages: list[Page], alias_to_key: dict[str, str]
+) -> tuple[dict[str, tuple[str, int]], set[int]]:
+    """section_key -> (title, printed page), and the page numbers of the TOC pages."""
+    scored = [(p, _toc_entries(p, alias_to_key)) for p in pages[:TOC_SEARCH_PAGES]]
+    best = max(range(len(scored)), key=lambda i: (len(scored[i][1]), -i), default=None)
+    if best is None or not scored[best][1]:
+        return {}, set()
     found: dict[str, tuple[str, int]] = {}
-    for line in toc.text.splitlines():
-        m = _TOC_LINE.match(_line_title(line))
-        if not m:
-            continue
-        title = _norm(m["title"]).rstrip(". ")
+    toc_pages: set[int] = set()
+    i = best
+    while i < len(scored) and scored[i][1]:
+        toc_pages.add(scored[i][0].page_no)
+        for key, title, printed in scored[i][1]:
+            found.setdefault(key, (title, printed))
+        i += 1
+    return found, toc_pages
+
+
+def _heading_keys(page: Page, alias_to_key: dict[str, str], n_lines: int) -> dict[str, str]:
+    """key -> title for aliases that equal one of the page's first n text lines."""
+    lines = [ln for ln in page.text.splitlines() if ln.strip()][:n_lines]
+    keys: dict[str, str] = {}
+    for line in lines:
+        title = _line_title(line)
         key = alias_to_key.get(title)
-        if key and key not in found:
-            found[key] = (title, int(m["printed"]))
-    return found
+        if key:
+            keys.setdefault(key, title)
+    return keys
 
 
-def _header_scan(pages: list[Page], alias_to_key: dict[str, str]) -> dict[str, tuple[str, int]]:
-    """section_key -> (title, absolute page_no) where an alias is in the first lines."""
+def _header_scan(
+    pages: list[Page], alias_to_key: dict[str, str], skip_pages: set[int]
+) -> dict[str, tuple[str, int]]:
+    """section_key -> (title, absolute page_no) where an alias heads the page."""
     found: dict[str, tuple[str, int]] = {}
     for page in pages:
+        if page.page_no in skip_pages:
+            continue
         if page.page_no <= TOC_SEARCH_PAGES and "CONTENTS" in page.text.upper():
             continue
-        lines = [ln for ln in page.text.splitlines() if ln.strip()][:HEADER_LINES]
-        for line in lines:
-            title = _line_title(line)
-            key = alias_to_key.get(title)
-            if key and key not in found:
-                found[key] = (title, page.page_no)
-                break
+        for key, title in _heading_keys(page, alias_to_key, HEADER_LINES).items():
+            found.setdefault(key, (title, page.page_no))
     return found
+
+
+def _verify_toc(
+    toc: dict[str, tuple[str, int]],
+    offset: int,
+    by_no: dict[int, Page],
+    alias_to_key: dict[str, str],
+) -> dict[str, tuple[str, int]]:
+    """Keep TOC entries whose heading is really on printed+offset (or +/-1) page."""
+    verified: dict[str, tuple[str, int]] = {}
+    for key, (title, printed) in toc.items():
+        expected = printed + offset
+        for cand in (expected, expected - 1, expected + 1):
+            page = by_no.get(cand)
+            if page and key in _heading_keys(page, alias_to_key, VERIFY_LINES):
+                verified[key] = (title, cand)
+                break
+    return verified
 
 
 def build_section_map(session: Session, settings: Settings, document: Document) -> SectionMapResult:
@@ -106,23 +169,23 @@ def build_section_map(session: Session, settings: Settings, document: Document) 
         Counter(pn - num for pn, num in printed.items()).most_common(1)[0][0] if printed else None
     )
 
-    starts: dict[str, tuple[str, int]] = {}
-    method = "header_scan"
-    toc = _toc_starts(pages, alias_to_key)
-    if len(toc) >= MIN_TOC_MATCHES and offset is not None:
-        starts = {k: (t, p + offset) for k, (t, p) in toc.items()}
-        method = "toc"
+    toc_raw, toc_pages = _toc_starts(pages, alias_to_key)
+    toc_ok = (
+        _verify_toc(toc_raw, offset, by_no, alias_to_key)
+        if len(toc_raw) >= MIN_TOC_MATCHES and offset is not None
+        else {}
+    )
+    method = "toc" if len(toc_ok) >= MIN_TOC_MATCHES else "header_scan"
+    starts: dict[str, tuple[str, int, str]] = {}
     if method == "toc":
-        starts = {k: v for k, v in starts.items() if 1 <= v[1] <= page_count}
-        if len(starts) < MIN_TOC_MATCHES:
-            method = "header_scan"
-    if method == "header_scan":
-        starts = _header_scan(pages, alias_to_key)
+        starts = {k: (t, p, "toc") for k, (t, p) in toc_ok.items()}
+    for key, (title, page_no) in _header_scan(pages, alias_to_key, toc_pages).items():
+        starts.setdefault(key, (title, page_no, "header_scan"))
 
     ordered = sorted(starts.items(), key=lambda kv: kv[1][1])
     session.execute(delete(SectionSpan).where(SectionSpan.document_id == document.id))
     spans: list[SectionSpan] = []
-    for i, (key, (title, start)) in enumerate(ordered):
+    for i, (key, (title, start, span_method)) in enumerate(ordered):
         end = ordered[i + 1][1][1] - 1 if i + 1 < len(ordered) else page_count
         span = SectionSpan(
             document_id=document.id,
@@ -130,7 +193,7 @@ def build_section_map(session: Session, settings: Settings, document: Document) 
             title_as_found=title,
             start_page=start,
             end_page=max(start, end),
-            method=method,
+            method=span_method,
         )
         session.add(span)
         spans.append(span)

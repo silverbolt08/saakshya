@@ -96,6 +96,9 @@ def test_whitespace_toc_and_section_group_header(session, settings, case, tmp_pa
         "OUR BUSINESS 9\nOUR MANAGEMENT 11"
     )
     pages = ["COVER", "COVER", toc] + ["Body"] * 11
+    for page_no, title in {5: "RISK FACTORS", 7: "THE OFFER", 9: "CAPITAL STRUCTURE",
+                           11: "OUR BUSINESS", 13: "OUR MANAGEMENT"}.items():
+        pages[page_no - 1] = title
     footers = [None, None] + [str(i) for i in range(1, 13)]
     path = make_text_pdf(tmp_path / "ws.pdf", pages, footers=footers)
     doc = _parsed_doc(session, settings, case, path)
@@ -117,3 +120,92 @@ def test_rebuild_is_idempotent_and_audited(session, settings, case, tmp_path):
     ).all()
     assert len(events) == 2
     assert json.loads(events[0].after_json)["method"] == "toc"
+
+
+def _custom_doc(session, settings, case, tmp_path, pages):
+    footers = [None, None] + [str(i) for i in range(1, len(pages) - 1)]
+    path = make_text_pdf(tmp_path / "c.pdf", pages, footers=footers)
+    return _parsed_doc(session, settings, case, path)
+
+
+def _headed(n, headings):
+    pages = ["COVER", "COVER"] + ["Body"] * (n - 2)
+    for page_no, title in headings.items():
+        pages[page_no - 1] = title
+    return pages
+
+
+def test_multipage_toc_with_disclaimer_page(session, settings, case, tmp_path):
+    pages = _headed(
+        18,
+        {7: "RISK FACTORS", 9: "THE OFFER", 11: "CAPITAL STRUCTURE", 13: "OUR BUSINESS",
+         15: "OUR MANAGEMENT", 17: "DIVIDEND POLICY"},
+    )
+    pages[2] = "Please refer to the table of contents on the next page."
+    pages[3] = "CONTENTS\nRISK FACTORS ........ 5\nTHE OFFER ........ 7\nCAPITAL STRUCTURE ........ 9"
+    pages[4] = "OUR BUSINESS ........ 11\nOUR MANAGEMENT ........ 13\nDIVIDEND POLICY ........ 15"
+    footers = [None, None] + [str(i) for i in range(1, 17)]
+    path = make_text_pdf(tmp_path / "m.pdf", pages, footers=footers)
+    doc = _parsed_doc(session, settings, case, path)
+    result = build_section_map(session, settings, doc)
+    assert result.method == "toc"
+    spans = _spans(session, doc)
+    assert spans["dividend_policy"].start_page == 17
+    assert spans["risk_factors"].start_page == 7
+    assert all(s.method == "toc" for s in spans.values())
+
+
+def test_group_header_with_page_number_is_not_a_key(session, settings, case, tmp_path):
+    toc = (
+        "CONTENTS\nRISK FACTORS ........ 3\nTHE OFFER ........ 5\nCAPITAL STRUCTURE ........ 7\n"
+        "SECTION V \u2013 FINANCIAL INFORMATION ...... 7\n"
+        "RESTATED FINANCIAL INFORMATION ...... 9\nOUR MANAGEMENT ........ 11"
+    )
+    pages = _headed(
+        14,
+        {5: "RISK FACTORS", 7: "THE OFFER", 9: "CAPITAL STRUCTURE", 11: "RESTATED FINANCIAL INFORMATION",
+         13: "OUR MANAGEMENT"},
+    )
+    pages[2] = toc
+    doc = _custom_doc(session, settings, case, tmp_path, pages)
+    result = build_section_map(session, settings, doc)
+    assert result.method == "toc"
+    assert _spans(session, doc)["restated_financial_information"].start_page == 11
+
+
+def test_wrapped_toc_title_is_joined(session, settings, case, tmp_path):
+    toc = (
+        "CONTENTS\nRISK FACTORS ........ 3\nTHE OFFER ........ 5\nCAPITAL STRUCTURE ........ 7\n"
+        "MANAGEMENT'S DISCUSSION\nAND ANALYSIS ........ 9\nOUR MANAGEMENT ........ 11"
+    )
+    pages = _headed(
+        14,
+        {5: "RISK FACTORS", 7: "THE OFFER", 9: "CAPITAL STRUCTURE", 11: "MANAGEMENT'S DISCUSSION AND ANALYSIS",
+         13: "OUR MANAGEMENT"},
+    )
+    pages[2] = toc
+    doc = _custom_doc(session, settings, case, tmp_path, pages)
+    build_section_map(session, settings, doc)
+    assert _spans(session, doc)["mdna"].start_page == 11
+
+
+def test_bad_toc_entry_dropped_and_filled_by_header_scan(session, settings, case, tmp_path):
+    toc = (
+        "CONTENTS\nRISK FACTORS ........ 3\nTHE OFFER ........ 5\nCAPITAL STRUCTURE ........ 7\n"
+        "OUR BUSINESS ........ 40\nOUR MANAGEMENT ........ 11\nDIVIDEND POLICY ........ 12\n"
+        "INDUSTRY OVERVIEW ........ 13"
+    )
+    pages = _headed(
+        16,
+        {5: "RISK FACTORS", 7: "THE OFFER", 9: "CAPITAL STRUCTURE", 11: "OUR BUSINESS",
+         13: "OUR MANAGEMENT", 15: "INDUSTRY OVERVIEW"},
+    )
+    pages[2] = toc
+    doc = _custom_doc(session, settings, case, tmp_path, pages)
+    result = build_section_map(session, settings, doc)
+    spans = _spans(session, doc)
+    assert result.method == "toc"
+    assert spans["our_business"].start_page == 11
+    assert spans["our_business"].method == "header_scan"
+    assert spans["capital_structure"].method == "toc"
+    assert "dividend_policy" in result.missing_keys and "dividend_policy" not in spans
