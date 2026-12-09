@@ -53,6 +53,11 @@ def parse_document(
     document: Document,
     ocr: Callable[[Path], OcrLike] | None = None,
 ) -> list[Page]:
+    """Parse a PDF into Page rows; never raises.
+
+    Must be called with a clean session (no pending uncommitted work): this function
+    commits on success, and rolls back then commits on failure.
+    """
     document.parse_status = ParseStatus.parsing
     document.parse_error = None
     try:
@@ -72,6 +77,15 @@ def parse_document(
         )
         session.commit()
         return []
+    append_event(
+        session,
+        case_id=document.case_id,
+        actor="system",
+        action="parse_completed",
+        entity_type="document",
+        entity_id=str(document.id),
+        after={"status": "parsed", "page_count": len(pages)},
+    )
     session.commit()
     return pages
 

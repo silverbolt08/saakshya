@@ -74,6 +74,8 @@ def test_text_pdf_pages_and_words(session, settings, case, tmp_path):
     assert Path(pages[0].image_path).exists()
     assert doc.parse_status == ParseStatus.parsed
     assert doc.page_count == 3
+    ev = [e for e in session.query(AuditEvent).all() if e.action == "parse_completed"]
+    assert len(ev) == 1 and ev[0].entity_id == str(doc.id)
 
 
 def test_scanned_page_detected_without_ocr(session, settings, case, tmp_path):
