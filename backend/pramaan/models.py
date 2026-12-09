@@ -129,5 +129,5 @@ class AuditEvent(Base):
     reason: Mapped[str | None] = mapped_column(Text)
     version: Mapped[int | None] = mapped_column(Integer)
     ts: Mapped[datetime] = mapped_column(DateTime, default=utc_now)  # naive UTC
-    prev_hash: Mapped[str] = mapped_column(String(64))
+    prev_hash: Mapped[str] = mapped_column(String(64), unique=True)  # one successor per tail: forks rejected
     hash: Mapped[str] = mapped_column(String(64))

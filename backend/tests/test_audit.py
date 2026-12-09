@@ -43,3 +43,31 @@ def test_to_naive_utc():
     assert to_naive_utc(aware).tzinfo is None
     naive = datetime(2026, 10, 14, 12, 30)
     assert to_naive_utc(naive) == naive
+
+
+def test_concurrent_append_retries_instead_of_forking(engine, monkeypatch):
+    from pramaan import audit
+    from pramaan.db import make_session_factory
+
+    factory = make_session_factory(engine)
+    real_tail = audit._tail_hash
+    fired = []
+
+    def stale_tail(sess):
+        tail = real_tail(sess)  # session B reads the tail...
+        if not fired:
+            fired.append(True)
+            with factory() as a:  # ...then session A appends and commits first
+                audit.append_event(a, case_id=None, actor="a", action="x", entity_type="case", entity_id=1)
+                a.commit()
+        return tail
+
+    monkeypatch.setattr(audit, "_tail_hash", stale_tail)
+    with factory() as b:
+        eb = audit.append_event(b, case_id=None, actor="b", action="y", entity_type="case", entity_id=2)
+        b.commit()
+    assert fired
+    with factory() as s:
+        report = verify_chain(s)
+        assert report.ok is True and report.checked == 2
+        assert eb.prev_hash != "0" * 64

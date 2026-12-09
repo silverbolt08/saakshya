@@ -3,12 +3,19 @@ import json
 from dataclasses import dataclass
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from pramaan.db import utc_now
 from pramaan.models import AuditEvent
 
 GENESIS_HASH = "0" * 64
+_MAX_ATTEMPTS = 5
+
+
+def _tail_hash(session: Session) -> str:
+    last = session.scalar(select(AuditEvent.hash).order_by(AuditEvent.id.desc()).limit(1))
+    return last or GENESIS_HASH
 
 
 @dataclass(frozen=True)
@@ -51,25 +58,36 @@ def append_event(
     reason: str | None = None,
     version: int | None = None,
 ) -> AuditEvent:
-    """Append to the global hash chain and flush; the caller commits."""
-    last_hash = session.scalar(select(AuditEvent.hash).order_by(AuditEvent.id.desc()).limit(1))
-    event = AuditEvent(
-        case_id=case_id,
-        actor=actor,
-        action=action,
-        entity_type=entity_type,
-        entity_id=str(entity_id),
-        before_json=None if before is None else _canonical_json(before),
-        after_json=None if after is None else _canonical_json(after),
-        reason=reason,
-        version=version,
-        ts=utc_now(),
-        prev_hash=last_hash or GENESIS_HASH,
-    )
-    event.hash = _compute_hash(event)
-    session.add(event)
-    session.flush()
-    return event
+    """Append to the global hash chain and flush; the caller commits.
+
+    The unique constraint on prev_hash rejects a forked append (two writers that read the
+    same tail); the insert runs in a savepoint and is retried against the fresh tail.
+    """
+    for attempt in range(_MAX_ATTEMPTS):
+        event = AuditEvent(
+            case_id=case_id,
+            actor=actor,
+            action=action,
+            entity_type=entity_type,
+            entity_id=str(entity_id),
+            before_json=None if before is None else _canonical_json(before),
+            after_json=None if after is None else _canonical_json(after),
+            reason=reason,
+            version=version,
+            ts=utc_now(),
+            prev_hash=_tail_hash(session),
+        )
+        event.hash = _compute_hash(event)
+        try:
+            with session.begin_nested():
+                session.add(event)
+                session.flush()
+        except IntegrityError:
+            if attempt == _MAX_ATTEMPTS - 1:
+                raise
+            continue
+        return event
+    raise AssertionError("unreachable")
 
 
 def verify_chain(session: Session, case_id: int | None = None) -> ChainReport:
