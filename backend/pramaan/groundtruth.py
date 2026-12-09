@@ -1,0 +1,98 @@
+"""Hand-verified answer key the eval harness scores extraction against."""
+
+from datetime import date
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from typing import Literal
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from pramaan.domain import DocType, Unit
+
+_NUMERIC_UNITS = {
+    Unit.INR_crore,
+    Unit.INR_per_share,
+    Unit.shares,
+    Unit.percent,
+    Unit.ratio,
+    Unit.count,
+}
+
+
+class GroundTruthEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    field_id: str = Field(pattern=r"^[a-z]+\.[a-z0-9_]+$")
+    value: str
+    unit: Unit
+    period: str | None = Field(default=None, pattern=r"^(FY\d{4}|Q[1-4]FY\d{4})$")
+    doc_type: DocType
+    page: int | None = None
+    quote: str | None = None
+    expected_status: Literal["found", "missing"] = "found"
+    verified_by: str | None = None
+    verified_at: date | None = None
+
+    @model_validator(mode="after")
+    def _check(self) -> "GroundTruthEntry":
+        if self.unit in _NUMERIC_UNITS:
+            try:
+                d = Decimal(self.value)
+            except InvalidOperation:
+                raise ValueError(
+                    f"{self.field_id}: value {self.value!r} is not a decimal string"
+                ) from None
+            if not d.is_finite():
+                raise ValueError(f"{self.field_id}: value {self.value!r} must be finite")
+        elif self.unit is Unit.date:
+            try:
+                date.fromisoformat(self.value)
+            except ValueError:
+                raise ValueError(
+                    f"{self.field_id}: value {self.value!r} is not ISO YYYY-MM-DD"
+                ) from None
+        if self.expected_status == "found":
+            if self.page is None or self.page < 1:
+                raise ValueError(f"{self.field_id}: found entries need page >= 1")
+            if not self.quote:
+                raise ValueError(f"{self.field_id}: found entries need a quote")
+        elif self.page is not None or self.quote is not None:
+            raise ValueError(f"{self.field_id}: missing entries must have no page/quote")
+        if (self.verified_by is None) != (self.verified_at is None):
+            raise ValueError(
+                f"{self.field_id}: verified_by and verified_at must be set together"
+            )
+        return self
+
+
+class GroundTruth(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    case: str
+    entries: list[GroundTruthEntry] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _no_duplicates(self) -> "GroundTruth":
+        seen: set[tuple[str, str | None]] = set()
+        for e in self.entries:
+            key = (e.field_id, e.period)
+            if key in seen:
+                raise ValueError(f"duplicate (field_id, period): {key}")
+            seen.add(key)
+        return self
+
+    def scorable(self) -> list[GroundTruthEntry]:
+        return [e for e in self.entries if e.verified_by]
+
+
+def load_ground_truth(path: Path | str, case: str | None = None) -> GroundTruth:
+    raw = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise ValueError(  # noqa: TRY004 - callers catch ValueError for bad files
+            f"{path}: expected a mapping with 'case' and 'entries'"
+        )
+    gt = GroundTruth.model_validate(raw)
+    if case is not None and gt.case != case:
+        raise ValueError(f"{path}: case is {gt.case!r}, expected {case!r}")
+    return gt

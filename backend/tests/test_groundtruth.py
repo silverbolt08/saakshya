@@ -1,0 +1,164 @@
+from datetime import date
+from pathlib import Path
+
+import pytest
+import yaml
+from pydantic import ValidationError
+
+from pramaan.domain import DocType, Unit
+from pramaan.groundtruth import GroundTruth, GroundTruthEntry, load_ground_truth
+
+REPO = Path(__file__).resolve().parents[2]
+
+
+def entry(**kw):
+    base = {
+        "field_id": "issue.price_band_upper",
+        "value": "500",
+        "unit": "INR_per_share",
+        "period": None,
+        "doc_type": "rhp",
+        "page": 10,
+        "quote": "Price Band: Rs 500",
+    }
+    base.update(kw)
+    return GroundTruthEntry(**base)
+
+
+def test_duplicate_field_period_rejected():
+    with pytest.raises(ValidationError, match="duplicate"):
+        GroundTruth(case="tonbo", entries=[entry(), entry(value="501")])
+
+
+def test_same_field_different_period_ok():
+    gt = GroundTruth(
+        case="tonbo",
+        entries=[
+            entry(field_id="fin.revenue", unit="INR_crore", period="FY2025"),
+            entry(field_id="fin.revenue", unit="INR_crore", period="FY2024"),
+        ],
+    )
+    assert len(gt.entries) == 2
+
+
+def test_scorable_excludes_unverified():
+    a = entry()
+    b = entry(
+        field_id="issue.lot_size",
+        unit="shares",
+        value="30",
+        verified_by="me",
+        verified_at=date(2026, 10, 15),
+    )
+    gt = GroundTruth(case="tonbo", entries=[a, b])
+    assert gt.scorable() == [b]
+
+
+def test_missing_entries_have_no_page_required():
+    e = entry(expected_status="missing", page=None, quote=None)
+    assert e.page is None
+
+
+def test_missing_rejects_page_or_quote():
+    with pytest.raises(ValidationError):
+        entry(expected_status="missing", page=3, quote=None)
+    with pytest.raises(ValidationError):
+        entry(expected_status="missing", page=None, quote="x")
+
+
+def test_found_requires_page_and_quote():
+    with pytest.raises(ValidationError):
+        entry(page=None)
+    with pytest.raises(ValidationError):
+        entry(quote=None)
+    with pytest.raises(ValidationError):
+        entry(page=0)
+
+
+def test_verified_pair_must_be_together():
+    with pytest.raises(ValidationError):
+        entry(verified_by="me")
+    with pytest.raises(ValidationError):
+        entry(verified_at=date(2026, 10, 15))
+
+
+@pytest.mark.parametrize("fid", ["Issue.x", "issue", "issue.X", "a.b.c", "1a.b"])
+def test_bad_field_id_rejected(fid):
+    with pytest.raises(ValidationError):
+        entry(field_id=fid)
+
+
+@pytest.mark.parametrize("period", ["2025", "FY25", "Q5FY2025", "fy2025"])
+def test_bad_period_rejected(period):
+    with pytest.raises(ValidationError):
+        entry(period=period)
+
+
+def test_good_periods():
+    entry(period="FY2025")
+    entry(period="Q2FY2026")
+
+
+def test_indian_grouped_shares_rejected():
+    with pytest.raises(ValidationError):
+        entry(value="1,21,74,046", unit="shares")
+
+
+@pytest.mark.parametrize(
+    "unit,value",
+    [("shares", "abc"), ("percent", ""), ("date", "15-10-2026"), ("INR_crore", "NaN")],
+)
+def test_invalid_values_rejected(unit, value):
+    with pytest.raises(ValidationError):
+        entry(unit=unit, value=value)
+
+
+def test_valid_values():
+    entry(unit="INR_crore", value="1217.40")
+    entry(unit="date", value="2026-10-15")
+    entry(unit="text", value="Defence & Aerospace, Ltd.")
+
+
+def test_unknown_unit_rejected():
+    with pytest.raises(ValidationError):
+        entry(unit="USD")
+
+
+def test_unit_enum_is_canonical():
+    assert {u.value for u in Unit} == {
+        "INR_crore", "INR_per_share", "shares", "percent",
+        "ratio", "count", "date", "text",
+    }
+    assert DocType.rhp == entry().doc_type
+
+
+def test_load_ground_truth(tmp_path):
+    p = tmp_path / "gt.yaml"
+    p.write_text(
+        yaml.safe_dump({"case": "tonbo", "entries": [
+            {"field_id": "issue.lot_size", "value": "30", "unit": "shares",
+             "doc_type": "rhp", "page": 2, "quote": "30 Equity Shares"}]}),
+        encoding="utf-8",
+    )
+    gt = load_ground_truth(p)
+    assert gt.case == "tonbo" and len(gt.entries) == 1
+    assert gt.scorable() == []
+
+
+def test_load_rejects_wrong_case(tmp_path):
+    p = tmp_path / "gt.yaml"
+    p.write_text("case: other\nentries: []\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="case"):
+        load_ground_truth(p, case="tonbo")
+
+
+def test_load_rejects_non_mapping(tmp_path):
+    p = tmp_path / "gt.yaml"
+    p.write_text("- a\n", encoding="utf-8")
+    with pytest.raises(ValueError):
+        load_ground_truth(p)
+
+
+def test_scaffold_loads_empty():
+    gt = load_ground_truth(REPO / "data/cases/tonbo/ground_truth.yaml", case="tonbo")
+    assert gt.scorable() == []

@@ -44,3 +44,14 @@ class Role(StrEnum):
     reviewer = "reviewer"
     approver = "approver"
     viewer = "viewer"
+
+
+class Unit(StrEnum):
+    INR_crore = "INR_crore"
+    INR_per_share = "INR_per_share"
+    shares = "shares"
+    percent = "percent"
+    ratio = "ratio"
+    count = "count"
+    date = "date"
+    text = "text"
