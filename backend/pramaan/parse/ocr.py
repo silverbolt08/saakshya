@@ -1,4 +1,5 @@
 import logging
+from functools import lru_cache
 from pathlib import Path
 
 import pytesseract
@@ -24,9 +25,15 @@ def _configure() -> None:
         pytesseract.pytesseract.tesseract_cmd = cmd
 
 
+@lru_cache
+def _installed_langs(cmd: str | None) -> frozenset[str]:
+    return frozenset(pytesseract.get_languages(config=""))
+
+
 def available_langs() -> set[str]:
+    """Installed Tesseract languages; cached per tesseract command (one subprocess, not one per page)."""
     _configure()
-    return set(pytesseract.get_languages(config=""))
+    return set(_installed_langs(get_settings().tesseract_cmd))
 
 
 def ocr_image(image_path: Path, langs: str = "eng+hin") -> OcrResult:

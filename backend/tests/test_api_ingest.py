@@ -1,0 +1,121 @@
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from pramaan.api.app import create_app
+from pramaan.audit import verify_chain
+from pramaan.db import make_session_factory
+from pramaan.models import AuditEvent
+from tests.fixtures.pdfs import make_text_pdf
+
+CASE = {
+    "slug": "tonbo",
+    "issuer_name": "Tonbo Imaging",
+    "issue_profile": "mainboard",
+    "lifecycle_stage": "pre_anchor",
+    "as_of": "2026-09-30T00:00:00",
+}
+META = {"doc_type": "rhp", "source_owner": "issuer", "confidentiality": "public"}
+
+
+REPO_CONFIG = Path(__file__).resolve().parents[2] / "config"
+
+
+@pytest.fixture(autouse=True)
+def config_files(settings):
+    settings.config_dir.mkdir(parents=True, exist_ok=True)
+    for name in ("source_hierarchy.yaml", "rhp_sections.yaml"):
+        shutil.copy(REPO_CONFIG / name, settings.config_dir)
+
+
+@pytest.fixture
+def client(settings):
+    return TestClient(create_app(settings))
+
+
+def _case(client) -> int:
+    r = client.post("/cases", json=CASE)
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+def _upload(client, case_id, path, meta=None, name=None):
+    with open(path, "rb") as f:
+        return client.post(
+            f"/cases/{case_id}/documents",
+            files={"file": (name or path.name, f, "application/pdf")},
+            data={"meta": json.dumps(meta or META)},
+        )
+
+
+def test_upload_parse_and_read_page(client, tmp_path):
+    cid = _case(client)
+    pdf = make_text_pdf(tmp_path / "rhp.pdf", ["Hello Pramaan page one text for the RHP."])
+    r = _upload(client, cid, pdf, name="आरएचपी file.pdf")
+    assert r.status_code == 201
+    assert r.json()["file_name"] == "आरएचपी file.pdf"
+    docs = client.get(f"/cases/{cid}/documents").json()
+    assert docs[0]["parse_status"] == "parsed"
+    assert docs[0]["page_count"] == 1
+    assert docs[0]["hierarchy_rank"] == 1
+    did = docs[0]["id"]
+    page = client.get(f"/documents/{did}/pages/1").json()
+    assert "Hello Pramaan" in page["text"]
+    assert page["words"]
+    img = client.get(f"/documents/{did}/pages/1/image")
+    assert img.headers["content-type"] == "image/png"
+    f = client.get(f"/documents/{did}/file")
+    assert f.headers["content-type"] == "application/pdf"
+    assert f.content.startswith(b"%PDF")
+    sec = client.get(f"/documents/{did}/sections").json()
+    assert "missing_keys" in sec and "spans" in sec
+    assert client.get(f"/documents/{did}/pages/9").status_code == 404
+    assert client.get("/documents/999/file").status_code == 404
+
+
+def test_snapshot_without_timestamp_is_422(client, tmp_path):
+    cid = _case(client)
+    pdf = make_text_pdf(tmp_path / "s.pdf", ["snap"])
+    meta = {**META, "doc_type": "market_snapshot"}
+    assert _upload(client, cid, pdf, meta).status_code == 422
+    r = client.post(
+        f"/cases/{cid}/documents",
+        files={"file": ("s.pdf", pdf.read_bytes(), "application/pdf")},
+        data={"meta": "not json"},
+    )
+    assert r.status_code == 422
+
+
+def test_failed_document_does_not_break_case(client, tmp_path):
+    cid = _case(client)
+    bad = tmp_path / "bad.pdf"
+    bad.write_bytes(b"this is not a pdf at all")
+    good = make_text_pdf(tmp_path / "good.pdf", ["A valid page with enough text to parse."])
+    assert _upload(client, cid, bad).status_code == 201
+    assert _upload(client, cid, good).status_code == 201
+    r = client.get(f"/cases/{cid}")
+    assert r.status_code == 200
+    assert r.json()["document_counts"] == {"failed": 1, "parsed": 1}
+
+
+def test_duplicate_upload_not_reparsed_and_audit_ok(client, settings, tmp_path):
+    cid = _case(client)
+    pdf = make_text_pdf(tmp_path / "a.pdf", ["Same content on the only page."])
+    _upload(client, cid, pdf, name="a.pdf")
+    r = _upload(client, cid, pdf, name="b.pdf")
+    assert r.json()["duplicate_of"] is not None
+    assert client.get(f"/cases/{cid}").json()["document_counts"] == {"parsed": 2}
+    sf = make_session_factory(client.app.state.engine)
+    with sf() as s:
+        actions = [e.action for e in s.query(AuditEvent).order_by(AuditEvent.id)]
+        assert "create_case" in actions
+        assert verify_chain(s).ok
+
+
+def test_duplicate_slug_409_and_unknown_case_404(client):
+    _case(client)
+    assert client.post("/cases", json=CASE).status_code == 409
+    assert client.get("/cases/999").status_code == 404

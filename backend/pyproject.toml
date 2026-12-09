@@ -17,6 +17,7 @@ dependencies = [
     "typer",
     "openpyxl",
     "httpx",
+    "python-multipart",
 ]
 
 [dependency-groups]
@@ -40,3 +41,6 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 100
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Depends", "fastapi.File", "fastapi.Form"]
