@@ -1,10 +1,17 @@
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
-from sqlalchemy.orm import Session
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
 
+from pramaan.audit import append_event
 from pramaan.db import init_db, make_engine, make_session_factory
+from pramaan.domain import ParseStatus
+from pramaan.models import Document
 from pramaan.settings import Settings, get_settings
+
+INTERRUPTED_ERROR = "interrupted (process restarted)"
 
 
 def get_session(request: Request) -> Iterator[Session]:
@@ -12,12 +19,41 @@ def get_session(request: Request) -> Iterator[Session]:
         yield session
 
 
+def sweep_interrupted_parses(session_factory: sessionmaker[Session]) -> int:
+    """Mark documents left in `parsing` by a dead process as failed (they can be reparsed)."""
+    with session_factory() as session:
+        stuck = session.scalars(
+            select(Document).where(Document.parse_status == ParseStatus.parsing)
+        ).all()
+        for doc in stuck:
+            doc.parse_status = ParseStatus.failed
+            doc.parse_error = INTERRUPTED_ERROR
+            append_event(
+                session,
+                case_id=doc.case_id,
+                actor="system",
+                action="parse_interrupted",
+                entity_type="document",
+                entity_id=str(doc.id),
+                before={"status": "parsing"},
+                after={"status": "failed", "error": INTERRUPTED_ERROR},
+            )
+        session.commit()
+        return len(stuck)
+
+
+@asynccontextmanager
+async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
+    sweep_interrupted_parses(app.state.session_factory)
+    yield
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     settings.storage_dir.mkdir(parents=True, exist_ok=True)
     engine = make_engine(settings.db_url)
     init_db(engine)
-    app = FastAPI(title="Pramaan")
+    app = FastAPI(title="Pramaan", lifespan=_lifespan)
     app.state.settings = settings
     app.state.engine = engine
     app.state.session_factory = make_session_factory(engine)

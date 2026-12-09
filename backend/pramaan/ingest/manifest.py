@@ -1,8 +1,9 @@
-from datetime import datetime
+import logging
+from datetime import UTC, datetime
 from pathlib import Path
 
 import yaml
-from pydantic import BaseModel, model_validator
+from pydantic import AwareDatetime, BaseModel, ValidationError, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -14,7 +15,9 @@ from pramaan.pipeline.ingest_job import run_ingest_job
 from pramaan.settings import Settings
 
 _GLOB_CHARS = set("*?[")
-_PLACEHOLDER_AT = datetime(1970, 1, 1)
+_PLACEHOLDER_AT = datetime(1970, 1, 1, tzinfo=UTC)
+
+logger = logging.getLogger(__name__)
 
 
 def _is_glob(path: str) -> bool:
@@ -47,7 +50,7 @@ class CaseManifest(BaseModel):
     issuer_name: str
     issue_profile: IssueProfile
     lifecycle_stage: LifecycleStage
-    as_of: datetime
+    as_of: AwareDatetime  # naive timestamps are rejected
     documents: list[ManifestDocument]
 
 
@@ -107,7 +110,8 @@ def _expand(base: Path, entry: ManifestDocument, report_missing: list[str], repo
                     "source_url": extra.get("source_url"),
                 }
             )
-        except ValueError:
+        except ValidationError as exc:
+            logger.warning("Invalid sidecar for %s: %s", _rel(base, match), exc)
             report_missing.append(_rel(base, match))
             continue
         yield match, meta

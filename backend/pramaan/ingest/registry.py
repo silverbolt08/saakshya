@@ -2,11 +2,11 @@ import hashlib
 import os
 import shutil
 import tempfile
-from datetime import date, datetime
+from datetime import date
 from pathlib import Path
 
 import yaml
-from pydantic import BaseModel, model_validator
+from pydantic import AwareDatetime, BaseModel, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -25,7 +25,7 @@ class DocumentMeta(BaseModel):
     confidentiality: Confidentiality
     version_label: str | None = None
     doc_date: date | None = None
-    retrieved_at: datetime | None = None
+    retrieved_at: AwareDatetime | None = None  # naive timestamps are rejected
     source_url: str | None = None
     is_synthetic: bool = False
 

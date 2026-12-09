@@ -1,3 +1,4 @@
+import contextlib
 import logging
 import threading
 import time
@@ -96,12 +97,36 @@ def _run(session: Session, settings: Settings, document_id: int) -> None:
         session.commit()
         return
     session.commit()  # parse_document requires a clean session
-    step = "parse_failed"
     try:
         parse_document(session, settings, doc, ocr=ocr_image)
-        if doc.parse_status == ParseStatus.parsed and doc.doc_type == DocType.rhp:
-            step = "section_map_failed"
-            build_section_map(session, settings, doc)
     except Exception as exc:
-        logger.exception("Ingest job failed for document %s (%s)", document_id, step)
-        _record_failure(session, document_id, step, exc)
+        logger.exception("Ingest job failed for document %s (parse)", document_id)
+        _record_failure(session, document_id, "parse_failed", exc)
+        return
+    if doc.parse_status == ParseStatus.parsed and doc.doc_type == DocType.rhp:
+        try:
+            build_section_map(session, settings, doc)
+        except Exception as exc:
+            # The pages are good; a section-map bug must not fail the document.
+            logger.exception("Section map failed for document %s", document_id)
+            _record_section_map_failure(session, document_id, exc)
+
+
+def _record_section_map_failure(session: Session, document_id: int, exc: Exception) -> None:
+    """Audit a section-map failure (status stays parsed; spans absent). Never raises."""
+    try:
+        session.rollback()
+        append_event(
+            session,
+            case_id=session.get(Document, document_id).case_id,
+            actor="system",
+            action="section_map_failed",
+            entity_type="document",
+            entity_id=str(document_id),
+            reason=f"{type(exc).__name__}: {exc}"[:500],
+        )
+        session.commit()
+    except Exception:
+        logger.exception("Could not record section_map_failed for document %s", document_id)
+        with contextlib.suppress(Exception):
+            session.rollback()

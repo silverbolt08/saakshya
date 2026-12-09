@@ -1,13 +1,12 @@
-from datetime import datetime
-
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import AwareDatetime, BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from pramaan.api.app import get_session
 from pramaan.case_service import create_case as create_case_record
+from pramaan.db import iso_utc
 from pramaan.domain import IssueProfile, LifecycleStage
 from pramaan.models import Case, Document
 
@@ -19,7 +18,7 @@ class CaseIn(BaseModel):
     issuer_name: str
     issue_profile: IssueProfile
     lifecycle_stage: LifecycleStage
-    as_of: datetime
+    as_of: AwareDatetime
 
 
 def case_out(case: Case) -> dict:
@@ -29,8 +28,8 @@ def case_out(case: Case) -> dict:
         "issuer_name": case.issuer_name,
         "issue_profile": case.issue_profile.value,
         "lifecycle_stage": case.lifecycle_stage.value,
-        "as_of": case.as_of.isoformat(),
-        "created_at": case.created_at.isoformat(),
+        "as_of": iso_utc(case.as_of),
+        "created_at": iso_utc(case.created_at),
     }
 
 

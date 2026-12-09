@@ -46,7 +46,7 @@ AU Bank's DCM team turns a ~550-page Red Herring Prospectus (RHP), an anchor all
 
 - **Solo builder**, time is sufficient but finite, so phases must leave a demoable product at every checkpoint (§14).
 - **No organiser data pack.** We build our own from public files and clearly labelled synthetic internal files (§5). If organisers later provide the real pack, swapping it in must be config + file drop, with no code change.
-- Previous notes and workings are format/logic references only, never factual evidence (hierarchy rank 7).
+- Previous notes and workings are format/logic references only, never factual evidence (hierarchy rank 6).
 - Builder strengths: Python, FastAPI, LangGraph, RAG, React/TS, Tailwind. Limited finance background, so finance logic lives in reviewable YAML with explanations, not buried in code.
 - **Two LLM providers behind one interface** (user decision):
   - **Development: local open-weight models** via Ollama. Dev machine: RTX 4070 Laptop (8 GB VRAM), 16 GB RAM, i9-13900HX, Windows 11.
@@ -82,7 +82,7 @@ Folder `data/cases/tonbo/` with three zones, each file registered with metadata 
 | NSE issue information, post-anchor parameters | NSE IPO page (saved as PDF + HTML with retrieval timestamp) | Rank 2 |
 | Price band advertisements (Financial Express English, Jansatta Hindi, 12-Oct-2026) | Exchange "issue documents" section or e-paper | Scanned image PDFs, exercise OCR incl. Hindi |
 | Rating rationale | CRA site, if one exists for Tonbo's bank facilities | If none found: the rating field is legitimately missing, which drives a MANUAL_REVIEW demo moment |
-| Market snapshots | Chittorgarh, InvestorGain, NSE (subscription, listing price) | Saved as PDF + JSON with `retrieved_at`, rank 6 |
+| Market snapshots | Chittorgarh, InvestorGain, NSE (subscription, listing price) | Saved as PDF + JSON with `retrieved_at`, rank 5 |
 
 Known **real** cross-source conflicts to keep, not clean: issue size ₹852.18 Cr vs ₹852.09 Cr; final subscription 132.81x vs 135.9x; DRHP refiling date 4-Aug vs 14-Aug-2026.
 

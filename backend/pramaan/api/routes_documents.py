@@ -21,6 +21,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pramaan.api.app import get_session
+from pramaan.audit import append_event
+from pramaan.db import iso_utc
+from pramaan.domain import ParseStatus
 from pramaan.ingest.registry import DocumentMeta, register_document
 from pramaan.models import Case, Document, Page, SectionSpan
 from pramaan.pipeline.ingest_job import run_ingest_job
@@ -40,8 +43,8 @@ def document_out(d: Document) -> dict:
         "source_owner": d.source_owner,
         "confidentiality": d.confidentiality.value,
         "sha256": d.sha256,
-        "ingested_at": d.ingested_at.isoformat(),
-        "retrieved_at": d.retrieved_at.isoformat() if d.retrieved_at else None,
+        "ingested_at": iso_utc(d.ingested_at),
+        "retrieved_at": iso_utc(d.retrieved_at),
         "source_url": d.source_url,
         "parse_status": d.parse_status.value,
         "parse_error": d.parse_error,
@@ -105,6 +108,32 @@ def _doc_or_404(session: Session, doc_id: int) -> Document:
     if doc is None:
         raise HTTPException(404, "Document not found")
     return doc
+
+
+@router.post("/documents/{doc_id}/reparse", status_code=202)
+def reparse_document(
+    doc_id: int,
+    request: Request,
+    background: BackgroundTasks,
+    session: Session = Depends(get_session),
+) -> dict:
+    doc = _doc_or_404(session, doc_id)
+    if doc.parse_status == ParseStatus.parsing:
+        raise HTTPException(409, "Document is currently being parsed")
+    if doc.duplicate_of is not None:
+        raise HTTPException(409, f"Document is a duplicate of {doc.duplicate_of}; reparse that one")
+    append_event(
+        session,
+        case_id=doc.case_id,
+        actor="system",
+        action="reparse_requested",
+        entity_type="document",
+        entity_id=str(doc.id),
+        before={"status": doc.parse_status.value},
+    )
+    session.commit()
+    background.add_task(_run_job, request, doc.id)
+    return document_out(doc)
 
 
 @router.get("/documents/{doc_id}/sections")

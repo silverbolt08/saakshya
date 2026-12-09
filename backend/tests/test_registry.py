@@ -93,3 +93,11 @@ def test_non_ascii_filename_preserved(session, settings, case, tmp_path):
     assert doc.file_name == "जनसत्ता विज्ञापन.pdf"
     assert Path(doc.storage_path).name == f"{doc.sha256}.pdf"
     assert all(c in "0123456789abcdef" for c in Path(doc.storage_path).stem)
+
+
+def test_retrieved_at_must_be_timezone_aware():
+    from datetime import datetime
+
+    with pytest.raises(ValidationError, match="timezone"):
+        _meta(retrieved_at=datetime(2026, 10, 14, 18, 0))
+    assert _meta(retrieved_at="2026-10-14T18:00:00+05:30").retrieved_at.utcoffset() is not None

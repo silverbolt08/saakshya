@@ -9,7 +9,7 @@ documents:
   - path: public/anchor_intimation.pdf
     meta: {doc_type: anchor_filing, source_owner: Tonbo Imaging India Limited, confidentiality: public}
   - path: public/nse_issue_information.pdf
-    meta: {doc_type: market_snapshot, source_owner: NSE, confidentiality: public}
+    meta: {doc_type: exchange_filing, source_owner: NSE, confidentiality: public}
   - path: public/nse_post_anchor_parameters.pdf
     meta: {doc_type: exchange_filing, source_owner: NSE, confidentiality: public}
   - path: public/price_band_ad_financial_express.pdf

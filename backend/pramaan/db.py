@@ -16,6 +16,11 @@ def to_naive_utc(dt: datetime) -> datetime:
     return dt.astimezone(UTC).replace(tzinfo=None)
 
 
+def iso_utc(dt: datetime | None) -> str | None:
+    """Serialise a stored (naive UTC) datetime as UTC-aware ISO 8601 with offset."""
+    return None if dt is None else dt.replace(tzinfo=UTC).isoformat()
+
+
 class Base(DeclarativeBase):
     pass
 

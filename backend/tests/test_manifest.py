@@ -130,6 +130,9 @@ def test_load_tonbo_manifest():
     path = Path(__file__).resolve().parents[2] / "data" / "cases" / "tonbo" / "manifest.yaml"
     m = load_manifest(path)
     assert m.slug == "tonbo" and len(m.documents) == 10
+    nse = next(d for d in m.documents if d.path == "public/nse_issue_information.pdf")
+    assert nse.meta.doc_type.value == "exchange_filing" and not nse.from_sidecar
+    assert nse.meta.source_owner == "NSE"
 
 
 def test_cli_seed_exit_codes(settings, monkeypatch, tmp_path):
@@ -192,3 +195,22 @@ def test_reseed_retries_pending_documents(session, settings, tmp_path):
     session.refresh(doc)
     assert second.registered == 0
     assert doc.parse_status.value == "parsed" and doc.page_count == 1
+
+
+def test_naive_manifest_as_of_rejected(tmp_path):
+    path = tmp_path / "manifest.yaml"
+    path.write_text(
+        yaml.safe_dump({**HEADER, "as_of": "2026-10-14T18:00:00", "documents": []}),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="timezone"):
+        load_manifest(path)
+
+
+def test_naive_sidecar_timestamp_reported_missing(session, settings, tmp_path):
+    _pdf(tmp_path, "public/nse.pdf")
+    (tmp_path / "case" / "public" / "nse.pdf.meta.yaml").write_text(
+        "retrieved_at: 2026-10-14T10:00:00\nsource_url: https://example.com/n\n", encoding="utf-8"
+    )
+    report = seed_case(session, settings, _write(tmp_path, [SNAP]))
+    assert report.missing_required == ["public/nse.pdf"] and report.registered == 0

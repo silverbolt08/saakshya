@@ -16,7 +16,7 @@ CASE = {
     "issuer_name": "Tonbo Imaging",
     "issue_profile": "mainboard",
     "lifecycle_stage": "pre_anchor",
-    "as_of": "2026-09-30T00:00:00",
+    "as_of": "2026-09-30T05:30:00+05:30",
 }
 META = {"doc_type": "rhp", "source_owner": "issuer", "confidentiality": "public"}
 
@@ -121,7 +121,7 @@ def test_duplicate_slug_409_and_unknown_case_404(client):
     assert client.get("/cases/999").status_code == 404
 
 
-def test_section_map_failure_marks_document_failed(client, tmp_path, monkeypatch):
+def test_section_map_failure_keeps_document_parsed(client, tmp_path, monkeypatch):
     def boom(*a, **k):
         raise RuntimeError("section boom")
 
@@ -130,13 +130,14 @@ def test_section_map_failure_marks_document_failed(client, tmp_path, monkeypatch
     pdf = make_text_pdf(tmp_path / "rhp.pdf", ["Some RHP page text that is long enough."])
     assert _upload(client, cid, pdf).status_code == 201
     doc = client.get(f"/cases/{cid}/documents").json()[0]
-    assert doc["parse_status"] == "failed"
-    assert "section boom" in doc["parse_error"]
-    assert client.get(f"/cases/{cid}").status_code == 200
+    assert doc["parse_status"] == "parsed"
+    assert doc["parse_error"] is None
+    assert client.get(f"/documents/{doc['id']}/pages/1").status_code == 200
+    assert client.get(f"/documents/{doc['id']}/sections").json()["spans"] == []
     sf = make_session_factory(client.app.state.engine)
     with sf() as s:
         ev = s.query(AuditEvent).filter_by(action="section_map_failed").all()
-        assert len(ev) == 1
+        assert len(ev) == 1 and "section boom" in ev[0].reason
         assert verify_chain(s).ok
 
 
@@ -150,3 +151,97 @@ def test_unexpected_parse_error_does_not_leave_parsing(client, tmp_path, monkeyp
     _upload(client, cid, pdf)
     doc = client.get(f"/cases/{cid}/documents").json()[0]
     assert doc["parse_status"] == "failed"
+
+
+def test_datetimes_serialised_as_utc_with_offset(client, tmp_path):
+    r = client.post("/cases", json=CASE)
+    body = r.json()
+    assert body["as_of"] == "2026-09-30T00:00:00+00:00"
+    assert body["created_at"].endswith("+00:00")
+    assert client.get(f"/cases/{body['id']}").json()["as_of"].endswith("+00:00")
+    pdf = make_text_pdf(tmp_path / "s.pdf", ["snapshot page"])
+    meta = {
+        **META,
+        "doc_type": "market_snapshot",
+        "retrieved_at": "2026-10-14T18:00:00+05:30",
+        "source_url": "https://example.com/s",
+    }
+    doc = _upload(client, body["id"], pdf, meta).json()
+    assert doc["ingested_at"].endswith("+00:00")
+    assert doc["retrieved_at"] == "2026-10-14T12:30:00+00:00"
+
+
+def test_naive_datetimes_rejected_at_the_api(client, tmp_path):
+    r = client.post("/cases", json={**CASE, "as_of": "2026-09-30T00:00:00"})
+    assert r.status_code == 422 and "timezone" in r.text
+    cid = _case(client)
+    pdf = make_text_pdf(tmp_path / "s.pdf", ["snapshot page"])
+    meta = {
+        **META,
+        "doc_type": "market_snapshot",
+        "retrieved_at": "2026-10-14T18:00:00",
+        "source_url": "https://example.com/s",
+    }
+    r = _upload(client, cid, pdf, meta)
+    assert r.status_code == 422 and "timezone" in r.text
+
+
+def _set_status(client, doc_id, status):
+    from pramaan.domain import ParseStatus
+    from pramaan.models import Document
+
+    sf = make_session_factory(client.app.state.engine)
+    with sf() as s:
+        s.get(Document, doc_id).parse_status = ParseStatus(status)
+        s.commit()
+
+
+def test_startup_sweeps_documents_stuck_in_parsing(settings, tmp_path):
+    with TestClient(create_app(settings)) as c1:
+        cid = _case(c1)
+        pdf = make_text_pdf(tmp_path / "a.pdf", ["A valid page with enough text to parse."])
+        did = _upload(c1, cid, pdf).json()["id"]
+        _set_status(c1, did, "parsing")  # simulate a crash mid-parse
+    with TestClient(create_app(settings)) as c2:  # restart
+        doc = c2.get(f"/cases/{cid}/documents").json()[0]
+        assert doc["parse_status"] == "failed"
+        assert doc["parse_error"] == "interrupted (process restarted)"
+        sf = make_session_factory(c2.app.state.engine)
+        with sf() as s:
+            ev = s.query(AuditEvent).filter_by(action="parse_interrupted").one()
+            assert ev.actor == "system" and ev.entity_id == str(did)
+            assert verify_chain(s).ok
+
+
+def test_reparse_endpoint(client, tmp_path):
+    cid = _case(client)
+    bad = tmp_path / "bad.pdf"
+    bad.write_bytes(b"this is not a pdf at all")
+    did = _upload(client, cid, bad).json()["id"]
+    assert client.get(f"/cases/{cid}/documents").json()[0]["parse_status"] == "failed"
+    r = client.post(f"/documents/{did}/reparse")
+    assert r.status_code == 202
+    assert client.get(f"/cases/{cid}/documents").json()[0]["parse_status"] == "failed"
+    _set_status(client, did, "parsing")
+    assert client.post(f"/documents/{did}/reparse").status_code == 409
+    assert client.post("/documents/999/reparse").status_code == 404
+    sf = make_session_factory(client.app.state.engine)
+    with sf() as s:
+        assert s.query(AuditEvent).filter_by(action="reparse_requested").count() == 1
+        assert s.query(AuditEvent).filter_by(action="parse_started").count() == 2
+        assert verify_chain(s).ok
+
+
+def test_reparse_recovers_failed_document(client, tmp_path, monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("transient")
+
+    cid = _case(client)
+    pdf = make_text_pdf(tmp_path / "a.pdf", ["A valid page with enough text to parse."])
+    with monkeypatch.context() as m:
+        m.setattr("pramaan.pipeline.ingest_job.parse_document", boom)
+        did = _upload(client, cid, pdf).json()["id"]
+    assert client.get(f"/cases/{cid}/documents").json()[0]["parse_status"] == "failed"
+    assert client.post(f"/documents/{did}/reparse").status_code == 202
+    doc = client.get(f"/cases/{cid}/documents").json()[0]
+    assert doc["parse_status"] == "parsed" and doc["parse_error"] is None
