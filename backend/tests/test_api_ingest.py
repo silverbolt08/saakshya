@@ -119,3 +119,34 @@ def test_duplicate_slug_409_and_unknown_case_404(client):
     _case(client)
     assert client.post("/cases", json=CASE).status_code == 409
     assert client.get("/cases/999").status_code == 404
+
+
+def test_section_map_failure_marks_document_failed(client, tmp_path, monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("section boom")
+
+    monkeypatch.setattr("pramaan.pipeline.ingest_job.build_section_map", boom)
+    cid = _case(client)
+    pdf = make_text_pdf(tmp_path / "rhp.pdf", ["Some RHP page text that is long enough."])
+    assert _upload(client, cid, pdf).status_code == 201
+    doc = client.get(f"/cases/{cid}/documents").json()[0]
+    assert doc["parse_status"] == "failed"
+    assert "section boom" in doc["parse_error"]
+    assert client.get(f"/cases/{cid}").status_code == 200
+    sf = make_session_factory(client.app.state.engine)
+    with sf() as s:
+        ev = s.query(AuditEvent).filter_by(action="section_map_failed").all()
+        assert len(ev) == 1
+        assert verify_chain(s).ok
+
+
+def test_unexpected_parse_error_does_not_leave_parsing(client, tmp_path, monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("parse boom")
+
+    monkeypatch.setattr("pramaan.pipeline.ingest_job.parse_document", boom)
+    cid = _case(client)
+    pdf = make_text_pdf(tmp_path / "x.pdf", ["Text text text text text text text."])
+    _upload(client, cid, pdf)
+    doc = client.get(f"/cases/{cid}/documents").json()[0]
+    assert doc["parse_status"] == "failed"
