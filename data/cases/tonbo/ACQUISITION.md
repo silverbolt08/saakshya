@@ -5,7 +5,12 @@ retrieved, and its checksum, so the pack is reproducible and auditable.
 
 | File | Manifest path | Source URL | Retrieved at (ISO 8601 with offset, e.g. 2026-10-14T18:00:00+05:30) | SHA-256 | Notes |
 |------|---------------|------------|--------------------|---------|-------|
-|      |               |            |                    |         |       |
+| Red Herring Prospectus dated 10-Oct-2026 | `public/rhp.pdf` | https://www.sebi.gov.in/sebi_data/attachdocs/oct-2026/1791778947564.pdf | 2026-12-09T17:46:09+05:30 | 85e1fde8bb467bb48ef2ef63f771bee0992ab0f916e91a63c911a036ec6533bf | 554 pages, 8,372,803 bytes. SEBI posted it 12-Oct-2026 (Last-Modified). Same size as the issuer copy at https://tonboimaging.com/main/wp-content/uploads/2026/10/Red-Herring-Prospectus.pdf |
+
+| Chittorgarh IPO page, Wayback capture 14-Oct-2026 23:02 UTC (15-Oct 04:32 IST) | `public/snapshots/chittorgarh_ipo_20261014230242.pdf` | https://web.archive.org/web/20261014230242/https://www.chittorgarh.com/ipo/tonbo-imaging-india-ipo/3215/ | 2026-10-14T23:02:42+00:00 (capture time; fetched 2026-12-09T18:41+05:30) | 302a93c03a02735b651a3edce85d37d6a965c50ea93817876486539fe4dd1ba2 | 15 pp. Raw capture (`id_`) printed to PDF by headless Edge with scripts off, because the replayed page errors. **Inadmissible at as_of 14-Oct 18:00 IST** (10.5 h later), kept deliberately to demo the rule. Has price band and issue size, no anchor figures. |
+| Chittorgarh IPO page, Wayback capture 19-Oct-2026 08:49 UTC (14:19 IST) | `public/snapshots/chittorgarh_ipo_20261019084924.pdf` | https://web.archive.org/web/20261019084924/https://www.chittorgarh.com/ipo/tonbo-imaging-india-ipo/3215/ | 2026-10-19T08:49:24+00:00 (capture time; fetched 2026-12-09T18:41+05:30) | cd2b51dca29660d754185794c889043cd0eb525a384f8b126109422f6ab095d0 | 15 pp. Same method. Inadmissible at post_anchor; admissible if the case moves to the `bidding` stage. Has anchor ₹255.36 Cr / 36.48 lakh shares. |
+
+No Wayback capture of Chittorgarh, InvestorGain, NSE or IPOWatch pages exists before as_of (CDX checked 2026-12-09).
 
 ## Snapshot provenance
 
