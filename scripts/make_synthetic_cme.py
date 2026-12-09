@@ -4,7 +4,11 @@ All numbers are fixed (no randomness). Costs are written as numeric cells with f
 """
 
 import argparse
+import io
+import re
+import zipfile
 from datetime import date, datetime
+from decimal import Decimal
 from pathlib import Path
 
 import openpyxl
@@ -47,7 +51,7 @@ LIMITS = [
 
 
 def _money(cell, text: str) -> None:
-    cell.value = float(text)
+    cell.value = Decimal(text)
     cell.number_format = "0.00"
 
 
@@ -55,6 +59,7 @@ def build() -> openpyxl.Workbook:
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "Holdings"
+    ws.append([WATERMARK])  # row 1: watermark; row 2: header (same on Holdings and Limits)
     ws.append(HOLDINGS_HEADER)
     for i, (group, industry, instrument, acquired, shares, cost) in enumerate(_ROWS, start=1):
         ws.append([f"Issuer {i:02d}", group, industry, instrument, acquired, shares, None])
@@ -63,6 +68,7 @@ def build() -> openpyxl.Workbook:
         _money(ws.cell(row, 7), cost)
 
     lim = wb.create_sheet("Limits")
+    lim.append([WATERMARK])
     lim.append(["Limit", "Clause", "Limit INR crore", "Utilised INR crore"])
     for name, clause, limit, used in LIMITS:
         lim.append([name, clause, None, None])
@@ -70,7 +76,7 @@ def build() -> openpyxl.Workbook:
         _money(lim.cell(lim.max_row, 4), used)
 
     about = wb.create_sheet("About")
-    for line in ("As on 30-Sep-2026", WATERMARK, "Confidentiality: Confidential"):
+    for line in (WATERMARK, "As on 30-Sep-2026", "Confidentiality: Confidential"):
         about.append([line])
 
     wb.properties.creator = "Pramaan synthetic generator"
@@ -79,12 +85,30 @@ def build() -> openpyxl.Workbook:
     return wb
 
 
+def save_deterministic(wb: openpyxl.Workbook, out: Path) -> None:
+    """Save, then rewrite the zip so core.xml timestamps and zip entry dates are fixed."""
+    buf = io.BytesIO()
+    wb.save(buf)
+    stamp = FIXED_TS.strftime("%Y-%m-%dT%H:%M:%SZ")
+    with zipfile.ZipFile(buf) as src, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as dst:
+        for name in src.namelist():
+            data = src.read(name)
+            if name == "docProps/core.xml":
+                text = data.decode("utf-8")
+                text = re.sub(r"(<dcterms:(created|modified)[^>]*>)[^<]*", rf"\g<1>{stamp}", text)
+                data = text.encode("utf-8")
+            info = zipfile.ZipInfo(name, date_time=(2026, 9, 30, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o600 << 16
+            dst.writestr(info, data)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    build().save(args.out)
+    save_deterministic(build(), args.out)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,7 @@
 import subprocess
 import sys
+import time
+import zipfile
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -8,6 +10,8 @@ import openpyxl
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = REPO_ROOT / "scripts" / "make_synthetic_cme.py"
+HEADER_ROW = 2  # row 1 is the watermark on every sheet
+WATERMARK = "SYNTHETIC – FOR PROTOTYPE"
 DEFENCE = "Defence & Aerospace Electronics"
 
 
@@ -21,7 +25,7 @@ def _generate(out: Path) -> openpyxl.Workbook:
 
 
 def _holdings(wb) -> list[dict]:
-    rows = list(wb["Holdings"].iter_rows(values_only=True))
+    rows = list(wb["Holdings"].iter_rows(min_row=HEADER_ROW, values_only=True))
     header = list(rows[0])
     assert header == [
         "Issuer", "Group", "Industry", "Instrument", "Acquisition Date", "Shares", "Cost (INR crore)",
@@ -56,14 +60,17 @@ def test_cme_totals_reconcile(tmp_path):
     assert any(r["Instrument"] != "Equity – IPO" and lo <= acq(r) <= hi for r in rows)
     assert sum(_dec(r["Cost (INR crore)"]) for r in ipo) != Decimal("212.00")
 
-    limits = {r[1]: r for r in wb["Limits"].iter_rows(min_row=2, values_only=True)}
+    limits = {r[1]: r for r in wb["Limits"].iter_rows(min_row=HEADER_ROW + 1, values_only=True)}
     assert set(limits) == {"IP/EQ/4.4.2", "IP/EQ/4.4.3", "IP/EQ/4.4.1"}
-    assert wb["Limits"]["A1"].value == "Limit"
+    assert wb["Limits"].cell(HEADER_ROW, 1).value == "Limit"
     assert limits["IP/EQ/4.4.2"][0] == "Annual IPO investments FY2027 YTD"
     assert (_dec(limits["IP/EQ/4.4.2"][2]), _dec(limits["IP/EQ/4.4.2"][3])) == (Decimal("300.00"), Decimal("212.00"))
     assert (_dec(limits["IP/EQ/4.4.3"][2]), _dec(limits["IP/EQ/4.4.3"][3])) == (Decimal("1000.00"), Decimal("742.00"))
     assert limits["IP/EQ/4.4.1"][0] == "Single issuer (Tonbo)"
     assert (_dec(limits["IP/EQ/4.4.1"][2]), _dec(limits["IP/EQ/4.4.1"][3])) == (Decimal("25.00"), Decimal("0.00"))
+
+    for name in ("Holdings", "Limits", "About"):
+        assert wb[name]["A1"].value == WATERMARK, name
 
     about = " ".join(str(c.value) for row in wb["About"].iter_rows() for c in row if c.value)
     assert "SYNTHETIC – FOR PROTOTYPE" in about
@@ -72,10 +79,13 @@ def test_cme_totals_reconcile(tmp_path):
 
 
 def test_cme_output_is_deterministic(tmp_path):
-    import zipfile
-
     a, b = tmp_path / "a.xlsx", tmp_path / "b.xlsx"
     _generate(a)
+    start = int(time.time())
+    while int(time.time()) == start:  # ensure the wall-clock second changes between runs
+        time.sleep(0.05)
     _generate(b)
-    with zipfile.ZipFile(a) as za, zipfile.ZipFile(b) as zb:
-        assert {n: za.read(n) for n in za.namelist()} == {n: zb.read(n) for n in zb.namelist()}
+    assert a.read_bytes() == b.read_bytes()
+    with zipfile.ZipFile(a) as z:
+        core = z.read("docProps/core.xml").decode()
+    assert "2026-09-30T00:00:00Z" in core
