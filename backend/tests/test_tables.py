@@ -443,10 +443,10 @@ def test_label_only_line_needs_every_value_to_overlap_its_column():
     assert row_values(words, r"total borrowings", cols) == {}
 
 
-def _p332_page(headings):
+def _p332_page(headings, title="RESTATED CONSOLIDATED STATEMENT OF ASSETS AND LIABILITIES"):
     """Header words at the x positions printed on RHP p.332: a basis word over FY2026 and
     over FY2024 only, "As at" and the dates stacked above/below under all four columns."""
-    items = [(65, 100, "RESTATED CONSOLIDATED STATEMENT OF ASSETS AND LIABILITIES")]
+    items = [(65, 100, title)]
     items += [(x, 136, t) for x, t in headings]
     for x, y, t in [(310, 146, "As at"), (362, 146, "As at"), (419, 146, "As at"), (478, 146, "As at"),
                     (305, 157, "June 30,"), (354, 157, "March 31,"), (411, 157, "March 31,"),
@@ -501,3 +501,21 @@ def test_year_only_headers_cover_right_aligned_values_p417():
     cols = find_period_columns(words, text)
     assert [c.period for c in cols] == ["Q1FY2027", "FY2026", "FY2025", "FY2024"]
     assert row_values(words, r"\bROCE\b", cols)["FY2026"] == "14.54"
+
+
+def test_lone_standalone_heading_does_not_tag_columns_to_its_left():
+    words, text = _p332_page([(474, "Standalone")], title="SELECTED FINANCIAL INFORMATION")
+    cols = find_period_columns(words, text)
+    # the Standalone column is refused (no consolidated beside it); the rest stay untagged
+    assert [(c.period, c.basis) for c in cols] == [
+        ("Q1FY2027", None), ("FY2026", None), ("FY2025", None),
+    ]  # fmt: skip
+
+
+def test_lone_standalone_heading_under_consolidated_title_leaves_leading_consolidated():
+    words, text = _p332_page([(474, "Standalone")])
+    cols = find_period_columns(words, text)
+    assert [(c.period, c.basis) for c in cols] == [
+        ("Q1FY2027", "consolidated"), ("FY2026", "consolidated"),
+        ("FY2025", "consolidated"), ("FY2024", "standalone"),
+    ]  # fmt: skip

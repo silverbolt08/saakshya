@@ -981,9 +981,11 @@ def test_date_quote_up_to_300_chars_when_single_date():
 
 
 def test_date_quote_over_200_chars_with_two_dates_still_fails():
+    # the value is the first date after the field name, so only the length rule rejects it
     q = (
-        "Remaining lock-in: 50% until November 19, 2026, the rest until January 18, 2027 "
-        + "and further wording about the anchor investors allotment " * 4
+        "Bid/Offer Opens On October 15, 2026 and the Bid/Offer Closes On October 19, 2026 "
+        + "further procedural wording about the Offer that pads this quote out. " * 3
     )[:260]
     assert 200 < len(q) <= 300
-    assert _date_gate("anchor.lock_in_remaining_date", "2027-01-18", q).result == "fail"
+    assert _date_gate("issue.bid_open_date", "2026-10-15", q).result == "fail"
+    assert _date_gate("issue.bid_open_date", "2026-10-15", q[:150]).result == "pass"

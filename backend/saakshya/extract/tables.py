@@ -431,8 +431,14 @@ def _block_columns(
     kept = [j for j in range(len(block)) if periods[j] is not None]
     anchors_at = [j for j in kept if bases[j] is not None]
     if anchors_at:
+        lead: Basis | None = (
+            "consolidated"
+            if bases[anchors_at[0]] == "consolidated" or "consolidated" in titles
+            else None
+        )  # columns left of the first heading: a lone Standalone heading says nothing of them
         for j in kept:
-            bases[j] = bases[max((a for a in anchors_at if a <= j), default=anchors_at[0])]
+            prior = [a for a in anchors_at if a <= j]
+            bases[j] = bases[prior[-1]] if prior else lead
     # A column's span is its header words; a number sits right-aligned under a year and can
     # overhang it. Each span grows to the midpoint of the gap to its neighbour (never past it).
     spans = [(e[0], e[1]) for e in ext]
