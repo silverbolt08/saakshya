@@ -190,3 +190,13 @@ def test_available_langs_uses_tessdata_dir(tmp_path, monkeypatch, settings):
     finally:
         ocr_mod._installed_langs.cache_clear()
     assert "--tessdata-dir" in seen["config"] and tdir.as_posix() in seen["config"]
+
+
+def test_tessdata_config_rejects_path_with_space(monkeypatch, settings, tmp_path):
+    monkeypatch.setattr(
+        ocr_mod,
+        "get_settings",
+        lambda: settings.model_copy(update={"tessdata_dir": tmp_path / "has space"}),
+    )
+    with pytest.raises(ValueError, match="space"):
+        ocr_mod._tessdata_config()

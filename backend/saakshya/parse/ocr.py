@@ -28,7 +28,9 @@ def _configure() -> None:
 def _tessdata_config() -> str:
     d = get_settings().tessdata_dir
     # Forward slashes and no quotes: pytesseract splits with shlex(posix=False) on Windows,
-    # which keeps quote characters in the argument. Paths with spaces are not supported.
+    # which keeps quote characters in the argument, so a path with a space cannot be passed.
+    if d and " " in d.as_posix():
+        raise ValueError(f"tessdata_dir must not contain a space (cannot be passed unquoted): {d}")
     return f"--tessdata-dir {d.as_posix()}" if d else ""
 
 

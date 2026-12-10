@@ -9,6 +9,8 @@ def settings(tmp_path) -> Settings:
     storage = tmp_path / "storage"
     storage.mkdir(parents=True, exist_ok=True)
     return Settings(
+        _env_file=None,  # never read backend/.env in tests
+        gemini_api_key=None,  # tests can never see a real key
         repo_root=tmp_path,
         tessdata_dir=None,
         storage_dir=storage,

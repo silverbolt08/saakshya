@@ -1,8 +1,8 @@
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import AliasChoices, Field, model_validator
+from pydantic import AliasChoices, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _DEFAULT_REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -11,7 +11,8 @@ _ENV_FILE = Path(__file__).resolve().parents[1] / ".env"  # backend/.env, whatev
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_prefix="SAAKSHYA_", env_file=_ENV_FILE, env_file_encoding="utf-8", extra="ignore"
+        env_prefix="SAAKSHYA_", env_file=_ENV_FILE, env_file_encoding="utf-8", extra="ignore",
+        populate_by_name=True,
     )
 
     repo_root: Path = _DEFAULT_REPO_ROOT
@@ -21,9 +22,15 @@ class Settings(BaseSettings):
     db_url: str
     tesseract_cmd: str | None = None
     tessdata_dir: Path | None = None
-    gemini_api_key: str | None = Field(
+    gemini_api_key: SecretStr | None = Field(
         default=None, validation_alias=AliasChoices("SAAKSHYA_GEMINI_API_KEY", "GEMINI_API_KEY")
     )
+    llm_provider: str = "ollama"
+    ollama_model: str = "qwen2.5:7b"
+    ollama_host: str = "http://127.0.0.1:11434"
+    gemini_model: str = "gemini-2.5-flash"
+    replay_dir: Path
+    replay_mode: Literal["off", "record", "replay"] = "off"
 
     @model_validator(mode="before")
     @classmethod
@@ -35,6 +42,7 @@ class Settings(BaseSettings):
         values.setdefault("config_dir", root / "config")
         values.setdefault("data_dir", root / "data")
         values.setdefault("storage_dir", root / "storage")
+        values.setdefault("replay_dir", root / "data" / "replay")
         if values.get("db_url") is None:
             storage = Path(values["storage_dir"])
             values["db_url"] = f"sqlite:///{(storage / 'saakshya.db').as_posix()}"
