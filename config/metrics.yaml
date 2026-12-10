@@ -30,6 +30,7 @@ metrics:
     periods: each
     stub: allow
     cross_check: financial.ronw
+    cross_check_mode: method
     notes: "Return on net worth on the average of opening and closing net worth. The stub period is not annualised."
   - id: ronw_closing
     label: "RoNW on closing net worth"
@@ -38,6 +39,7 @@ metrics:
     periods: each
     stub: allow
     cross_check: financial.ronw
+    cross_check_mode: method
     notes: "Return on net worth on closing net worth only. The stub period is not annualised."
   - id: roce
     label: "RoCE"

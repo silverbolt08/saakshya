@@ -350,3 +350,21 @@ def test_latest_fy_without_annual_period():
     out = compute_metrics(specs, facts, ["Q1FY2027"], cme=None, bid=None, thresholds={})
     assert out[0].status == "MISSING_INPUT"
     assert "no full financial year available" in out[0].reason
+
+
+def test_ronw_method_pair_mismatch_does_not_demote():
+    r = run(RONW)
+    avg, clo = r[("ronw_average", "FY2026")], r[("ronw_closing", "FY2026")]
+    assert avg.status == "OK" and clo.status == "OK" and clo.reason is None
+    assert clo.cross_check.matches is False
+    assert clo.cross_check.note == "prospectus uses the average method"
+    assert avg.cross_check.note == "prospectus uses the average method"
+
+
+def test_ronw_neither_method_marks_both_review():
+    odd = [*RONW[:-1], fact("financial.ronw", "FY2026", "12.0")]
+    r = run(odd)
+    for mid in ("ronw_average", "ronw_closing"):
+        m = r[(mid, "FY2026")]
+        assert m.status == "REVIEW"
+        assert "neither RoNW method reproduces the prospectus" in m.reason

@@ -9,7 +9,7 @@ is in CONFLICT), MISSING_INPUT, or REVIEW (a number, but an input needs a person
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, localcontext
 from functools import cache
 from pathlib import Path
@@ -60,6 +60,9 @@ class MetricSpec(BaseModel):
     periods: Literal["each", "latest_fy", "none"]
     stub: Literal["allow", "refuse"] = "allow"
     cross_check: str | None = None
+    # "value": the result should equal the prospectus figure (a mismatch is REVIEW).
+    # "method": alternative methods for one figure (RoNW); the prospectus uses exactly one.
+    cross_check_mode: Literal["value", "method"] = "value"
     notes: str = ""
 
     @property
@@ -79,6 +82,7 @@ class CrossCheck:
     extracted: str
     matches: bool
     source: str | None = None
+    note: str = ""
 
 
 @dataclass(frozen=True)
@@ -400,7 +404,7 @@ def compute_metrics(
         names = {str(r): _name(r.kind, r.id, concrete[r]) for r in concrete}
         unknown = [f"basis unknown for {names.get(u, u)}" for u in ev.unknown_basis]
         cc = _cross_check(spec, period, ev.value, fact_map, source_of)
-        if cc is not None and not cc.matches:
+        if cc is not None and not cc.matches and spec.cross_check_mode == "value":
             review.append(f"differs from prospectus {cc.field_id} {cc.extracted}")
         reasons = [*review, *(unknown if ev.basis else [])]
         meta[(spec.id, period)] = _Meta(ev.basis, ev.basis is None and bool(ev.unknown_basis))
@@ -416,6 +420,29 @@ def compute_metrics(
         else:
             plist = list(periods)
         out.extend(get(spec.id, p) for p in plist)
+    return _apply_method_pairs(specs, out, facts)
+
+
+def _apply_method_pairs(specs, results: list[MetricResult], facts: list[Fact]):
+    """Method-mode cross-checks are informational: say which method the prospectus uses; if
+    neither reproduces it, every such result is REVIEW."""
+    modes = {s.id for s in specs if s.cross_check_mode == "method"}
+    if not modes:
+        return results
+    method = ronw_method(results, facts)
+    out = []
+    for r in results:
+        if r.metric_id not in modes:
+            out.append(r)
+        elif method == "neither" and r.status in _USABLE:
+            why = "neither RoNW method reproduces the prospectus"
+            out.append(replace(r, status="REVIEW",
+                               reason="; ".join(x for x in (r.reason, why) if x)))  # fmt: skip
+        elif r.cross_check is not None and method in ("average", "closing"):
+            note = f"prospectus uses the {method} method"
+            out.append(replace(r, cross_check=replace(r.cross_check, note=note)))
+        else:
+            out.append(r)
     return out
 
 
