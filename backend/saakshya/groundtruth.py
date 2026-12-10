@@ -10,7 +10,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from saakshya.domain import DocType, Unit
-from saakshya.verify.gates import Scale
+from saakshya.verify.gates import Scale, normalise_text
 
 _NUMERIC_UNITS = {
     Unit.INR_crore,
@@ -117,3 +117,16 @@ def load_ground_truth(path: Path | str, case: str | None = None) -> GroundTruth:
     if case is not None and gt.case != case:
         raise ValueError(f"{path}: case is {gt.case!r}, expected {case!r}")
     return gt
+
+
+def same_text_value(a: str | None, b: str | None) -> bool:
+    """Gold comparison for TEXT values only: equal after `normalise_text`, with commas,
+    semicolons and line breaks read as spaces ("Tower-II,\n1st C Main" == "Tower-II 1st C Main").
+    Numbers are compared as exact Decimals and dates exactly, never with this."""
+    if a is None or b is None:
+        return a is b
+
+    def flat(s: str) -> str:
+        return " ".join(re.sub(r"[,;\r\n]", " ", normalise_text(s)).split())
+
+    return flat(a) == flat(b)

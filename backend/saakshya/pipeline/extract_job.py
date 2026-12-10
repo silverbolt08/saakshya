@@ -11,6 +11,9 @@ and never touches an earlier run's rows. Steps:
 5. Gap hunt for the critical fields still missing or in exception (not with provider "none").
 6. Field values rebuilt; audit `extraction.run_finished` with the status counts.
 
+Each build of field values is audited (`extraction.values_built`, phase first_pass or
+after_gap_hunt, with the status counts) in the same commit as the rows.
+
 Each phase's candidates are committed with one `extraction.candidates_written` audit event per
 document (the rules phase writes one for every document it read, even with no candidate). A
 recorded run replayed with no recording for some group does not abort: that group's fields get
@@ -54,7 +57,7 @@ class ExtractionReport:
     counts_by_status: dict[str, int]
     candidates_by_extractor: dict[str, int]
     seconds: float
-    gap_hunt_found: int  # (field, period) pairs the gap hunt found at least one value for
+    gap_hunt_found: int  # final usable/review values whose chosen candidate came from the gap hunt
 
 
 def _new_run_id(session: Session, label: str) -> str:
@@ -113,6 +116,21 @@ def _write(
             after={"phase": phase, "document_id": doc_id, "candidates": len(cs),
                    "counts": _counts(cs)},
         )  # fmt: skip
+    session.commit()
+
+
+def _status_counts(values: list[FieldValue]) -> dict[str, int]:
+    counts = Counter(v.status for v in values)
+    return {s: counts.get(s, 0) for s in STATUSES}
+
+
+def _built(session: Session, case_id: int, run_id: str, phase: str, values: list[FieldValue]):
+    """Audit the field values just built (before they are committed); commit."""
+    append_event(
+        session, case_id=case_id, actor=ACTOR, action="extraction.values_built",
+        entity_type="extraction_run", entity_id=run_id,
+        after={"run_id": run_id, "phase": phase, "counts_by_status": _status_counts(values)},
+    )  # fmt: skip
     session.commit()
 
 
@@ -175,7 +193,7 @@ def run_extraction(
             all_cands += got
 
         values = build_field_values(session, case_id, run_id, cat, validators=validators)
-        session.commit()
+        _built(session, case_id, run_id, "first_pass", values)
 
         if llm is not None and index is not None:
             missing = [(v.field_id, v.period) for v in values
@@ -183,12 +201,16 @@ def run_extraction(
             gap = hunt_gaps(session, case_id, llm, cat, index, run_id, missing,
                             on_replay_miss="error")  # fmt: skip
             gap = _with_anchors(session, gap, cat)
-            gap_found = {(c.field_id, c.period) for c in gap if c.status == "found"}
             if gap:
                 _write(session, case_id, run_id, "gap_hunt", gap)
             all_cands += gap
             values = build_field_values(session, case_id, run_id, cat, validators=validators)
-            session.commit()
+            _built(session, case_id, run_id, "after_gap_hunt", values)
+            from_gap = {c.id for c in gap if c.status == "found"}
+            gap_found = {
+                (v.field_id, v.period) for v in values
+                if v.status in ("usable", "review") and v.candidate_id in from_gap
+            }  # fmt: skip
     except Exception as exc:
         session.rollback()
         append_event(
@@ -199,10 +221,9 @@ def run_extraction(
         session.commit()
         raise
 
-    counts = Counter(v.status for v in values)
     report = ExtractionReport(
         run_id=run_id,
-        counts_by_status={s: counts.get(s, 0) for s in STATUSES},
+        counts_by_status=_status_counts(values),
         candidates_by_extractor=dict(sorted(Counter(c.extractor for c in all_cands).items())),
         seconds=round(time.monotonic() - started, 1),
         gap_hunt_found=len(gap_found),

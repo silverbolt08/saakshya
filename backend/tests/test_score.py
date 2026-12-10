@@ -327,7 +327,7 @@ def test_real_tonbo_no_usable_value_differs_from_gold(tmp_path):
     from saakshya.db import Base, make_engine, make_session_factory
     from saakshya.extract.llm_extract import _chunks, _group_key, case_periods, extract_with_llm
     from saakshya.extract.rules import RULE_EXTRACTORS
-    from saakshya.groundtruth import load_ground_truth
+    from saakshya.groundtruth import load_ground_truth, same_text_value
     from saakshya.llm import ReplayMiss
     from saakshya.llm.router import make_provider
     from saakshya.settings import Settings
@@ -389,11 +389,12 @@ def test_real_tonbo_no_usable_value_differs_from_gold(tmp_path):
             if g.expected_status != "found":
                 against_status.append((v.field_id, v.period, v.value))
                 continue
-            same = (
-                v.value == g.value
-                if v.unit.value in ("date", "text")
-                else Decimal(v.value) == Decimal(g.value)
-            )
+            if v.unit.value == "text":
+                same = same_text_value(v.value, g.value)
+            elif v.unit.value == "date":
+                same = v.value == g.value
+            else:
+                same = Decimal(v.value) == Decimal(g.value)
             if not same:
                 wrong_usable.append((v.field_id, v.period, v.value, g.value))
         counts = Counter(v.status for v in values)

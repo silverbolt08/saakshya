@@ -11,6 +11,7 @@ from saakshya.models import FieldCandidate, Page
 from saakshya.verify.gates_345 import (
     GateResult,
     Validator,
+    _label_patterns,
     gate3,
     gate4,
     gate5,
@@ -209,7 +210,8 @@ def test_gate3_total_line_of_a_maturity_table_is_not_the_field_row():
 def test_gate3_long_paragraph_quote_without_row_label_fails():
     spec = CATALOG.get("issue.ofs_shares")
     text = "The Offer comprises an Offer for Sale of up to 12,174,046 Equity Shares. " + "x " * 200
-    page = _page(_lines([text[i : i + 90] for i in range(0, len(text), 90)]))
+    chunks = [text[i : i + 90] for i in range(0, len(text), 90)]
+    page = _page(_lines(["Offer for sale size (shares)", *chunks]))  # the row label is on the page
     c = cand(spec.id, None, "12174046", quote=" ".join(text.split()), extractor="llm:o:q")
     assert len(c.quote) > 400
     assert gate3(c, page, spec).result == "fail"
@@ -493,7 +495,9 @@ def test_gate3_point_in_time_number_must_follow_the_fields_name(field_id, quote,
 
 def test_gate3_point_in_time_quote_must_name_the_field():
     spec = CATALOG.get("issue.ofs_shares")
-    page = _page(_lines(["Up to 12,174,046 Equity Shares of face value of Rs.2 each"]))
+    page = _page(
+        _lines(["Offer for Sale", "Up to 12,174,046 Equity Shares of face value of Rs.2 each"])
+    )
     q = "Up to 12,174,046 Equity Shares"
     assert gate3(_pit(spec.id, "12174046", q), page, spec).result == "fail"
     # a row label naming the field stands in front of the quote
@@ -576,7 +580,7 @@ def test_gate3_quote_naming_two_periods_is_no_escape_hatch(quote):
 
 def test_gate3_llm_text_read_must_name_the_field_in_a_short_quote():
     spec = CATALOG.get("issue.issue_type")
-    page = _page(_lines(["The Offer comprises an Offer for Sale"]))
+    page = _page(_lines(["Issue type", "The Offer comprises an Offer for Sale"]))
     q = "The Offer comprises an Offer for Sale"
     assert gate3(_pit(spec.id, "Offer for Sale", q), page, spec).result == "fail"
     ok = _pit(spec.id, "Offer for Sale", q, row_label="Issue type")
@@ -679,7 +683,7 @@ def test_gate3_qualifier_right_before_the_value_beats_one_after_it():
 
 def test_gate3_row_label_qualifier_binds_when_the_quote_has_none():
     q = "Promoters and Promoter Group: 48.10%"
-    page = _page(_lines([q]))
+    page = _page(_lines(["Post-Offer", q]))  # a row label counts only if it is on the page
     assert gate3(_pit(POST.id, "48.1", q, row_label="Post-Offer"), page, POST).result == "pass"
     assert gate3(_pit(PRE.id, "48.1", q, row_label="Post-Offer"), page, PRE).result == "fail"
 
@@ -734,3 +738,108 @@ def test_gate3_text_value_equal_to_a_quote_naming_the_field_fails():
     page = _page(_lines([q]))
     r = gate3(_pit(_EXCHANGES.id, q, q), page, _EXCHANGES)
     assert r.result == "fail"
+
+
+# --- Task 8 fix round 1: row labels must be on the page; dirty text prefixes -------------
+
+_LEGAL = CATALOG.get("issuer.legal_name")
+_HOLD_Q = "Promoters and Promoter Group 37,327,826 65.23% 27,345,226 48.10%"
+
+
+def test_gate3_row_label_absent_from_the_page_is_not_evidence_for_pre_post_binding():
+    page = _page(_lines([_HOLD_Q]))
+    c = _pit(POST.id, "65.23", _HOLD_Q, extractor="llm:x+anchored", row_label="Post-Offer")
+    assert gate3(c, page, POST).result == "fail"
+
+
+def test_gate3_row_label_on_the_page_still_binds():
+    page = _page(_lines(["Pre-Offer and Post-Offer shareholding", _HOLD_Q]))
+    c = _pit(POST.id, "48.1", _HOLD_Q, extractor="llm:x+anchored", row_label="Post-Offer")
+    # the quote has no qualifier; the row label (present on the page) supplies it
+    r = gate3(c, page, POST)
+    assert r.result != "fail" or "qualifier" not in r.detail, r.detail
+
+
+def test_gate3_text_row_label_absent_from_the_page_does_not_name_the_field():
+    q = "Name Tonbo Imaging Limited Designation Company Secretary and Compliance Officer"
+    page = _page(_lines([q]))
+    c = _pit(_LEGAL.id, "Tonbo Imaging Limited", q, row_label="Legal name of issuer")
+    assert gate3(c, page, _LEGAL).result == "fail"
+    on_page = _page(_lines(["Legal name of issuer", q]))
+    assert gate3(c, on_page, _LEGAL).result == "pass"
+
+
+def test_gate3_pit_number_row_label_absent_from_the_page_does_not_name_the_field():
+    spec = CATALOG.get("issue.total_issue_shares")
+    q = "12,174,046 Equity Shares"
+    c = _pit(spec.id, "12174046", q, row_label="The Offer is of")
+    assert gate3(c, _page(_lines([q])), spec).result == "fail"
+    assert gate3(c, _page(_lines(["The Offer is of", q])), spec).result == "pass"
+
+
+_BRLMS = CATALOG.get("issue.brlms")
+_OFFICE = CATALOG.get("issuer.registered_office")
+
+
+@pytest.mark.parametrize(
+    ("spec", "value"),
+    [
+        (_REGISTRAR, "Registrar KFin Technologies Limited"),
+        (_REGISTRAR, "Registrar: KFin Technologies Limited"),
+        (_REGISTRAR, "Name of the Registrar: KFin Technologies Limited"),
+        (_OFFICE, "Registered Office: No.3 Chikkayellappa Tower-II"),
+        (_PROMOTERS, "Promoter: Ankit Kumar"),
+        (_BRLMS, "BRLMs: IIFL Capital Services Limited"),
+        (_LEGAL, "Company Name: Tonbo Imaging India Limited"),
+    ],
+)
+@pytest.mark.parametrize("extractor", ["llm:ollama:q", "rule:x"])
+def test_gate3_text_value_with_a_label_prefix_fails(spec, value, extractor):
+    page = _page(_lines([value]))
+    r = gate3(_pit(spec.id, value, value, extractor=extractor), page, spec)
+    assert r.result == "fail" and "label or lead-in" in r.detail, r.detail
+
+
+def _gold_text():
+    import yaml
+
+    g = yaml.safe_load((ROOT / "data/cases/tonbo/ground_truth.yaml").read_text(encoding="utf-8"))
+    return [(e["field_id"], e["value"]) for e in g["entries"]
+            if e.get("unit") == "text" and e.get("value")]  # fmt: skip
+
+
+def test_all_gold_text_values_are_clean():
+    from saakshya.verify.gates_345 import _dirty_text_value
+
+    gold = _gold_text()
+    assert len(gold) == 13
+    for fid, value in gold:
+        spec = CATALOG.get(fid)
+        c = _pit(fid, value, value, extractor="rule:x")
+        c.quote = f"{spec.label}: {value}"
+        assert _dirty_text_value(c, _label_patterns(spec)) is None, (fid, value)
+
+
+@pytest.mark.parametrize(
+    ("spec", "value"),
+    [
+        (_REGISTRAR, "KFin Technologies Limited"),
+        (_OFFICE, "No.3 Chikkayellappa Tower-II"),
+        (_PROMOTERS, "Ankit Kumar"),
+        (_BRLMS, "IIFL Capital Services Limited"),
+        (_LEGAL, "Tonbo Imaging India Limited"),
+    ],
+)
+def test_gate3_clean_forms_of_the_prefixed_values_pass(spec, value):
+    q = f"{spec.label}: {value}"
+    assert gate3(_pit(spec.id, value, q), _page(_lines([q])), spec).result == "pass"
+
+
+def test_gate5_suffixes_do_not_make_the_same_model_independent():
+    a = _rev("362.648", extractor="llm:ollama:q")
+    b = _rev("362.648", extractor="llm:ollama:q+gap+anchored")
+    b.page_no = 2
+    r = gate5(a, [b])
+    assert r.result == "n/a" and "same extractor" in r.detail
+    r = gate5(b, [a])
+    assert r.result == "n/a" and "same extractor" in r.detail

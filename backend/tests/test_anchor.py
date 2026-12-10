@@ -114,3 +114,14 @@ def test_row_label_can_name_the_line(session, doc):
     c.quote = "sale of products Income 3,626.48"
     (new,) = reanchor(session, [c], CATALOG)
     assert new.quote == "Income from sale of products 3,626.48 (Rs. in million)"
+
+
+def test_anchored_candidate_keeps_a_row_label_only_if_it_is_on_the_line(session, doc):
+    _store(session, doc, PL, 1)
+    c = _llm(doc, "FY2026", "362.648", "Revenue from Operations 3,626.48 360.08",
+             row_label="Post-Offer")  # fmt: skip
+    (new,) = reanchor(session, [c], CATALOG)
+    assert new.row_label is None
+    c.row_label = "Revenue from Operations"
+    (new,) = reanchor(session, [c], CATALOG)
+    assert new.row_label == "Revenue from Operations"

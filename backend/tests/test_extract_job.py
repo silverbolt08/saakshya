@@ -69,17 +69,21 @@ def test_provider_none_gives_rule_only_values_and_audit_events(session, case, cf
     events = _events(session, case.id)
     actions = [e.action for e in events]
     assert actions == [
-        "extraction.run_started", "extraction.candidates_written", "extraction.run_finished",
+        "extraction.run_started", "extraction.candidates_written", "extraction.values_built",
+        "extraction.run_finished",
     ]  # fmt: skip
     assert all(e.actor == "system" and e.entity_id == rep.run_id for e in events)
     written = json.loads(events[1].after_json)
     assert written["document_id"] == doc.id and written["phase"] == "rules"
     assert written["counts"] == {"rule:the_offer": {"found": len(cands)}}
-    finished = json.loads(events[2].after_json)
+    built = json.loads(events[2].after_json)
+    assert built["phase"] == "first_pass" and built["run_id"] == rep.run_id
+    assert built["counts_by_status"] == rep.counts_by_status
+    finished = json.loads(events[3].after_json)
     assert finished["counts_by_status"] == rep.counts_by_status
     assert finished["gap_hunt_found"] == 0
     report = verify_chain(session)
-    assert report.ok and report.checked == 3
+    assert report.ok and report.checked == 4
 
 
 def test_llm_run_reanchors_and_gap_hunts(session, case, cfg):
@@ -113,6 +117,9 @@ def test_llm_run_reanchors_and_gap_hunts(session, case, cfg):
     phases = [json.loads(e.after_json)["phase"] for e in _events(session, case.id)
               if e.action == "extraction.candidates_written"]  # fmt: skip
     assert phases == ["rules", "llm", "gap_hunt"]  # rules: one event per document, even if 0
+    built = [json.loads(e.after_json)["phase"] for e in _events(session, case.id)
+             if e.action == "extraction.values_built"]  # fmt: skip
+    assert built == ["first_pass", "after_gap_hunt"]
     assert verify_chain(session).ok
 
 
@@ -149,3 +156,31 @@ def test_cli_extract_prints_table_and_summary(session, case, cfg, monkeypatch):
     assert "usable" in res.output and "missing" in res.output and "run " in res.output
     assert CliRunner().invoke(app, ["extract", "nope", "--provider", "none"]).exit_code == 2
     assert CliRunner().invoke(app, ["extract", "t", "--provider", "bogus"]).exit_code == 2
+
+
+def test_gap_hunt_found_counts_only_values_the_gap_hunt_supplied(session, case, cfg):
+    doc = _doc(session, case, [
+        "THE OFFER\nThe following table summarises the Offer details.",
+        f"Capital structure.\n{QUOTE}",
+    ], spans=[("the_offer", 1, 1), ("introduction", 1, 1)])  # fmt: skip
+
+    def answer(system, prompt, schema):
+        ids = schema["properties"]["items"]["items"]["properties"]["field_id"]["enum"]
+        if TOTAL in ids and f"[DOCUMENT {doc.id} PAGE 2]" in prompt:
+            # a found read whose quote is not on the page and cannot be re-anchored
+            return {"items": [_item(TOTAL, document_id=doc.id, page=2,
+                                    value_as_written="99", verbatim_quote="99 shares")]}  # fmt: skip
+        return {"items": []}
+
+    rep = run_extraction(session, cfg, "t", None, provider=FakeProvider(answer))
+    found = [c for c in _cands(session, rep.run_id) if c.extractor.endswith("+gap")
+             and c.status == "found"]  # fmt: skip
+    assert found and _values(session, rep.run_id)[(TOTAL, None)].status == "missing"
+    assert rep.gap_hunt_found == 0
+
+
+def test_cli_record_checks_the_resolved_provider(session, case, cfg, monkeypatch):
+    monkeypatch.setattr("saakshya.cli.get_settings",
+                        lambda: cfg.model_copy(update={"llm_provider": "none"}))  # fmt: skip
+    res = CliRunner().invoke(app, ["extract", "t", "--record"])
+    assert res.exit_code == 2 and "--record" in res.output

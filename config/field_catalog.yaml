@@ -5,6 +5,9 @@
 fields:
 - id: issuer.legal_name
   label: Legal name of issuer
+  aliases:
+  - Name of the Company
+  - Company Name
   category: issuer
   unit: text
   periods: point_in_time
@@ -52,6 +55,8 @@ fields:
 
 - id: issuer.registered_office
   label: Registered office address
+  aliases:
+  - Registered Office
   category: issuer
   unit: text
   periods: point_in_time
@@ -67,6 +72,8 @@ fields:
 
 - id: issuer.promoters
   label: Promoters
+  aliases:
+  - Promoter
   category: issuer
   unit: text
   periods: point_in_time
@@ -569,6 +576,8 @@ fields:
 
 - id: issue.brlms
   label: Book running lead managers
+  aliases:
+  - BRLMs
   category: issue
   unit: text
   periods: point_in_time
@@ -584,6 +593,8 @@ fields:
 
 - id: issue.registrar
   label: Registrar to the offer
+  aliases:
+  - Registrar
   category: issue
   unit: text
   periods: point_in_time

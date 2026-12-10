@@ -128,10 +128,11 @@ def extract(
     if provider is not None and provider not in PROVIDERS:
         typer.echo(f"Unknown provider {provider!r}; use one of {', '.join(PROVIDERS)}", err=True)
         raise typer.Exit(2)
-    if record and provider in ("replay", "none"):
-        typer.echo(f"--record does not apply to provider {provider!r}", err=True)
-        raise typer.Exit(2)
     settings = get_settings()
+    resolved = provider or settings.llm_provider
+    if record and resolved in ("replay", "none"):
+        typer.echo(f"--record does not apply to provider {resolved!r}", err=True)
+        raise typer.Exit(2)
     if record:
         settings = settings.model_copy(update={"replay_mode": "record"})
     engine = make_engine(settings.db_url)

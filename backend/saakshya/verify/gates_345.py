@@ -6,8 +6,12 @@ geometry cannot place a number, the answer is "fail", never a guess.
 
 Gate 3 (one result, from three checks; any fail -> fail, else any pass -> pass, else n/a):
 
-- **Row.** A text value (any extractor) fails when it carries the field's label or alias, or a
-  lead-in ("as follows", "are:", "is:"), or is the whole quote that names the field: the value
+A model-supplied row label is evidence only if it occurs on the cited page (exact after
+normalisation); otherwise gate 3 ignores it everywhere (naming the field, pre/post binding).
+
+- **Row.** A text value (any extractor) fails when it carries the field's label or alias, a
+  "Label: " prefix, or a lead-in ("as follows", "are:", "is:"), or is the whole quote that
+  names the field: the value
   must be the part after the label. Otherwise n/a for text and date fields (LLM text reads
   must also come from a short quote naming the field), and for point-in-time numbers (prose quotes such as
   "Offer for Sale of up to 12,174,046 Equity Shares" have no row). It fails when the quote is
@@ -70,7 +74,7 @@ from saakshya.extract.tables import (
 )
 from saakshya.models import FieldCandidate, Page
 from saakshya.parse.types import WordBox
-from saakshya.verify.gates import normalise_text, parse_numbers, to_canonical
+from saakshya.verify.gates import normalise_text, parse_numbers, quote_on_page, to_canonical
 
 Result = Literal["pass", "fail", "n/a"]
 LONG_QUOTE = 400  # characters: a longer quote is a paragraph, which cannot locate a row
@@ -560,13 +564,35 @@ def _quote_names_only(quote: str, period: str | None) -> tuple[bool, str]:
 
 TEXT_QUOTE_MAX = 200  # characters: an LLM text read must be a short quote naming the field
 _LEAD_IN = re.compile(r"(?<!\w)as follows(?!\w)|(?<!\w)(?:are|is)\s*:")
+_LABEL_PREFIX = re.compile(r"^[^:]{1,40}:\s")  # "Registrar: KFin ...", "Company Name: ..."
+
+
+class _WithRowLabel:
+    """The candidate as gate 3 sees it: its row label replaced (None when not verified)."""
+
+    def __init__(self, candidate: FieldCandidate, row_label: str | None) -> None:
+        self._c = candidate
+        self.row_label = row_label
+
+    def __getattr__(self, name: str):
+        return getattr(self._c, name)
+
+
+def _verified_row_label(candidate: FieldCandidate, page: Page) -> str | None:
+    """The model-supplied row label counts as evidence only if it occurs on the cited page
+    (engine A's text on a scanned page; exact after normalisation, never fuzzy)."""
+    rl = candidate.row_label
+    if not rl or not rl.strip():
+        return None
+    return rl if quote_on_page(rl, page.text or "", ocr=False) else None
 
 
 def _dirty_text_value(candidate: FieldCandidate, patterns: list[str]) -> str | None:
     """Why a text value is not a clean value (it carries the field's label or a lead-in such as
     "are as follows:", or it is the whole quote that names the field), or None."""
     value = candidate.value or ""
-    if _names_field(value, patterns) or _LEAD_IN.search(normalise_text(value)):
+    norm = normalise_text(value)
+    if _names_field(value, patterns) or _LEAD_IN.search(norm) or _LABEL_PREFIX.match(norm):
         return "value includes the label or lead-in text"
     quote = candidate.quote or ""
     if normalise_text(value) == normalise_text(quote) and _names_field(quote, patterns):
@@ -578,6 +604,7 @@ def gate3(candidate: FieldCandidate, page: Page | None, spec: FieldSpec) -> Gate
     """Right row, right period column, right unit (see the module docstring)."""
     if page is None:
         return GateResult(3, "fail", "cited page not found")
+    candidate = _WithRowLabel(candidate, _verified_row_label(candidate, page))  # type: ignore[assignment]
     periodic = spec.periods != "point_in_time"
     checks: list[tuple[str, Result, str]] = []
     if not periodic and candidate.period is not None:
@@ -816,6 +843,17 @@ def gate4(candidate: FieldCandidate, peers: list, validators: list[Validator]) -
 # --- gate 5 ------------------------------------------------------------------------------
 
 
+_EXTRACTOR_SUFFIXES = ("+anchored", "+gap")
+
+
+def _base_extractor(extractor: str | None) -> str:
+    """The reader behind an extractor name: a gap-hunt or re-anchored read is the same model."""
+    e = extractor or ""
+    while e.endswith(_EXTRACTOR_SUFFIXES):
+        e = e.rsplit("+", 1)[0]
+    return e
+
+
 def gate5(candidate: FieldCandidate, others: list[FieldCandidate]) -> GateResult:
     """Independent sources agree. `others` should be the eligible candidates (gates 1-3 passed);
     only those with the same field and period are compared. Fails if any of them holds a
@@ -834,7 +872,7 @@ def gate5(candidate: FieldCandidate, others: list[FieldCandidate]) -> GateResult
         return GateResult(5, "fail", f"disagrees with {shown}")
     indep = [
         o for o in same
-        if o.extractor != candidate.extractor
+        if _base_extractor(o.extractor) != _base_extractor(candidate.extractor)
         and (o.document_id, o.page_no) != (candidate.document_id, candidate.page_no)
     ]  # fmt: skip
     if indep:
