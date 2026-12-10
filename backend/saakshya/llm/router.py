@@ -19,7 +19,11 @@ def make_provider(settings, name: str | None = None) -> LLMProvider:
     else:
         raise ValueError(f"unknown LLM provider {chosen!r}")
     if replay_only:
-        return ReplayProvider(inner, settings.replay_dir, "replay")
+        return ReplayProvider(
+            inner, settings.replay_dir, "replay", private_dir=settings.replay_private_dir
+        )
     if settings.replay_mode != "off":
-        return ReplayProvider(inner, settings.replay_dir, settings.replay_mode)
+        return ReplayProvider(
+            inner, settings.replay_dir, settings.replay_mode, private_dir=settings.replay_private_dir
+        )
     return inner

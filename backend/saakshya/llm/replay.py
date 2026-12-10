@@ -15,16 +15,24 @@ class ReplayProvider:
     """Record/replay wrapper around a real provider (never calls it in replay mode).
 
     Files: <replay_dir>/<provider>/<key>.json; calls marked sensitive use the sibling
-    directory replay_private/ instead (gitignored). The API key is never stored.
+    directory `private_dir` instead (gitignored; defaults to the sibling replay_private/). The API key is never stored.
     Name, model and capabilities always come from the inner provider.
     """
 
-    def __init__(self, inner: LLMProvider, replay_dir: Path, mode: str):
+    def __init__(
+        self,
+        inner: LLMProvider,
+        replay_dir: Path,
+        mode: str,
+        private_dir: Path | None = None,
+    ):
         if mode not in ("record", "replay"):
             raise ValueError(f"mode must be record or replay, got {mode!r}")
         self.inner = inner
         self.replay_dir = Path(replay_dir)
-        self.private_dir = self.replay_dir.parent / "replay_private"
+        self.private_dir = (
+            Path(private_dir) if private_dir is not None else self.replay_dir.parent / "replay_private"
+        )
         self.mode = mode
         self.name, self.model, self.capabilities = inner.name, inner.model, inner.capabilities
 

@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     ollama_host: str = "http://127.0.0.1:11434"
     gemini_model: str = "gemini-2.5-flash"
     replay_dir: Path
+    replay_private_dir: Path  # sensitive recordings; gitignored, never next to replay_dir
     replay_source: str = "ollama"  # provider a "replay" provider impersonates
     replay_mode: Literal["off", "record", "replay"] = "off"
 
@@ -44,6 +45,7 @@ class Settings(BaseSettings):
         values.setdefault("data_dir", root / "data")
         values.setdefault("storage_dir", root / "storage")
         values.setdefault("replay_dir", root / "data" / "replay")
+        values.setdefault("replay_private_dir", root / "data" / "replay_private")
         if values.get("db_url") is None:
             storage = Path(values["storage_dir"])
             values["db_url"] = f"sqlite:///{(storage / 'saakshya.db').as_posix()}"

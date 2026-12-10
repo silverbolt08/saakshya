@@ -158,7 +158,9 @@ def test_ollama_call_shape(settings, monkeypatch):
         {"role": "user", "content": "prompt"},
     ]
     assert seen["format"] == SCHEMA
-    assert seen["options"] == {"temperature": 0, "seed": 0}
+    assert seen["options"] == {"temperature": 0, "seed": 0, "num_ctx": oll_mod.NUM_CTX,
+                              "num_predict": oll_mod.NUM_PREDICT}
+    assert p.capabilities.max_input_tokens < oll_mod.NUM_CTX
     assert p.capabilities.local is True
 
 
@@ -276,6 +278,22 @@ def test_replay_sensitive_goes_to_private_dir(tmp_path):
     assert rep.generate_json("s", "p", SCHEMA, sensitive=True) == {"x": 1}
     with pytest.raises(ReplayMiss):
         rep.generate_json("s", "p", SCHEMA)  # not in the public dir
+
+
+def test_replay_private_dir_is_a_setting_not_derived_from_replay_dir(settings, tmp_path):
+    assert settings.replay_private_dir == settings.repo_root / "data" / "replay_private"
+    s = settings.model_copy(
+        update={"replay_dir": tmp_path / "elsewhere" / "replay", "replay_mode": "record",
+                "llm_provider": "fake"}
+    )
+    r = make_provider(s)
+    assert r.private_dir == s.replay_private_dir
+    assert r.private_dir != r.replay_dir.parent / "replay_private"
+    direct = ReplayProvider(FakeProvider([{"x": 1}]), tmp_path / "a" / "replay", "record",
+                            private_dir=tmp_path / "priv")
+    direct.generate_json("s", "p", SCHEMA, sensitive=True)
+    assert len(list((tmp_path / "priv" / "fake").glob("*.json"))) == 1
+    assert not (tmp_path / "a" / "replay_private").exists()
 
 
 def test_gitignore_has_replay_private():

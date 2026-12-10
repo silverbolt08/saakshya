@@ -23,6 +23,7 @@ __all__ = [
     "ReplayMiss",
     "ReplayProvider",
     "ResidencyError",
-    "generate_for", "guard",
+    "generate_for",
+    "guard",
     "make_provider",
 ]

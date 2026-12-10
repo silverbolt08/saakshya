@@ -1,0 +1,271 @@
+import json
+import re
+from datetime import datetime
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from saakshya.catalog import load_field_catalog
+from saakshya.domain import Confidentiality, DocType, IssueProfile, LifecycleStage, ParseStatus
+from saakshya.extract.llm_extract import case_periods, extract_with_llm
+from saakshya.index.page_index import PageRef
+from saakshya.llm import Capabilities, FakeProvider, LLMError, ReplayMiss, ResidencyError
+from saakshya.models import Case, Document, Page, SectionSpan
+
+ROOT = Path(__file__).resolve().parents[2]
+CATALOG = load_field_catalog(
+    ROOT / "config" / "field_catalog.yaml", ROOT / "config" / "rhp_sections.yaml"
+)
+TOTAL = "issue.total_issue_shares"
+OFS_SIZE = "issue.ofs_size"
+OPEN = "issue.bid_open_date"
+REV = "financial.revenue_from_operations"
+
+
+@pytest.fixture
+def case(session):
+    c = Case(slug="t", issuer_name="T", issue_profile=IssueProfile.mainboard,
+             lifecycle_stage=LifecycleStage.post_anchor, as_of=datetime(2026, 10, 14, 12, 30))  # fmt: skip
+    session.add(c)
+    session.commit()
+    return c
+
+
+def _doc(session, case, texts, *, conf=Confidentiality.public, doc_type=DocType.rhp, spans=()):
+    d = Document(
+        case_id=case.id, doc_type=doc_type, file_name="rhp.pdf", source_owner="x",
+        confidentiality=conf, sha256="0" * 64, storage_path="p", parse_status=ParseStatus.parsed,
+    )  # fmt: skip
+    session.add(d)
+    session.flush()
+    for i, t in enumerate(texts, 1):
+        session.add(Page(document_id=d.id, page_no=i, width_pt=612, height_pt=792, text=t))
+    for key, a, b in spans:
+        session.add(SectionSpan(document_id=d.id, section_key=key, title_as_found=key,
+                                start_page=a, end_page=b, method="toc"))  # fmt: skip
+    session.commit()
+    return d
+
+
+def _item(fid, **kw):
+    base = {"field_id": fid, "period": "none", "status": "found", "value_as_written": "",
+            "scale": "none", "document_id": 1, "page": 1, "verbatim_quote": "", "row_label": ""}  # fmt: skip
+    base.update(kw)
+    return base
+
+
+def _run(session, case, provider, fids, **kw):
+    fields = [CATALOG.get(f) for f in fids]
+    return extract_with_llm(session, case.id, provider, CATALOG, run_id="r1", fields=fields, **kw)
+
+
+@pytest.fixture
+def offer_doc(session, case):
+    return _doc(
+        session, case,
+        [
+            (
+                "The Offer is of up to 12,174,046 Equity Shares aggregating Rs. 1,234.5 million. "
+                "Bid/Offer Opens On Monday, October 12, 2026"
+            ),
+            "unrelated page about risk",
+        ],
+        spans=[("the_offer", 1, 1)],
+    )
+
+
+def test_case_periods_from_as_of(session, case):
+    # Tonbo: as_of 14 Oct 2026. Q2 ended only two weeks earlier and is not yet in any RHP, so
+    # the stub is the latest quarter that ended at least 45 days before as_of: Q1FY2027.
+    assert case_periods(session, case.id) == ["Q1FY2027", "FY2026", "FY2025", "FY2024"]
+    case.as_of = datetime(2027, 2, 1)  # Dec 31 is 32 days back; Sep 30 is the stub
+    assert case_periods(session, case.id)[0] == "Q2FY2027"
+    case.as_of = datetime(2026, 5, 20)  # no quarter of FY2027 has ended yet: no stub
+    assert case_periods(session, case.id) == ["FY2026", "FY2025", "FY2024"]
+
+
+def test_found_item_becomes_canonical_candidate(session, case, offer_doc):
+    fake = FakeProvider([{"items": [
+        _item(TOTAL, document_id=offer_doc.id, page=1, value_as_written="12,174,046",
+              verbatim_quote="The Offer is of up to 12,174,046 Equity Shares",
+              row_label="Offer size"),
+        _item(OFS_SIZE, document_id=offer_doc.id, page=1, value_as_written="1,234.5",
+              scale="million", verbatim_quote="aggregating Rs. 1,234.5 million"),
+        _item(OPEN, document_id=offer_doc.id, page=1, value_as_written="Monday, October 12, 2026",
+              verbatim_quote="Bid/Offer Opens On Monday, October 12, 2026"),
+    ]}])  # fmt: skip
+    out = _run(session, case, fake, [TOTAL, OFS_SIZE, OPEN])
+    by = {c.field_id: c for c in out}
+    assert by[TOTAL].value == "12174046" and by[TOTAL].status == "found"
+    assert by[TOTAL].period is None and by[TOTAL].page_no == 1
+    assert by[TOTAL].document_id == offer_doc.id
+    assert by[TOTAL].extractor == "llm:fake:fake" and by[TOTAL].run_id == "r1"
+    assert by[TOTAL].quote.startswith("The Offer is of up to") and by[TOTAL].basis is None
+    assert Decimal(by[OFS_SIZE].value) == Decimal("123.45") and by[OFS_SIZE].scale == "million"
+    assert by[OPEN].value == "2026-10-12"
+    assert all(c.id is None for c in out)  # unsaved: the caller saves
+
+
+def test_not_found_and_omitted_items(session, case, offer_doc):
+    fake = FakeProvider([{"items": [_item(TOTAL, status="not_found")]}])
+    out = _run(session, case, fake, [TOTAL, OFS_SIZE])
+    by = {c.field_id: c for c in out}
+    assert by[TOTAL].status == "not_found" and by[TOTAL].value is None
+    assert by[TOTAL].document_id == offer_doc.id  # falls back to the group's first document
+    assert by[OFS_SIZE].status == "not_found" and "no answer" in by[OFS_SIZE].error
+
+
+def test_out_of_range_page_stored_as_is(session, case, offer_doc):
+    fake = FakeProvider([{"items": [
+        _item(TOTAL, document_id=offer_doc.id, page=999, value_as_written="12,174,046",
+              verbatim_quote="12,174,046 Equity Shares")]}])  # fmt: skip
+    (c,) = _run(session, case, fake, [TOTAL])
+    assert c.status == "found" and c.page_no == 999
+
+
+def test_unknown_document_id_falls_back_to_group_document(session, case, offer_doc):
+    fake = FakeProvider([{"items": [
+        _item(TOTAL, document_id=4242, value_as_written="5", verbatim_quote="5 shares")]}])
+    (c,) = _run(session, case, fake, [TOTAL])
+    assert c.document_id == offer_doc.id
+
+
+@pytest.mark.parametrize("written", ["twelve", "12,174,046 and 13", "", "n/a"])
+def test_unparseable_value_is_an_error_candidate(session, case, offer_doc, written):
+    fake = FakeProvider([{"items": [
+        _item(TOTAL, document_id=offer_doc.id, value_as_written=written, verbatim_quote="q")]}])
+    (c,) = _run(session, case, fake, [TOTAL])
+    assert c.status == "error" and c.value is None and c.error
+
+
+def test_invalid_json_retried_once_then_errors(session, case, offer_doc):
+    calls = []
+
+    def boom(system, prompt, schema):
+        calls.append(1)
+        raise LLMError("model returned non-JSON output")
+
+    out = _run(session, case, FakeProvider(boom), [TOTAL, OFS_SIZE])
+    assert len(calls) == 2
+    assert {c.field_id for c in out} == {TOTAL, OFS_SIZE}
+    assert all(c.status == "error" and "non-JSON" in c.error for c in out)
+
+
+def test_wrong_shape_retried_then_second_answer_used(session, case, offer_doc):
+    fake = FakeProvider([{"nope": 1}, {"items": [_item(TOTAL, status="not_found")]}])
+    (c,) = _run(session, case, fake, [TOTAL])
+    assert len(fake.calls) == 2 and c.status == "not_found"
+
+
+def test_replay_miss_is_not_swallowed(session, case, offer_doc):
+    def miss(system, prompt, schema):
+        raise ReplayMiss("no recording")
+
+    with pytest.raises(ReplayMiss):
+        _run(session, case, FakeProvider(miss), [TOTAL])
+
+
+def test_confidential_document_with_non_local_provider_raises(session, case):
+    _doc(session, case, ["The Offer is of up to 5 Equity Shares"],
+         conf=Confidentiality.confidential, spans=[("the_offer", 1, 1)])  # fmt: skip
+    fake = FakeProvider([{"items": []}], local=False)
+    with pytest.raises(ResidencyError):
+        _run(session, case, fake, [TOTAL])
+    assert fake.calls == []
+    ok = FakeProvider([{"items": []}], local=True)  # a local model may read it
+    _run(session, case, ok, [TOTAL])
+    assert len(ok.calls) == 1
+
+
+def test_prompt_has_page_markers_and_fits_budget(session, case):
+    pages = [f"Page {i} filler " + "word " * 300 for i in range(1, 9)]
+    pages[5] += " The Offer is of up to 12,174,046 Equity Shares total issue shares"
+    d = _doc(session, case, pages, spans=[("the_offer", 1, 8)])
+    fake = FakeProvider([{"items": []}])
+    fake.capabilities = Capabilities(local=True, max_input_tokens=1200, json_schema=True)
+    _run(session, case, fake, [TOTAL])
+    system, prompt, schema = fake.calls[0]
+    assert len(system) + len(prompt) + len(json.dumps(schema)) <= 1200 * 4
+    assert f"[DOCUMENT {d.id} PAGE 6]" in prompt  # the BM25-relevant page survived trimming
+    assert "[DOCUMENT" in prompt and prompt.count("[DOCUMENT") < 8
+    assert prompt.index("PAGE 6]") > 0
+    nos = [int(n) for n in re.findall(r"\[DOCUMENT \d+ PAGE (\d+)\]", prompt)]
+    assert nos == sorted(nos)
+
+
+def test_all_routed_pages_sent_when_within_budget(session, case, offer_doc):
+    fake = FakeProvider([{"items": []}])
+    _run(session, case, fake, [TOTAL])
+    prompt = fake.calls[0][1]
+    assert f"[DOCUMENT {offer_doc.id} PAGE 1]" in prompt
+    assert "unrelated page" not in prompt  # page 2 is outside the_offer
+
+
+def test_schema_enums_and_periods(session, case, offer_doc):
+    fake = FakeProvider([{"items": []}])
+    _run(session, case, fake, [TOTAL, OFS_SIZE])
+    schema = fake.calls[0][2]
+    item = schema["properties"]["items"]["items"]["properties"]
+    assert set(item["field_id"]["enum"]) == {TOTAL, OFS_SIZE}
+    assert item["period"]["enum"] == ["none"]
+    assert item["scale"]["enum"] == ["none", "thousand", "lakh", "million", "crore"]
+    assert item["status"]["enum"] == ["found", "not_found"]
+    d = _doc(session, case, ["Revenue"], spans=[("restated_financial_information", 1, 1)])
+    fake2 = FakeProvider([{"items": []}])
+    _run(session, case, fake2, [REV])
+    enum = fake2.calls[0][2]["properties"]["items"]["items"]["properties"]["period"]["enum"]
+    assert set(enum) == {"none", "Q1FY2027", "FY2026", "FY2025", "FY2024"} and d.id
+
+
+def test_annual_field_requests_every_period_and_rejects_bad_period(session, case):
+    d = _doc(session, case, ["Revenue from operations 1,000 2,000"],
+             spans=[("restated_financial_information", 1, 1)])  # fmt: skip
+    fake = FakeProvider([{"items": [
+        _item(REV, period="FY2026", document_id=d.id, value_as_written="2,000",
+              verbatim_quote="Revenue from operations 1,000 2,000", scale="million"),
+        _item(REV, period="FY1999", document_id=d.id, value_as_written="5", scale="million",
+              verbatim_quote="5"),
+    ]}])  # fmt: skip
+    out = _run(session, case, fake, [REV])
+    by = {c.period: c for c in out}
+    assert set(by) == {"Q1FY2027", "FY2026", "FY2025", "FY2024", "FY1999"}
+    assert by["FY2026"].status == "found" and by["FY2026"].value == "200"
+    assert by["FY2025"].status == "not_found"
+    assert by["FY1999"].status == "error" and "not requested" in by["FY1999"].error
+
+
+def test_per_share_and_percent_are_never_scaled(session, case, offer_doc):
+    eps = "financial.eps_basic"
+    d = offer_doc
+    fake = FakeProvider([{"items": [
+        _item(eps, period="FY2026", document_id=d.id, value_as_written="3.25", scale="crore",
+              verbatim_quote="EPS 3.25")]}])  # fmt: skip
+    out = _run(session, case, fake, [eps], pages_override={"restated_financial_information": [PageRef(d.id, 1)]})  # fmt: skip
+    by = {c.period: c for c in out}
+    assert by["FY2026"].value == "3.25" and by["FY2026"].scale == "none"
+
+
+def test_pages_override_replaces_routing(session, case, offer_doc):
+    fake = FakeProvider([{"items": []}])
+    _run(session, case, fake, [TOTAL], pages_override={"the_offer": [PageRef(offer_doc.id, 2)]})
+    prompt = fake.calls[0][1]
+    assert "PAGE 2]" in prompt and "PAGE 1]" not in prompt
+
+
+def test_empty_routing_falls_back_to_search(session, case):
+    d = _doc(session, case, ["nothing here", "The Offer total issue shares 12,174,046"])
+    fake = FakeProvider([{"items": []}])
+    _run(session, case, fake, [TOTAL])  # no section spans at all
+    assert f"[DOCUMENT {d.id} PAGE 2]" in fake.calls[0][1]
+
+
+def test_large_groups_are_split_into_calls(session, case):
+    d = _doc(session, case, ["Revenue from operations total income"],
+             spans=[("restated_financial_information", 1, 1)])  # fmt: skip
+    fake = FakeProvider(lambda s, p, sc: {"items": []})
+    fids = [s.id for s in CATALOG.fields if s.periods == "annual_3_plus_stub"
+            and s.target_sections[:1] == ["restated_financial_information"]]  # fmt: skip
+    out = _run(session, case, fake, fids)
+    assert len(fake.calls) > 1
+    assert len(out) == len(fids) * 4 and {c.document_id for c in out} == {d.id}
