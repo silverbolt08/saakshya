@@ -12,6 +12,7 @@ import re
 from dataclasses import dataclass, field
 from decimal import Decimal
 from itertools import pairwise
+from typing import Literal
 
 from saakshya.parse.types import WordBox
 from saakshya.verify.gates import Scale, normalise_text, parse_numbers
@@ -207,6 +208,10 @@ def clean_label(label: str) -> tuple[str, str | None]:
 # --- geometry ----------------------------------------------------------------------------
 
 
+Basis = Literal["consolidated", "standalone"]
+_BASIS_WORD = re.compile(r"\b(consolidated|standalone)\b")
+
+
 @dataclass(frozen=True)
 class Column:
     header: str
@@ -215,6 +220,7 @@ class Column:
     x1: float
     y0: float = 0.0  # top of the header block the column belongs to
     y1: float = 0.0  # bottom of the header block
+    basis: Basis | None = None  # as the column header states it; None when not stated
 
     @property
     def center(self) -> float:
@@ -239,6 +245,7 @@ class Row:
     cells: dict[str, WordBox]  # period -> the number word under that period's column
     value_words: list[WordBox] = field(default_factory=list)  # every word right of the label
     unit_hint: str | None = None
+    basis: dict[str, Basis | None] = field(default_factory=dict)  # period -> column basis
 
 
 def group_lines(words: list[WordBox]) -> list[Line]:
@@ -383,7 +390,23 @@ def _block_columns(
         for j in hit:
             heads[j].append((y, x, text))
     headers = [" ".join(t for _, _, t in sorted(hd)) for hd in heads]
-    periods = [period_label(hd) for hd in headers]
+    # Basis: "Standalone" is accepted only beside a Consolidated column of the same block, or
+    # under a caption that says consolidated (e.g. a restated consolidated statement showing
+    # the year before the issuer had subsidiaries); a standalone-only block is refused.
+    bases: list[Basis | None] = []
+    for hd in headers:
+        found = set(_BASIS_WORD.findall(normalise_text(hd)))
+        bases.append(found.pop() if len(found) == 1 else None)  # type: ignore[arg-type]
+    caption_ids = range(max(region[0] - 3, 0), region[-1] + 1)
+    caption = normalise_text(" ".join(w.text for i in caption_ids for w in lines[i].words))
+    consolidated = "consolidated" in bases or "consolidated" in caption
+    periods: list[str | None] = []
+    for hd, b in zip(headers, bases, strict=True):
+        both = len(set(_BASIS_WORD.findall(normalise_text(hd)))) > 1
+        if both or (b == "standalone" and not consolidated):
+            periods.append(None)
+        else:
+            periods.append(period_label(_BASIS_WORD.sub(" ", normalise_text(hd))))
     if any(_FISCAL_WORD.search(normalise_text(hd)) and not _MDY.search(normalise_text(hd))
            for hd in headers):  # fmt: skip
         for j, a in enumerate(block):
@@ -395,7 +418,7 @@ def _block_columns(
     y0 = min(lines[i].y0 for i in region)
     y1 = max(lines[i].y1 for i, _ in block)
     cols = [
-        Column(headers[j], periods[j], ext[j][0], ext[j][1], y0, y1)
+        Column(headers[j], periods[j], ext[j][0], ext[j][1], y0, y1, bases[j])
         for j in range(len(block))
         if periods[j] is not None
     ]
@@ -446,6 +469,11 @@ def _split(
         hits.setdefault(col.period, []).append(w)
     cells = {p: ws[0] for p, ws in hits.items() if len(ws) == 1 and p not in bad}
     return label, cells, rest
+
+
+def _row_basis(cols: list[Column], cells: dict[str, WordBox]) -> dict[str, Basis | None]:
+    by_period = {c.period: c.basis for c in cols}
+    return {p: by_period.get(p) for p in cells}
 
 
 def _label_text(words: list[WordBox]) -> str:
@@ -519,7 +547,7 @@ def find_rows(words: list[WordBox], label_regex: str, columns: list[Column]) -> 
         close = nxt is not None and nxt.y0 - ln.y1 <= 0.8 * h and block_for(nxt) is cols
         ok, unit = matches(_label_text(lab))
         if ok and cells:
-            out.append(Row(_label_text(lab), lab, cells, rest, unit))
+            out.append(Row(_label_text(lab), lab, cells, rest, unit, _row_basis(cols, cells)))
             continue
         if cells or rest or not close:
             continue
@@ -528,11 +556,20 @@ def find_rows(words: list[WordBox], label_regex: str, columns: list[Column]) -> 
         if not cells2:
             continue
         if ok and not lab2:
-            out.append(Row(_label_text(lab), lab, cells2, rest2, unit))
+            out.append(Row(_label_text(lab), lab, cells2, rest2, unit, _row_basis(cols, cells2)))
             continue
         ok2, unit2 = matches(_label_text(lab + lab2))
         if lab2 and ok2:
-            out.append(Row(_label_text(lab + lab2), lab + lab2, cells2, rest2, unit2))
+            out.append(
+                Row(
+                    _label_text(lab + lab2),
+                    lab + lab2,
+                    cells2,
+                    rest2,
+                    unit2,
+                    _row_basis(cols, cells2),
+                )
+            )
     return out
 
 

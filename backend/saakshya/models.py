@@ -168,6 +168,9 @@ class FieldCandidate(Base):
     page_no: Mapped[int | None] = mapped_column(Integer)
     quote: Mapped[str | None] = mapped_column(Text)
     row_label: Mapped[str | None] = mapped_column(Text)
+    # "consolidated" | "standalone" when the source column states it; None when it does not.
+    # A standalone period beside consolidated ones is not comparable (NON_COMPARABLE_PERIOD).
+    basis: Mapped[str | None] = mapped_column(String(16))
     extractor: Mapped[str] = mapped_column(String(200))  # "rule:<name>" | "llm:<provider>:<model>"
     status: Mapped[str] = mapped_column(String(16))
     error: Mapped[str | None] = mapped_column(Text)
@@ -205,6 +208,7 @@ class FieldValue(Base):
     value: Mapped[str | None] = mapped_column(Text)
     unit: Mapped[Unit | None] = mapped_column(_enum(Unit))
     candidate_id: Mapped[int | None] = mapped_column(ForeignKey("field_candidates.id"))
+    basis: Mapped[str | None] = mapped_column(String(16))  # from the chosen candidate
     gates_json: Mapped[str] = mapped_column(Text, default="[]")  # [{gate, result, detail}] x5
     gates_passed: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)

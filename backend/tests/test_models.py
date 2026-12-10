@@ -129,3 +129,18 @@ def test_field_value_unique_per_run_including_null_period(session):
     session.add(bad)
     with pytest.raises(IntegrityError):
         session.commit()
+
+
+def test_basis_is_stored_on_candidates_and_values(session):
+    from saakshya.models import FieldCandidate, FieldValue
+
+    case, doc = _case_doc(session)
+    session.add(_candidate(case, doc, period="FY2024", basis="standalone"))
+    session.add(_candidate(case, doc, period="FY2025"))
+    session.add(FieldValue(case_id=case.id, field_id="financial.total_income", period="FY2024",
+                           run_id="r1", status="usable", value="431.896", basis="standalone",
+                           gates_json="[]", gates_passed=5))  # fmt: skip
+    session.commit()
+    got = {c.period: c.basis for c in session.scalars(select(FieldCandidate))}
+    assert got == {"FY2024": "standalone", "FY2025": None}
+    assert session.scalars(select(FieldValue)).one().basis == "standalone"

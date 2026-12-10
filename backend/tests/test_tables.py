@@ -327,3 +327,50 @@ def test_stub_pair_layout_is_never_mislabelled():
     words, text = _five_col_page((250, 370))
     got = row_values(words, r"total income", find_period_columns(words, text))
     assert all(expected[p] == v for p, v in got.items())
+
+
+def _basis_page(labels, caption="RESTATED STATEMENT OF ASSETS AND LIABILITIES"):
+    """Caption just above the header, a basis line over each column, the stacked dates."""
+    items = [(60, 50, "TONBO"), (60, 64, "(₹ in million)"), (60, 98, caption)]
+    items += _hdr(110, labels)
+    items += _hdr(120, ["As at", "As at", "As at", "As at"])
+    items += _hdr(130, ["June 30, 2026", "March 31, 2026", "March 31, 2025", "March 31, 2024"])
+    items += [(60, 150, "Total Assets")]
+    vals = ["7,828.65", "7,824.98", "7,263.58", "5,746.81"]
+    items += [(right(x1, v), 150, v) for x1, v in zip(_COLS, vals, strict=True)]
+    return make_page(items)
+
+
+def test_mixed_basis_block_keeps_standalone_column_and_labels_basis():
+    words, text = _basis_page(["Consolidated", "Consolidated", "Consolidated", "Standalone"])
+    cols = find_period_columns(words, text)
+    assert [(c.period, c.basis) for c in cols] == [
+        ("Q1FY2027", "consolidated"), ("FY2026", "consolidated"),
+        ("FY2025", "consolidated"), ("FY2024", "standalone"),
+    ]  # fmt: skip
+    rows = find_rows(words, r"total assets", cols)
+    assert rows[0].cells["FY2024"].text == "5,746.81"
+    assert rows[0].basis == {
+        "Q1FY2027": "consolidated", "FY2026": "consolidated",
+        "FY2025": "consolidated", "FY2024": "standalone",
+    }  # fmt: skip
+
+
+def test_standalone_only_block_is_refused():
+    words, text = _basis_page(["Standalone", "Standalone", "Standalone", "Standalone"])
+    assert find_period_columns(words, text) == []
+
+
+def test_standalone_column_needs_a_consolidated_column_or_caption():
+    words, text = _basis_page(["", "", "", "Standalone"])
+    cols = find_period_columns(words, text)
+    assert [(c.period, c.basis) for c in cols] == [
+        ("Q1FY2027", None),
+        ("FY2026", None),
+        ("FY2025", None),
+    ]
+    words, text = _basis_page(
+        ["", "", "", "Standalone"], "RESTATED CONSOLIDATED STATEMENT OF ASSETS"
+    )
+    cols = find_period_columns(words, text)
+    assert [(c.period, c.basis) for c in cols][-1] == ("FY2024", "standalone")

@@ -259,6 +259,27 @@ def test_restated_summary(session, case):
     assert "financial.ebitda" not in {c.field_id for c in cands}
 
 
+def test_restated_summary_sets_basis_from_the_column(session, case):
+    items = [(60, 50, "RESTATED STATEMENT OF PROFIT AND LOSS"), (60, 64, "(Rs. in million)")]
+    items += _hdr(100, ["Consolidated", "Consolidated", "Consolidated", "Standalone"])
+    items += _hdr(110, ["For the three", "For the year", "For the year", "For the year"])
+    items += _hdr(120, ["months ended", "ended", "ended", "ended"])
+    items += _hdr(130, ["June 30, 2026", "March 31, 2026", "March 31, 2025", "March 31, 2024"])
+    items += [(60, 150, "Total Income")]
+    vals = ["373.24", "3,699.39", "4,743.90", "4,318.96"]
+    items += [(right(x1, v), 150, v) for x1, v in zip(_X, vals, strict=True)]
+    d = _doc(session, case, [make_page(items)], [("restated_financial_information", 1, 1)])
+    cands = restated_summary(session, case.id, d, catalog=CATALOG)
+    got = {c.period: (c.value, c.basis) for c in cands if c.field_id == "financial.total_income"}
+    assert got == {
+        "Q1FY2027": ("37.324", "consolidated"), "FY2026": ("369.939", "consolidated"),
+        "FY2025": ("474.39", "consolidated"), "FY2024": ("431.896", "standalone"),
+    }  # fmt: skip
+    # statements without a basis line leave it unset
+    d2 = _doc(session, case, [_PL], [("restated_financial_information", 1, 1)])
+    assert {c.basis for c in restated_summary(session, case.id, d2, catalog=CATALOG)} == {None}
+
+
 def test_restated_summary_drops_conflicting_values(session, case):
     other = _statement("RESTATED CONSOLIDATED STATEMENT OF PROFIT AND LOSS", [
         ("Revenue from Operations", ["360.08", "3,626.48", "4,690.80", "4,281.00"]),

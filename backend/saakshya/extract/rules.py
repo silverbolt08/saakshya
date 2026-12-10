@@ -118,6 +118,7 @@ def _make(
     period: str | None = None,
     scale: Scale = "none",
     row_label: str | None = None,
+    basis: str | None = None,
 ) -> FieldCandidate | None:
     """A found candidate, or None when its own quote fails gate 1 or 2 (never emit those)."""
     if not quote_on_page(quote, page.text, ocr=page.is_scanned):
@@ -135,6 +136,7 @@ def _make(
         page_no=page.page_no,
         quote=quote,
         row_label=row_label,
+        basis=basis,
         extractor=f"rule:{name}",
         status="found",
         run_id=run_id,
@@ -440,6 +442,7 @@ def restated_summary(
                             quote=_row_quote(row.label_words, row.value_words, cell),
                             name="restated_summary", run_id=run_id, period=period, scale=scale,
                             row_label=row.label,
+                            basis=row.basis.get(period),
                         )  # fmt: skip
                         if c is not None:
                             out.append(c)
