@@ -94,6 +94,85 @@ def seed(
         raise typer.Exit(2)
 
 
+PROVIDERS = ("ollama", "gemini", "replay", "none")
+_MARK = {"pass": "✓", "fail": "✗", "n/a": "n/a"}
+
+
+def _shown(value: str | None, unit: str | None) -> str:
+    if value is None:
+        return "-"
+    if unit == "INR_crore":
+        return f"₹{value} Cr"
+    if unit == "INR_per_share":
+        return f"₹{value}"
+    if unit == "percent":
+        return f"{value}%"
+    return value
+
+
+@app.command()
+def extract(
+    slug: str,
+    provider: str | None = typer.Option(
+        None, "--provider", help="ollama | gemini | replay | none (default: settings)"
+    ),
+    record: bool = typer.Option(False, "--record", help="Record LLM calls to data/replay"),
+) -> None:
+    """Extract and verify every catalog field for a case; print values with their gates."""
+    import json
+
+    from saakshya.llm import ResidencyError
+    from saakshya.models import FieldCandidate, FieldValue
+    from saakshya.pipeline.extract_job import run_extraction
+
+    if provider is not None and provider not in PROVIDERS:
+        typer.echo(f"Unknown provider {provider!r}; use one of {', '.join(PROVIDERS)}", err=True)
+        raise typer.Exit(2)
+    if record and provider in ("replay", "none"):
+        typer.echo(f"--record does not apply to provider {provider!r}", err=True)
+        raise typer.Exit(2)
+    settings = get_settings()
+    if record:
+        settings = settings.model_copy(update={"replay_mode": "record"})
+    engine = make_engine(settings.db_url)
+    init_db(engine)
+    try:
+        with make_session_factory(engine)() as session:
+            if session.scalar(select(Case.id).where(Case.slug == slug)) is None:
+                typer.echo(f"Unknown case: {slug}", err=True)
+                raise typer.Exit(2)
+            try:
+                rep = run_extraction(session, settings, slug, provider)
+            except ResidencyError as exc:
+                typer.echo(f"REFUSED: {exc}", err=True)
+                raise typer.Exit(1) from exc
+            rows = session.execute(
+                select(FieldValue, FieldCandidate.page_no)
+                .outerjoin(FieldCandidate, FieldValue.candidate_id == FieldCandidate.id)
+                .where(FieldValue.run_id == rep.run_id)
+                .order_by(FieldValue.field_id, FieldValue.period)
+            ).all()
+            typer.echo(f"{'field':<45} {'period':<9} {'status':<10} {'value':<28} {'page':<6} gates")
+            for v, page_no in rows:
+                gates = "".join(_MARK.get(g["result"], "?") for g in json.loads(v.gates_json))
+                unit = v.unit.value if v.unit is not None else None
+                typer.echo(
+                    f"{v.field_id:<45} {v.period or '-':<9} {v.status:<10} "
+                    f"{_shown(v.value, unit)[:28]:<28} "
+                    f"{f'p.{page_no}' if page_no is not None else '-':<6} {gates or '-'}"
+                )
+    finally:
+        engine.dispose()
+    typer.echo(
+        f"run {rep.run_id}: {rep.seconds:.1f} s; "
+        + ", ".join(f"{k} {n}" for k, n in rep.counts_by_status.items())
+        + f"; gap hunt found {rep.gap_hunt_found}"
+    )
+    typer.echo(
+        "candidates: " + ", ".join(f"{k} {n}" for k, n in rep.candidates_by_extractor.items())
+    )
+
+
 @groundtruth_app.command("check")
 def groundtruth_check(slug: str) -> None:
     """Run gates 1-2 over data/cases/<slug>/ground_truth.yaml; exit 1 on any failure."""

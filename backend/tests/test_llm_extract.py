@@ -359,3 +359,22 @@ def test_items_per_call_is_six():
     from saakshya.extract.llm_extract import MAX_ITEMS_PER_CALL
 
     assert MAX_ITEMS_PER_CALL == 6
+
+
+def test_replay_miss_can_become_error_candidates_and_the_run_continues(session, case, offer_doc):
+    calls = []
+
+    def miss_first(system, prompt, schema):
+        calls.append(1)
+        if len(calls) == 1:
+            raise ReplayMiss("no recording")
+        return {"items": [_item(REV, period="FY2026", status="not_found")]}
+
+    _doc(session, case, ["Revenue from Operations 3,626.48"],
+         spans=[("restated_financial_information", 1, 1)])  # fmt: skip
+    out = _run(session, case, FakeProvider(miss_first), [TOTAL, REV], on_replay_miss="error")
+    assert len(calls) == 2  # two groups: the_offer, then the restated financials
+    total = [c for c in out if c.field_id == TOTAL]
+    assert len(total) == 1 and total[0].status == "error" and total[0].error == "no recording"
+    assert total[0].document_id == offer_doc.id
+    assert {c.status for c in out if c.field_id == REV} == {"not_found"}

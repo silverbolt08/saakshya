@@ -303,6 +303,8 @@ def extract_with_llm(
     fields: list[FieldSpec] | None = None,
     pages_override: dict[str, list[PageRef]] | None = None,
     periods: list[str] | None = None,
+    index: PageIndex | None = None,
+    on_replay_miss: str = "raise",
 ) -> list[FieldCandidate]:
     """Unsaved candidates (found / not_found / error) for `fields` (default: every catalog field
     that applies to the case's issue profile), one model call per group of fields.
@@ -313,14 +315,20 @@ def extract_with_llm(
     token). A group is split into several calls when it would ask for more than
     MAX_ITEMS_PER_CALL answers. Items the model omits become not_found candidates; unparseable
     values and invalid JSON (after one retry) become error candidates. Residency is enforced by
-    `generate_for` for every document whose pages are sent."""
+    `generate_for` for every document whose pages are sent.
+
+    `index` reuses an already built page index. A `ReplayMiss` (no recorded response) is raised
+    by default; with `on_replay_miss="error"` the group's (field, period) pairs become error
+    candidates ("no recording") and the remaining groups still run."""
+    if on_replay_miss not in ("raise", "error"):
+        raise ValueError(f"on_replay_miss must be raise or error, got {on_replay_miss!r}")
     case = session.get(Case, case_id)
     if case is None:
         raise ValueError(f"no case {case_id}")
     specs = fields if fields is not None else catalog.for_profile(case.issue_profile)
     periods = periods if periods is not None else case_periods(session, case_id)
     extractor = f"llm:{provider.name}:{provider.model}"
-    index = PageIndex.build(session, case_id)
+    index = index if index is not None else PageIndex.build(session, case_id)
     groups: dict[str, list[FieldSpec]] = {}
     for s in specs:
         groups.setdefault(_group_key(s), []).append(s)
@@ -328,13 +336,29 @@ def extract_with_llm(
     for key, members in groups.items():
         for chunk in _chunks(members, periods):
             override = (pages_override or {}).get(key)
-            out.extend(
-                _run_chunk(
+            try:
+                got = _run_chunk(
                     session, case_id, provider, index, key, chunk, periods, run_id, extractor,
                     override,
                 )
-            )
+            except ReplayMiss:
+                if on_replay_miss == "raise":
+                    raise
+                log.warning("no recorded response for group %s: %d fields", key, len(chunk))
+                got = _unrecorded(session, case_id, chunk, periods, run_id, extractor)
+            out.extend(got)
     return out
+
+
+def _unrecorded(session, case_id, chunk, periods, run_id, extractor) -> list[FieldCandidate]:
+    doc_id = _case_document(session, case_id, chunk)
+    if doc_id is None:
+        return []
+    return [
+        _candidate(s, p, extractor, case_id, run_id, doc_id, None, error="no recording")
+        for s in chunk
+        for p in _expected_periods(s, periods)
+    ]
 
 
 def _case_document(session: Session, case_id: int, chunk: list[FieldSpec]) -> int | None:
