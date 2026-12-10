@@ -4,13 +4,13 @@ from pathlib import Path
 
 import pytest
 
-from pramaan.db import utc_now
-from pramaan.domain import Confidentiality, DocType, IssueProfile, LifecycleStage
-from pramaan.ingest.registry import DocumentMeta, register_document
-from pramaan.models import Case
-from pramaan.parse import ocr as ocr_mod
-from pramaan.parse.ocr import available_langs, ocr_image
-from pramaan.parse.pdf import parse_document
+from saakshya.db import utc_now
+from saakshya.domain import Confidentiality, DocType, IssueProfile, LifecycleStage
+from saakshya.ingest.registry import DocumentMeta, register_document
+from saakshya.models import Case
+from saakshya.parse import ocr as ocr_mod
+from saakshya.parse.ocr import available_langs, ocr_image
+from saakshya.parse.pdf import parse_document
 from tests.fixtures.pdfs import make_mixed_pdf, make_scanned_pdf
 
 REPO_CONFIG = Path(__file__).resolve().parents[2] / "config"
@@ -120,7 +120,7 @@ def test_missing_language_is_dropped_with_one_warning(tmp_path, monkeypatch, cap
     from PIL import Image
 
     Image.new("RGB", (10, 10), "white").save(img)
-    with caplog.at_level(logging.WARNING, logger="pramaan.parse.ocr"):
+    with caplog.at_level(logging.WARNING, logger="saakshya.parse.ocr"):
         res = ocr_image(img, langs="eng+hin")
     assert seen["lang"] == "eng"
     assert res.text == "Hi"

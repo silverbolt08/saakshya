@@ -5,11 +5,11 @@ from fastapi import FastAPI, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from pramaan.audit import append_event
-from pramaan.db import init_db, make_engine, make_session_factory
-from pramaan.domain import ParseStatus
-from pramaan.models import Document
-from pramaan.settings import Settings, get_settings
+from saakshya.audit import append_event
+from saakshya.db import init_db, make_engine, make_session_factory
+from saakshya.domain import ParseStatus
+from saakshya.models import Document
+from saakshya.settings import Settings, get_settings
 
 INTERRUPTED_ERROR = "interrupted (process restarted)"
 
@@ -53,13 +53,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings.storage_dir.mkdir(parents=True, exist_ok=True)
     engine = make_engine(settings.db_url)
     init_db(engine)
-    app = FastAPI(title="Pramaan", lifespan=_lifespan)
+    app = FastAPI(title="Saakshya", lifespan=_lifespan)
     app.state.settings = settings
     app.state.engine = engine
     app.state.session_factory = make_session_factory(engine)
 
-    from pramaan.api.routes_cases import router as cases_router
-    from pramaan.api.routes_documents import router as documents_router
+    from saakshya.api.routes_cases import router as cases_router
+    from saakshya.api.routes_documents import router as documents_router
 
     app.include_router(cases_router)
     app.include_router(documents_router)

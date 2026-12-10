@@ -5,8 +5,8 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
-from pramaan.domain import DocType, Unit
-from pramaan.groundtruth import GroundTruth, GroundTruthEntry, load_ground_truth
+from saakshya.domain import DocType, Unit
+from saakshya.groundtruth import GroundTruth, GroundTruthEntry, load_ground_truth
 
 REPO = Path(__file__).resolve().parents[2]
 

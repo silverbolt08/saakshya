@@ -79,7 +79,7 @@ def build() -> openpyxl.Workbook:
     for line in (WATERMARK, "As on 30-Sep-2026", "Confidentiality: Confidential"):
         about.append([line])
 
-    wb.properties.creator = "Pramaan synthetic generator"
+    wb.properties.creator = "Saakshya synthetic generator"
     wb.properties.created = FIXED_TS
     wb.properties.modified = FIXED_TS
     return wb

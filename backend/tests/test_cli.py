@@ -1,14 +1,14 @@
 from typer.testing import CliRunner
 
-from pramaan.audit import append_event
-from pramaan.cli import app
-from pramaan.db import init_db, make_engine, make_session_factory
+from saakshya.audit import append_event
+from saakshya.cli import app
+from saakshya.db import init_db, make_engine, make_session_factory
 
 runner = CliRunner()
 
 
 def test_verify_audit_ok_and_failure(settings, monkeypatch):
-    monkeypatch.setattr("pramaan.cli.get_settings", lambda: settings)
+    monkeypatch.setattr("saakshya.cli.get_settings", lambda: settings)
     eng = make_engine(settings.db_url)
     init_db(eng)
     with make_session_factory(eng)() as s:

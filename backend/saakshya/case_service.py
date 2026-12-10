@@ -2,10 +2,10 @@ from datetime import datetime
 
 from sqlalchemy.orm import Session
 
-from pramaan.audit import append_event
-from pramaan.db import to_naive_utc
-from pramaan.domain import IssueProfile, LifecycleStage
-from pramaan.models import Case
+from saakshya.audit import append_event
+from saakshya.db import to_naive_utc
+from saakshya.domain import IssueProfile, LifecycleStage
+from saakshya.models import Case
 
 
 def create_case(

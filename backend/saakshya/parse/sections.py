@@ -7,9 +7,9 @@ import yaml
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from pramaan.audit import append_event
-from pramaan.models import Document, Page, SectionSpan
-from pramaan.settings import Settings
+from saakshya.audit import append_event
+from saakshya.models import Document, Page, SectionSpan
+from saakshya.settings import Settings
 
 FOOTER_FRACTION = 0.92
 TOC_SEARCH_PAGES = 20

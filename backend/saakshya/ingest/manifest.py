@@ -7,13 +7,13 @@ from pydantic import AwareDatetime, BaseModel, ValidationError, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from pramaan.case_service import create_case
-from pramaan.db import to_naive_utc
-from pramaan.domain import IssueProfile, LifecycleStage, ParseStatus
-from pramaan.ingest.registry import DocumentMeta, register_document, sha256_file
-from pramaan.models import Case, Document
-from pramaan.pipeline.ingest_job import run_ingest_job
-from pramaan.settings import Settings
+from saakshya.case_service import create_case
+from saakshya.db import to_naive_utc
+from saakshya.domain import IssueProfile, LifecycleStage, ParseStatus
+from saakshya.ingest.registry import DocumentMeta, register_document, sha256_file
+from saakshya.models import Case, Document
+from saakshya.pipeline.ingest_job import run_ingest_job
+from saakshya.settings import Settings
 
 _GLOB_CHARS = set("*?[")
 _PLACEHOLDER_AT = datetime(1970, 1, 1, tzinfo=UTC)

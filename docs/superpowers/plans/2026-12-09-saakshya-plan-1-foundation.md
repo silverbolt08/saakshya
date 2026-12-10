@@ -1,23 +1,23 @@
-# Pramaan Plan 1: Foundation, Data Pack & Ingestion — Implementation Plan
+# Saakshya Plan 1: Foundation, Data Pack & Ingestion — Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build a repo and backend that register every case document with full metadata and checksum, parse and OCR it (English + Hindi), map the RHP into its standard sections, keep a tamper-evident audit log, and serve all of it over an API. Also generate the synthetic internal documents and the ground-truth scaffold.
 
-**Architecture:** One Python package `pramaan` (FastAPI + SQLAlchemy 2 on SQLite). Original files are stored immutably by SHA-256. Parsing uses PyMuPDF for text, word boxes and page images; Tesseract OCRs pages that have no text layer. Section mapping reads the RHP table of contents plus the printed-page offset, falling back to a header scan. A Typer CLI (`pramaan seed <case>`) loads a case from a YAML manifest.
+**Architecture:** One Python package `saakshya` (FastAPI + SQLAlchemy 2 on SQLite). Original files are stored immutably by SHA-256. Parsing uses PyMuPDF for text, word boxes and page images; Tesseract OCRs pages that have no text layer. Section mapping reads the RHP table of contents plus the printed-page offset, falling back to a header scan. A Typer CLI (`saakshya seed <case>`) loads a case from a YAML manifest.
 
 **Tech Stack:** Python 3.13, uv, FastAPI, Uvicorn, SQLAlchemy 2, Pydantic v2 + pydantic-settings, PyMuPDF, pytesseract + Tesseract 5 (`eng`, `hin`), Pillow, NumPy, PyYAML, Typer, openpyxl, pytest, httpx, ruff.
 
-**Spec:** `docs/specs/2026-12-09-pramaan-design.md`. Roadmap and cross-plan contracts: `docs/superpowers/plans/2026-12-09-pramaan-roadmap.md`.
+**Spec:** `docs/specs/2026-12-09-saakshya-design.md`. Roadmap and cross-plan contracts: `docs/superpowers/plans/2026-12-09-saakshya-roadmap.md`.
 
 ## Global Constraints
 
-- Repo root: `C:\AU_Hackathon`. Backend in `backend/`, package `backend/pramaan/`, tests in `backend/tests/`, YAML config in `config/`, case data in `data/cases/<slug>/`.
+- Repo root: `C:\AU_Hackathon`. Backend in `backend/`, package `backend/saakshya/`, tests in `backend/tests/`, YAML config in `config/`, case data in `data/cases/<slug>/`.
 - Python ≥ 3.13; dependencies managed with `uv` (`backend/pyproject.toml`).
 - Amounts and numbers are never stored as floats: use `Decimal` in code and decimal strings in the DB.
 - Page numbers are 1-based PDF page indices.
 - Originals are immutable: stored at `storage/originals/<sha256>.<ext>`, never modified or deleted by code.
-- Every state-changing operation calls `pramaan.audit.append_event`.
+- Every state-changing operation calls `saakshya.audit.append_event`.
 - Document hierarchy ranks (spec §7.7): `rhp`=1; `exchange_filing`, `price_band_ad`, `rating_rationale`=2; `anchor_filing`=3; `investment_policy`, `cme_summary`=4; `market_snapshot`=5; `previous_note`=6; `template`=null (never evidence).
 - `market_snapshot` documents **require** `retrieved_at` and `source_url`.
 - Synthetic files carry the watermark text `SYNTHETIC – FOR PROTOTYPE` on every page or sheet.
@@ -61,7 +61,7 @@ config/
   rhp_sections.yaml                    # canonical section keys + title aliases
 backend/
   pyproject.toml
-  pramaan/
+  saakshya/
     __init__.py
     settings.py                        # Settings (pydantic-settings)
     domain.py                          # enums shared by every plan
@@ -99,38 +99,38 @@ storage/                               # gitignored
 ### Task 1: Repo bootstrap & tooling
 
 **Files:**
-- Create: `.gitignore`, `README.md`, `backend/pyproject.toml`, `backend/pramaan/__init__.py`, `backend/pramaan/settings.py`, `backend/tests/conftest.py`, `backend/tests/test_settings.py`, `.github/workflows/ci.yml`
+- Create: `.gitignore`, `README.md`, `backend/pyproject.toml`, `backend/saakshya/__init__.py`, `backend/saakshya/settings.py`, `backend/tests/conftest.py`, `backend/tests/test_settings.py`, `.github/workflows/ci.yml`
 
 **Interfaces:**
-- Produces: `pramaan.settings.Settings` with fields `repo_root: Path`, `config_dir: Path` (= repo_root/"config"), `data_dir: Path` (= repo_root/"data"), `storage_dir: Path` (= repo_root/"storage"), `db_url: str` (default `sqlite:///{storage_dir}/pramaan.db`), `tesseract_cmd: str | None`; env prefix `PRAMAAN_`. `get_settings() -> Settings` (lru_cached).
+- Produces: `saakshya.settings.Settings` with fields `repo_root: Path`, `config_dir: Path` (= repo_root/"config"), `data_dir: Path` (= repo_root/"data"), `storage_dir: Path` (= repo_root/"storage"), `db_url: str` (default `sqlite:///{storage_dir}/saakshya.db`), `tesseract_cmd: str | None`; env prefix `SAAKSHYA_`. `get_settings() -> Settings` (lru_cached).
 - Produces: pytest fixture `settings(tmp_path) -> Settings` with storage_dir and db under `tmp_path`, and fixture `session` (SQLAlchemy Session on that DB). Added to `conftest.py` in Task 2.
 
 - [ ] **Step 1:** `git init` in `C:\AU_Hackathon`. Create a `.gitignore` covering `storage/`, `.venv/`, `__pycache__/`, `*.pyc`, `.env`, `node_modules/`, `.pytest_cache/`. Install uv with `pip install uv` if `uv --version` fails.
-- [ ] **Step 2:** Create `backend/pyproject.toml` (project `pramaan`, `requires-python = ">=3.13"`, the dependencies from Tech Stack, `[project.scripts] pramaan = "pramaan.cli:app"`, pytest `testpaths=["tests"]`, ruff line-length 100). Run `cd backend; uv sync`. Expected: `.venv` created without errors.
+- [ ] **Step 2:** Create `backend/pyproject.toml` (project `saakshya`, `requires-python = ">=3.13"`, the dependencies from Tech Stack, `[project.scripts] saakshya = "saakshya.cli:app"`, pytest `testpaths=["tests"]`, ruff line-length 100). Run `cd backend; uv sync`. Expected: `.venv` created without errors.
 - [ ] **Step 3: Write the failing test** `tests/test_settings.py`:
 
 ```python
 def test_settings_paths_derive_from_repo_root(tmp_path, monkeypatch):
-    monkeypatch.setenv("PRAMAAN_REPO_ROOT", str(tmp_path))
-    from pramaan.settings import Settings
+    monkeypatch.setenv("SAAKSHYA_REPO_ROOT", str(tmp_path))
+    from saakshya.settings import Settings
     s = Settings()
     assert s.config_dir == tmp_path / "config"
     assert s.storage_dir == tmp_path / "storage"
-    assert s.db_url == f"sqlite:///{(tmp_path / 'storage' / 'pramaan.db').as_posix()}"
+    assert s.db_url == f"sqlite:///{(tmp_path / 'storage' / 'saakshya.db').as_posix()}"
 ```
 
 - [ ] **Step 4:** Run `uv run pytest tests/test_settings.py -v`. Expected: FAIL (module missing).
-- [ ] **Step 5:** Implement `Settings` in `pramaan/settings.py`. `repo_root` defaults to the parent of `backend/`; derived paths are computed in a model validator unless set explicitly.
+- [ ] **Step 5:** Implement `Settings` in `saakshya/settings.py`. `repo_root` defaults to the parent of `backend/`; derived paths are computed in a model validator unless set explicitly.
 - [ ] **Step 6:** Run `uv run pytest -v` and `uv run ruff check .`. Expected: PASS, no lint errors.
 - [ ] **Step 7:** Add `.github/workflows/ci.yml`: on push/PR, windows-latest and ubuntu-latest, install Tesseract (choco / apt `tesseract-ocr tesseract-ocr-hin`), `uv sync`, `uv run ruff check .`, `uv run pytest`. Add a `README.md` stub: name, one-line pitch, "setup in progress".
-- [ ] **Step 8: Commit** `chore: bootstrap pramaan backend, settings, CI`.
+- [ ] **Step 8: Commit** `chore: bootstrap saakshya backend, settings, CI`.
 
 ---
 
 ### Task 2: Domain enums, DB and core models
 
 **Files:**
-- Create: `backend/pramaan/domain.py`, `backend/pramaan/db.py`, `backend/pramaan/models.py`, `backend/tests/test_models.py`
+- Create: `backend/saakshya/domain.py`, `backend/saakshya/db.py`, `backend/saakshya/models.py`, `backend/tests/test_models.py`
 - Modify: `backend/tests/conftest.py`
 
 **Interfaces:**
@@ -163,8 +163,8 @@ def test_settings_paths_derive_from_repo_root(tmp_path, monkeypatch):
 ### Task 3: Tamper-evident audit log
 
 **Files:**
-- Create: `backend/pramaan/audit.py`, `backend/tests/test_audit.py`
-- Modify: `backend/pramaan/models.py` (add `AuditEvent`)
+- Create: `backend/saakshya/audit.py`, `backend/tests/test_audit.py`
+- Modify: `backend/saakshya/models.py` (add `AuditEvent`)
 
 **Interfaces:**
 - Produces `AuditEvent(id, case_id: FK | None, actor: str, action: str, entity_type: str, entity_id: str, before_json: str | None, after_json: str | None, reason: str | None, version: int | None, ts: datetime (UTC), prev_hash: str, hash: str)`.
@@ -202,7 +202,7 @@ def test_tampering_is_detected(session):
 ### Task 4: Document registry
 
 **Files:**
-- Create: `config/source_hierarchy.yaml`, `backend/pramaan/ingest/__init__.py`, `backend/pramaan/ingest/registry.py`, `backend/tests/test_registry.py`
+- Create: `config/source_hierarchy.yaml`, `backend/saakshya/ingest/__init__.py`, `backend/saakshya/ingest/registry.py`, `backend/tests/test_registry.py`
 
 **Interfaces:**
 - Consumes: `Document`, `append_event`, `Settings.storage_dir`, `Settings.config_dir`.
@@ -232,7 +232,7 @@ def test_tampering_is_detected(session):
 ### Task 5: PDF parsing (text, word boxes, page images, scanned detection)
 
 **Files:**
-- Create: `backend/tests/fixtures/__init__.py`, `backend/tests/fixtures/pdfs.py`, `backend/pramaan/parse/__init__.py`, `backend/pramaan/parse/pdf.py`, `backend/tests/test_parse_pdf.py`
+- Create: `backend/tests/fixtures/__init__.py`, `backend/tests/fixtures/pdfs.py`, `backend/saakshya/parse/__init__.py`, `backend/saakshya/parse/pdf.py`, `backend/tests/test_parse_pdf.py`
 
 **Interfaces:**
 - Fixture helpers in `tests/fixtures/pdfs.py`, built with PyMuPDF:
@@ -264,7 +264,7 @@ def test_tampering_is_detected(session):
 ### Task 6: OCR (English + Hindi) for scanned pages
 
 **Files:**
-- Create: `backend/pramaan/parse/ocr.py`, `backend/tests/test_ocr.py`
+- Create: `backend/saakshya/parse/ocr.py`, `backend/tests/test_ocr.py`
 
 **Interfaces:**
 - Consumes: `parse_document(..., ocr=...)` from Task 5.
@@ -287,7 +287,7 @@ def test_tampering_is_detected(session):
 ### Task 7: RHP section map
 
 **Files:**
-- Create: `config/rhp_sections.yaml`, `backend/pramaan/parse/sections.py`, `backend/tests/test_sections.py`
+- Create: `config/rhp_sections.yaml`, `backend/saakshya/parse/sections.py`, `backend/tests/test_sections.py`
 - Modify: `backend/tests/fixtures/pdfs.py` (add `make_rhp_like_pdf`)
 
 **Interfaces:**
@@ -325,7 +325,7 @@ def test_tampering_is_detected(session):
 ### Task 8: Ingest job, API and CLI
 
 **Files:**
-- Create: `backend/pramaan/pipeline/__init__.py`, `backend/pramaan/pipeline/ingest_job.py`, `backend/pramaan/api/__init__.py`, `backend/pramaan/api/app.py`, `backend/pramaan/api/routes_cases.py`, `backend/pramaan/api/routes_documents.py`, `backend/pramaan/cli.py`, `backend/tests/test_api_ingest.py`
+- Create: `backend/saakshya/pipeline/__init__.py`, `backend/saakshya/pipeline/ingest_job.py`, `backend/saakshya/api/__init__.py`, `backend/saakshya/api/app.py`, `backend/saakshya/api/routes_cases.py`, `backend/saakshya/api/routes_documents.py`, `backend/saakshya/cli.py`, `backend/tests/test_api_ingest.py`
 
 **Interfaces:**
 - Produces `run_ingest_job(session, settings, document_id: int) -> None`:
@@ -342,7 +342,7 @@ def test_tampering_is_detected(session):
   - `GET /documents/{doc_id}/pages/{page_no}` → `{page_no, printed_page_no, text, words, is_scanned, ocr_confidence}`
   - `GET /documents/{doc_id}/pages/{page_no}/image` → PNG
   - `GET /documents/{doc_id}/file` → the original PDF (`application/pdf`)
-- Produces CLI `pramaan` (Typer) with:
+- Produces CLI `saakshya` (Typer) with:
   - `serve` (uvicorn on 127.0.0.1:8000)
   - `seed <slug>` (from Task 9)
   - `verify-audit [--case <slug>]`, which prints `ok` or the first bad event id and exits 1 on failure
@@ -353,7 +353,7 @@ def test_tampering_is_detected(session):
   - `test_failed_document_does_not_break_case` (Review Focus 3): upload a corrupt PDF and a valid PDF; `GET /cases/{id}` returns 200 with counts `{"failed": 1, "parsed": 1}`.
 - [ ] **Step 2:** Run `uv run pytest tests/test_api_ingest.py -v`. Expected: FAIL.
 - [ ] **Step 3:** Implement the ingest job, app, routes and CLI. The session is a per-request dependency; the background job opens its own session.
-- [ ] **Step 4:** Run `uv run pytest -v`. Expected: PASS. Then run `uv run pramaan serve` and open `http://127.0.0.1:8000/docs`. Expected: the OpenAPI page lists the routes above.
+- [ ] **Step 4:** Run `uv run pytest -v`. Expected: PASS. Then run `uv run saakshya serve` and open `http://127.0.0.1:8000/docs`. Expected: the OpenAPI page lists the routes above.
 - [ ] **Step 5: Commit** `feat: ingestion API, background parse job, CLI`.
 
 ---
@@ -361,7 +361,7 @@ def test_tampering_is_detected(session):
 ### Task 9: Case manifest & seeding
 
 **Files:**
-- Create: `backend/pramaan/ingest/manifest.py`, `data/cases/tonbo/manifest.yaml`, `backend/tests/test_manifest.py`
+- Create: `backend/saakshya/ingest/manifest.py`, `data/cases/tonbo/manifest.yaml`, `backend/tests/test_manifest.py`
 
 **Interfaces:**
 - Manifest schema (`CaseManifest`, Pydantic):
@@ -379,7 +379,7 @@ def test_tampering_is_detected(session):
   - `test_seed_is_idempotent`: seeding twice gives one Case row, the same Document count both times, and the second `SeedReport.registered == 0`.
   - `test_missing_required_reported`: a required file absent gives `missing_required == ["public/rhp.pdf"]`.
 - [ ] **Step 2:** Run `uv run pytest tests/test_manifest.py -v`. Expected: FAIL.
-- [ ] **Step 3:** Implement `manifest.py`, wire up `pramaan seed <slug>` (it resolves `data/cases/<slug>/manifest.yaml`), and write `tonbo/manifest.yaml`.
+- [ ] **Step 3:** Implement `manifest.py`, wire up `saakshya seed <slug>` (it resolves `data/cases/<slug>/manifest.yaml`), and write `tonbo/manifest.yaml`.
 - [ ] **Step 4:** Run `uv run pytest -v`. Expected: PASS.
 - [ ] **Step 5: Commit** `feat: YAML case manifests and idempotent seeding`.
 
@@ -445,7 +445,7 @@ def test_tampering_is_detected(session):
 ### Task 12: Public data pack + ground-truth scaffold
 
 **Files:**
-- Create: `backend/pramaan/groundtruth.py`, `backend/tests/test_groundtruth.py`, `data/cases/tonbo/ACQUISITION.md`, `data/cases/tonbo/ground_truth.yaml`
+- Create: `backend/saakshya/groundtruth.py`, `backend/tests/test_groundtruth.py`, `data/cases/tonbo/ACQUISITION.md`, `data/cases/tonbo/ground_truth.yaml`
 
 **Interfaces:**
 - Produces the `GroundTruthEntry` (Pydantic) fields:
@@ -477,9 +477,9 @@ def test_tampering_is_detected(session):
   - Chittorgarh and InvestorGain snapshots saved as PDF.
 
   Record each file's source URL, retrieval timestamp and SHA-256 in `ACQUISITION.md`, and put the `retrieved_at` and `source_url` for snapshots into `manifest.yaml`. The implementer lists exact URLs found and asks the user before each download.
-- [ ] **Step 6:** Run `uv run pramaan seed tonbo`. Expected:
+- [ ] **Step 6:** Run `uv run saakshya seed tonbo`. Expected:
   - exit 0;
-  - `uv run pramaan verify-audit --case tonbo` prints `ok`;
+  - `uv run saakshya verify-audit --case tonbo` prints `ok`;
   - `GET /documents/<rhp id>/sections` shows `method == "toc"` and at least 25 of the 32 keys found;
   - the policy document's pages are `is_scanned` with `ocr_confidence > 70`;
   - the Jansatta ad's OCR text contains Devanagari.
@@ -494,7 +494,7 @@ def test_tampering_is_detected(session):
 ## Plan 1 done when
 
 - `uv run pytest` passes and `uv run ruff check .` is clean.
-- `uv run pramaan seed tonbo` registers the whole Tonbo pack and parses/OCRs it, and the RHP section map shows at least 25 of 32 sections.
-- `uv run pramaan verify-audit` prints `ok`.
+- `uv run saakshya seed tonbo` registers the whole Tonbo pack and parses/OCRs it, and the RHP section map shows at least 25 of 32 sections.
+- `uv run saakshya verify-audit` prints `ok`.
 - Ground truth has at least 75 verified entries.
-- Next: write Plan 2 in detail (`2026-12-xx-pramaan-plan-2-extraction.md`) using the real section map and the ground-truth field list.
+- Next: write Plan 2 in detail (`2026-12-xx-saakshya-plan-2-extraction.md`) using the real section map and the ground-truth field list.

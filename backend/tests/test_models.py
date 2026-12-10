@@ -4,8 +4,8 @@ import pytest
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 
-from pramaan.domain import Confidentiality, DocType, IssueProfile, LifecycleStage, ParseStatus
-from pramaan.models import Case, Document, Page
+from saakshya.domain import Confidentiality, DocType, IssueProfile, LifecycleStage, ParseStatus
+from saakshya.models import Case, Document, Page
 
 
 def _case_doc(session):

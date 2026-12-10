@@ -5,10 +5,10 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from pramaan.api.app import create_app
-from pramaan.audit import verify_chain
-from pramaan.db import make_session_factory
-from pramaan.models import AuditEvent
+from saakshya.api.app import create_app
+from saakshya.audit import verify_chain
+from saakshya.db import make_session_factory
+from saakshya.models import AuditEvent
 from tests.fixtures.pdfs import make_text_pdf
 
 CASE = {
@@ -53,7 +53,7 @@ def _upload(client, case_id, path, meta=None, name=None):
 
 def test_upload_parse_and_read_page(client, tmp_path):
     cid = _case(client)
-    pdf = make_text_pdf(tmp_path / "rhp.pdf", ["Hello Pramaan page one text for the RHP."])
+    pdf = make_text_pdf(tmp_path / "rhp.pdf", ["Hello Saakshya page one text for the RHP."])
     r = _upload(client, cid, pdf, name="आरएचपी file.pdf")
     assert r.status_code == 201
     assert r.json()["file_name"] == "आरएचपी file.pdf"
@@ -63,7 +63,7 @@ def test_upload_parse_and_read_page(client, tmp_path):
     assert docs[0]["hierarchy_rank"] == 1
     did = docs[0]["id"]
     page = client.get(f"/documents/{did}/pages/1").json()
-    assert "Hello Pramaan" in page["text"]
+    assert "Hello Saakshya" in page["text"]
     assert page["words"]
     img = client.get(f"/documents/{did}/pages/1/image")
     assert img.headers["content-type"] == "image/png"
@@ -125,7 +125,7 @@ def test_section_map_failure_keeps_document_parsed(client, tmp_path, monkeypatch
     def boom(*a, **k):
         raise RuntimeError("section boom")
 
-    monkeypatch.setattr("pramaan.pipeline.ingest_job.build_section_map", boom)
+    monkeypatch.setattr("saakshya.pipeline.ingest_job.build_section_map", boom)
     cid = _case(client)
     pdf = make_text_pdf(tmp_path / "rhp.pdf", ["Some RHP page text that is long enough."])
     assert _upload(client, cid, pdf).status_code == 201
@@ -145,7 +145,7 @@ def test_unexpected_parse_error_does_not_leave_parsing(client, tmp_path, monkeyp
     def boom(*a, **k):
         raise RuntimeError("parse boom")
 
-    monkeypatch.setattr("pramaan.pipeline.ingest_job.parse_document", boom)
+    monkeypatch.setattr("saakshya.pipeline.ingest_job.parse_document", boom)
     cid = _case(client)
     pdf = make_text_pdf(tmp_path / "x.pdf", ["Text text text text text text text."])
     _upload(client, cid, pdf)
@@ -187,8 +187,8 @@ def test_naive_datetimes_rejected_at_the_api(client, tmp_path):
 
 
 def _set_status(client, doc_id, status):
-    from pramaan.domain import ParseStatus
-    from pramaan.models import Document
+    from saakshya.domain import ParseStatus
+    from saakshya.models import Document
 
     sf = make_session_factory(client.app.state.engine)
     with sf() as s:
@@ -239,7 +239,7 @@ def test_reparse_recovers_failed_document(client, tmp_path, monkeypatch):
     cid = _case(client)
     pdf = make_text_pdf(tmp_path / "a.pdf", ["A valid page with enough text to parse."])
     with monkeypatch.context() as m:
-        m.setattr("pramaan.pipeline.ingest_job.parse_document", boom)
+        m.setattr("saakshya.pipeline.ingest_job.parse_document", boom)
         did = _upload(client, cid, pdf).json()["id"]
     assert client.get(f"/cases/{cid}/documents").json()[0]["parse_status"] == "failed"
     assert client.post(f"/documents/{did}/reparse").status_code == 202
@@ -248,10 +248,10 @@ def test_reparse_recovers_failed_document(client, tmp_path, monkeypatch):
 
 
 def test_storage_paths_stored_relative(client, settings, tmp_path):
-    from pramaan.models import Document, Page
+    from saakshya.models import Document, Page
 
     cid = _case(client)
-    pdf = make_text_pdf(tmp_path / "rhp.pdf", ["Hello Pramaan page one text for the RHP."])
+    pdf = make_text_pdf(tmp_path / "rhp.pdf", ["Hello Saakshya page one text for the RHP."])
     did = _upload(client, cid, pdf).json()["id"]
     sf = make_session_factory(client.app.state.engine)
     with sf() as s:

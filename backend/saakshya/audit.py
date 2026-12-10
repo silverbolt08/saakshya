@@ -6,8 +6,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
-from pramaan.db import utc_now
-from pramaan.models import AuditEvent
+from saakshya.db import utc_now
+from saakshya.models import AuditEvent
 
 GENESIS_HASH = "0" * 64
 _MAX_ATTEMPTS = 5

@@ -1,8 +1,8 @@
-# Pramaan: AI IPO Note & Investment Working Automation (Design)
+# Saakshya: AI IPO Note & Investment Working Automation (Design)
 
 *Hackathon: AU Bank, Use Case 2. Reference case: Tonbo Imaging India Ltd. Author: Shivansh (solo). Date: 2026-12-09.*
 
-> **Pramaan** (प्रमाण) = "proof / evidence". Tagline: *Every number, proven.*
+> **Saakshya** (साक्ष्य) = "evidence". Tagline: *Every number in the IC note carries its evidence.*
 
 ---
 
@@ -235,7 +235,7 @@ Screens: **Case dashboard** (pipeline progress, counts by status, rubric scoreca
 
 ## 10. Evaluation harness (our secret weapon for judging)
 
-`pramaan eval --case tonbo` produces a scorecard mapped one-to-one to the rubric:
+`saakshya eval --case tonbo` produces a scorecard mapped one-to-one to the rubric:
 
 | Rubric item | How we measure |
 |---|---|

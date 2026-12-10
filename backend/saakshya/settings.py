@@ -9,7 +9,7 @@ _DEFAULT_REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="PRAMAAN_")
+    model_config = SettingsConfigDict(env_prefix="SAAKSHYA_")
 
     repo_root: Path = _DEFAULT_REPO_ROOT
     config_dir: Path
@@ -30,7 +30,7 @@ class Settings(BaseSettings):
         values.setdefault("storage_dir", root / "storage")
         if values.get("db_url") is None:
             storage = Path(values["storage_dir"])
-            values["db_url"] = f"sqlite:///{(storage / 'pramaan.db').as_posix()}"
+            values["db_url"] = f"sqlite:///{(storage / 'saakshya.db').as_posix()}"
         return values
 
     def storage_rel(self, path: Path) -> str:

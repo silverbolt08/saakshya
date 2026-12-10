@@ -5,12 +5,12 @@ from pathlib import Path
 import pytest
 from sqlalchemy import select
 
-from pramaan.db import utc_now
-from pramaan.domain import Confidentiality, DocType, IssueProfile, LifecycleStage
-from pramaan.ingest.registry import DocumentMeta, register_document
-from pramaan.models import AuditEvent, Case, SectionSpan
-from pramaan.parse.pdf import parse_document
-from pramaan.parse.sections import build_section_map, detect_printed_page_numbers
+from saakshya.db import utc_now
+from saakshya.domain import Confidentiality, DocType, IssueProfile, LifecycleStage
+from saakshya.ingest.registry import DocumentMeta, register_document
+from saakshya.models import AuditEvent, Case, SectionSpan
+from saakshya.parse.pdf import parse_document
+from saakshya.parse.sections import build_section_map, detect_printed_page_numbers
 from tests.fixtures.pdfs import make_rhp_like_pdf, make_text_pdf
 
 REPO_CONFIG = Path(__file__).resolve().parents[2] / "config"

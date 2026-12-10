@@ -58,6 +58,6 @@ def make_session_factory(engine: Engine) -> sessionmaker[Session]:
 
 
 def init_db(engine: Engine) -> None:
-    from pramaan import models  # noqa: F401  (register tables on Base.metadata)
+    from saakshya import models  # noqa: F401  (register tables on Base.metadata)
 
     Base.metadata.create_all(engine)

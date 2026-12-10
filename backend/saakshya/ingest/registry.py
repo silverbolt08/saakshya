@@ -10,11 +10,11 @@ from pydantic import AwareDatetime, BaseModel, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from pramaan.audit import append_event
-from pramaan.db import to_naive_utc
-from pramaan.domain import Confidentiality, DocType, ParseStatus
-from pramaan.models import Case, Document
-from pramaan.settings import Settings
+from saakshya.audit import append_event
+from saakshya.db import to_naive_utc
+from saakshya.domain import Confidentiality, DocType, ParseStatus
+from saakshya.models import Case, Document
+from saakshya.settings import Settings
 
 _CHUNK = 1024 * 1024
 

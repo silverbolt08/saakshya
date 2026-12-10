@@ -6,12 +6,12 @@ import pymupdf
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
-from pramaan.audit import append_event
-from pramaan.domain import ParseStatus
-from pramaan.models import Document, Page
-from pramaan.parse.ocr import OcrResult
-from pramaan.parse.types import WordBox
-from pramaan.settings import Settings
+from saakshya.audit import append_event
+from saakshya.domain import ParseStatus
+from saakshya.models import Document, Page
+from saakshya.parse.ocr import OcrResult
+from saakshya.parse.types import WordBox
+from saakshya.settings import Settings
 
 RENDER_DPI = 150
 SCANNED_TEXT_THRESHOLD = 40

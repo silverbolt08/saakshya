@@ -1,8 +1,8 @@
-# Pramaan Roadmap (all plans)
+# Saakshya Roadmap (all plans)
 
 > **For agentic workers:** this is the index of the whole build. Each plan below is executed on its own with superpowers:subagent-driven-development or superpowers:executing-plans. Only Plan 1 is written in full detail now. Each later plan is written in full **when the previous one finishes**, because it depends on facts that plan discovers: the real RHP's structure, the model bake-off winner, the shape of the extraction output.
 
-**Spec:** `docs/specs/2026-12-09-pramaan-design.md` (approved 2026-12-09)
+**Spec:** `docs/specs/2026-12-09-saakshya-design.md` (approved 2026-12-09)
 
 **Why split:** the spec covers seven subsystems. Each plan ends in working, tested software and a demoable checkpoint, so the project is never in a "nothing works yet" state.
 
@@ -12,10 +12,10 @@
 
 | # | Plan | Demoable checkpoint | Spec sections |
 |---|---|---|---|
-| 1 | **Foundation, data pack & ingestion** (detailed: `2026-12-09-pramaan-plan-1-foundation.md`) | `pramaan seed tonbo` registers every document with checksum and metadata, parses and OCRs the scanned files, builds the RHP section map, and serves pages over the API. Synthetic policy and exposure summary exist. Ground-truth file exists | §5, §5A, §6, §7.1–7.3, §8 (audit core) |
-| 2 | **Extraction & verification** | `pramaan extract tonbo` fills about 80 fields with quote, page and confidence, and prints accuracy vs ground truth for each provider (Gemini, Ollama, replay) | §7.4–7.6, §11 (LLM), bake-off |
-| 3 | **Reconciliation, calculations & policy** | `pramaan analyse tonbo` lists conflicts, stale or inadmissible data, every metric with its lineage, and the 7 checks plus limits with statuses and gating | §5A, §7.7–7.9 |
-| 4 | **Narrative & outputs** | `pramaan render tonbo` writes the Excel Working (live formulas, recalc-verified), the IC Note .docx/.pdf, the Exception Report and the Audit export as version v1 | §7.10–7.11 |
+| 1 | **Foundation, data pack & ingestion** (detailed: `2026-12-09-saakshya-plan-1-foundation.md`) | `saakshya seed tonbo` registers every document with checksum and metadata, parses and OCRs the scanned files, builds the RHP section map, and serves pages over the API. Synthetic policy and exposure summary exist. Ground-truth file exists | §5, §5A, §6, §7.1–7.3, §8 (audit core) |
+| 2 | **Extraction & verification** | `saakshya extract tonbo` fills about 80 fields with quote, page and confidence, and prints accuracy vs ground truth for each provider (Gemini, Ollama, replay) | §7.4–7.6, §11 (LLM), bake-off |
+| 3 | **Reconciliation, calculations & policy** | `saakshya analyse tonbo` lists conflicts, stale or inadmissible data, every metric with its lineage, and the 7 checks plus limits with statuses and gating | §5A, §7.7–7.9 |
+| 4 | **Narrative & outputs** | `saakshya render tonbo` writes the Excel Working (live formulas, recalc-verified), the IC Note .docx/.pdf, the Exception Report and the Audit export as version v1 | §7.10–7.11 |
 | 5 | **Review workflow & governance (API)** | Scripted API test: correct a value with a reason, resolve a conflict, regenerate to v2, see the diff, have maker-checker block self-approval, approve, verify the audit chain | §8 |
 | 6 | **Frontend** | The full UI from spec §9, with click-to-source PDF highlights, and a Playwright E2E run of the review loop | §9, §13 |
 | 7 | **Eval, generalisation & ship** | Rubric scorecard in the app for Tonbo and an SME case; docker one-command demo on replay fixtures; CI green; README, ADRs, pitch deck, backup video. Stretch: live run on an unseen RHP | §10, §12–§15, Phase 10 |
@@ -73,7 +73,7 @@ Eval harness + scorecard (API + UI) → second case (an SME IPO: data pack + ~25
 - **Period labels:** `FY2024`, `FY2025`, `FY2026` (Indian FY, Apr–Mar), stub periods like `Q1FY2027`, or `null` for point-in-time facts.
 - **Canonical units:** `INR_crore`, `INR_per_share`, `shares`, `percent`, `ratio`, `count`, `date`, `text`. Amounts are stored as decimal **strings** (never floats).
 - **Page numbers:** 1-based PDF page index everywhere. The printed page number is stored separately when known.
-- **Every state change goes through** `pramaan.audit.append_event(...)`.
+- **Every state change goes through** `saakshya.audit.append_event(...)`.
 
 ## Suggested schedule (solo, ~16 working days + buffer)
 

@@ -7,12 +7,12 @@ from pathlib import Path
 import pytest
 from sqlalchemy.exc import OperationalError
 
-from pramaan.db import make_session_factory, utc_now
-from pramaan.domain import Confidentiality, DocType, IssueProfile, LifecycleStage, ParseStatus
-from pramaan.ingest.registry import DocumentMeta, register_document, sha256_file
-from pramaan.models import AuditEvent, Case, Document
-from pramaan.parse.ocr import OcrResult
-from pramaan.pipeline import ingest_job
+from saakshya.db import make_session_factory, utc_now
+from saakshya.domain import Confidentiality, DocType, IssueProfile, LifecycleStage, ParseStatus
+from saakshya.ingest.registry import DocumentMeta, register_document, sha256_file
+from saakshya.models import AuditEvent, Case, Document
+from saakshya.parse.ocr import OcrResult
+from saakshya.pipeline import ingest_job
 from tests.fixtures.pdfs import make_scanned_pdf, make_text_pdf
 
 REPO_CONFIG = Path(__file__).resolve().parents[2] / "config"

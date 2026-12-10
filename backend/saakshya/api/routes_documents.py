@@ -20,14 +20,14 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from pramaan.api.app import get_session
-from pramaan.audit import append_event
-from pramaan.db import iso_utc
-from pramaan.domain import ParseStatus
-from pramaan.ingest.registry import DocumentMeta, register_document
-from pramaan.models import Case, Document, Page, SectionSpan
-from pramaan.pipeline.ingest_job import run_ingest_job
-from pramaan.settings import Settings
+from saakshya.api.app import get_session
+from saakshya.audit import append_event
+from saakshya.db import iso_utc
+from saakshya.domain import ParseStatus
+from saakshya.ingest.registry import DocumentMeta, register_document
+from saakshya.models import Case, Document, Page, SectionSpan
+from saakshya.pipeline.ingest_job import run_ingest_job
+from saakshya.settings import Settings
 
 router = APIRouter(tags=["documents"])
 

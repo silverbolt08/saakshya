@@ -1,23 +1,23 @@
-# Pramaan — project handoff (keep this file current)
+# Saakshya — project handoff (keep this file current)
 
 Solo entry for an AU Bank hackathon, Use Case 2: "AI-Powered IPO Note and Investment Working Automation".
 The reference case is Tonbo Imaging India Ltd. Judged on the demo plus code/repo review. Problem PDF: `UC2_IPO_Note_and_Investment_Working_Automation23bab5d.pdf`.
-Product: **Pramaan** ("proof"), tagline "Every number, proven." The LLM only reads and writes; every number is deterministic and every fact cites a page.
+Product: **Saakshya** (साक्ष्य, "evidence"), tagline "Every number in the IC note carries its evidence." The LLM only reads and writes; every number is deterministic and every fact cites a page.
 
 ## Key documents (read these first in a new session)
-- Spec (authority): `docs/specs/2026-12-09-pramaan-design.md`
-- Roadmap, Plans 1–7, with a schedule of about 16 days: `docs/superpowers/plans/2026-12-09-pramaan-roadmap.md`
-- Plan 1 (Foundation): `docs/superpowers/plans/2026-12-09-pramaan-plan-1-foundation.md`
-- Plan 1 execution ledger, with rulings and deferred minors (gitignored scratch): `.superpowers/sdd/2026-12-09-pramaan-plan-1-foundation/progress.md`
+- Spec (authority): `docs/specs/2026-12-09-saakshya-design.md`
+- Roadmap, Plans 1–7, with a schedule of about 16 days: `docs/superpowers/plans/2026-12-09-saakshya-roadmap.md`
+- Plan 1 (Foundation): `docs/superpowers/plans/2026-12-09-saakshya-plan-1-foundation.md`
+- Plan 1 execution ledger, with rulings and deferred minors (gitignored scratch): `.superpowers/sdd/2026-12-09-saakshya-plan-1-foundation/progress.md`
 
 ## How to run (Windows; uv is not on PATH, so use `python -m uv`)
 ```
 cd backend
 python -m uv run pytest -q              # 119 passed, 1 skipped (Hindi OCR) as of 2026-12-09
 python -m uv run ruff check . ../scripts
-python -m uv run pramaan seed tonbo     # needs the public files (see Status)
-python -m uv run pramaan verify-audit --case tonbo
-python -m uv run pramaan serve          # FastAPI on :8000, /docs
+python -m uv run saakshya seed tonbo     # needs the public files (see Status)
+python -m uv run saakshya verify-audit --case tonbo
+python -m uv run saakshya serve          # FastAPI on :8000, /docs
 ```
 Tesseract 5.4 is installed with only eng and osd; `hin` is missing. LibreOffice is not installed. LLM: Ollama locally for dev and the Gemini API for submission, behind a provider switch (later plans).
 
@@ -37,9 +37,9 @@ Tesseract 5.4 is installed with only eng and osd; `hin` is missing. LibreOffice 
   - [x] Trial section map on the real RHP (throwaway DB): `toc`, offset +5, **30/32 found**, which meets the "at least 25" target. Details are in ACQUISITION.md.
     - `mdna` was missed because the PDF's apostrophe extracts as U+FFFD. Plan 2 must normalise U+FFFD and curly punctuation.
     - `summary_of_offer_document` is genuinely absent from this RHP.
-  - [ ] Run `pramaan seed tonbo` once all required files exist (the full seed refuses while any are missing).
+  - [ ] Run `saakshya seed tonbo` once all required files exist (the full seed refuses while any are missing).
   - [ ] Pre-fill about 80 `ground_truth.yaml` entries straight from the RHP pages, with `verified_by: null`. The user then verifies them, which takes about 2–3 hours; at least 75 must be scorable.
-- **Idea deck (submitted separately), DONE 2026-12-09:** `pitch/Pramaan_Idea_Deck.pptx` (+ `.pdf`), 10 slides. The visual direction is in `pitch/VISUAL_DIRECTION.md`: evergreen ink, a saffron highlight and citation chips.
+- **Idea deck (submitted separately), DONE 2026-12-09:** `pitch/Saakshya_Idea_Deck.pptx` (+ `.pdf`), 10 slides. The visual direction is in `pitch/VISUAL_DIRECTION.md`: evergreen ink, a saffron highlight and citation chips.
   - Rebuild from `pitch/build_deck.js`:
     1. `cd pitch && npm install`.
     2. From the repo root, run `node pitch/build_deck.js` with these variables set:
@@ -53,11 +53,11 @@ Tesseract 5.4 is installed with only eng and osd; `hin` is missing. LibreOffice 
 - **Field and value formats:**
   - Field IDs look like `<category>.<snake_name>`.
   - Periods are `FY2026`, `Q1FY2027` or null.
-  - Units are `pramaan.domain.Unit` (INR_crore, INR_per_share, shares, percent, ratio, count, date, text).
+  - Units are `saakshya.domain.Unit` (INR_crore, INR_per_share, shares, percent, ratio, count, date, text).
   - Amounts are decimal strings or `Decimal`, never floats.
   - PDF pages are 1-based. `Page.words_json` is in PDF points with a top-left origin.
 - **State and time:**
-  - Every state change goes through `pramaan.audit.append_event`, a hash chain checked by `verify_chain`.
+  - Every state change goes through `saakshya.audit.append_event`, a hash chain checked by `verify_chain`.
   - The DB stores naive UTC. The API outputs UTC-aware ISO (`iso_utc`). Inputs must be timezone-aware.
 - **Storage:** paths in the DB are relative to `settings.storage_dir`. Cite by `(document_id, page_no)`, never by `Page.id`, because a re-parse replaces page rows.
 - **Source hierarchy:** `config/source_hierarchy.yaml` is the single source of truth: rhp 1, exchange filings, price-band ads and ratings 2, anchor 3, policy and CME 4, snapshots 5, previous notes 6, templates never.

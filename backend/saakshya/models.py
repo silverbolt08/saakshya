@@ -15,8 +15,8 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from pramaan.db import Base, utc_now
-from pramaan.domain import (
+from saakshya.db import Base, utc_now
+from saakshya.domain import (
     Confidentiality,
     DocType,
     IssueProfile,

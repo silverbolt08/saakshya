@@ -7,8 +7,8 @@ from PIL import Image
 from pydantic import BaseModel
 from pytesseract import Output
 
-from pramaan.parse.types import WordBox
-from pramaan.settings import get_settings
+from saakshya.parse.types import WordBox
+from saakshya.settings import get_settings
 
 logger = logging.getLogger(__name__)
 

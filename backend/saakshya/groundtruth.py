@@ -9,7 +9,7 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from pramaan.domain import DocType, Unit
+from saakshya.domain import DocType, Unit
 
 _NUMERIC_UNITS = {
     Unit.INR_crore,

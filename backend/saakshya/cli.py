@@ -2,18 +2,18 @@ import typer
 import uvicorn
 from sqlalchemy import select
 
-from pramaan.audit import verify_chain
-from pramaan.db import init_db, make_engine, make_session_factory
-from pramaan.models import Case
-from pramaan.settings import get_settings
+from saakshya.audit import verify_chain
+from saakshya.db import init_db, make_engine, make_session_factory
+from saakshya.models import Case
+from saakshya.settings import get_settings
 
-app = typer.Typer(help="Pramaan IPO-note automation", no_args_is_help=True)
+app = typer.Typer(help="Saakshya IPO-note automation", no_args_is_help=True)
 
 
 @app.command()
 def serve(host: str = "127.0.0.1", port: int = 8000) -> None:
     """Run the API server."""
-    from pramaan.api.app import create_app
+    from saakshya.api.app import create_app
 
     uvicorn.run(create_app(), host=host, port=port)
 
@@ -43,7 +43,7 @@ def verify_audit(case: str | None = typer.Option(None, "--case", help="Case slug
 @app.command()
 def seed(slug: str, no_jobs: bool = typer.Option(False, "--no-jobs", help="Register only")) -> None:
     """Seed a case from data/cases/<slug>/manifest.yaml; exit 2 if required files are missing."""
-    from pramaan.ingest.manifest import seed_case
+    from saakshya.ingest.manifest import seed_case
 
     settings = get_settings()
     manifest_path = settings.data_dir / "cases" / slug / "manifest.yaml"

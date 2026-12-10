@@ -6,13 +6,13 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
-from pramaan.audit import append_event
-from pramaan.domain import DocType, ParseStatus
-from pramaan.models import Document
-from pramaan.parse.ocr import ocr_image
-from pramaan.parse.pdf import parse_document
-from pramaan.parse.sections import build_section_map
-from pramaan.settings import Settings
+from saakshya.audit import append_event
+from saakshya.domain import DocType, ParseStatus
+from saakshya.models import Document
+from saakshya.parse.ocr import ocr_image
+from saakshya.parse.pdf import parse_document
+from saakshya.parse.sections import build_section_map
+from saakshya.settings import Settings
 
 logger = logging.getLogger(__name__)
 

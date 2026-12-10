@@ -5,8 +5,8 @@ import pytest
 import yaml
 from sqlalchemy import func, select
 
-from pramaan.ingest.manifest import load_manifest, seed_case
-from pramaan.models import Case, Document
+from saakshya.ingest.manifest import load_manifest, seed_case
+from saakshya.models import Case, Document
 from tests.fixtures.pdfs import make_text_pdf
 
 REPO_CONFIG = Path(__file__).resolve().parents[2] / "config"
@@ -138,9 +138,9 @@ def test_load_tonbo_manifest():
 def test_cli_seed_exit_codes(settings, monkeypatch, tmp_path):
     from typer.testing import CliRunner
 
-    from pramaan.cli import app
+    from saakshya.cli import app
 
-    monkeypatch.setattr("pramaan.cli.get_settings", lambda: settings)
+    monkeypatch.setattr("saakshya.cli.get_settings", lambda: settings)
     runner = CliRunner()
     assert runner.invoke(app, ["seed", "nope"]).exit_code == 2
     case_dir = settings.data_dir / "cases" / "demo"
@@ -254,9 +254,9 @@ def test_reseed_reports_case_drift_without_mutating(session, settings, tmp_path)
 def test_cli_seed_warns_on_case_drift(settings, monkeypatch):
     from typer.testing import CliRunner
 
-    from pramaan.cli import app
+    from saakshya.cli import app
 
-    monkeypatch.setattr("pramaan.cli.get_settings", lambda: settings)
+    monkeypatch.setattr("saakshya.cli.get_settings", lambda: settings)
     case_dir = settings.data_dir / "cases" / "demo"
     (case_dir / "public").mkdir(parents=True)
     make_text_pdf(case_dir / "public" / "rhp.pdf", ["x"])

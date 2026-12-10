@@ -5,17 +5,17 @@ from pathlib import Path
 import pymupdf
 import pytest
 
-from pramaan.db import utc_now
-from pramaan.domain import (
+from saakshya.db import utc_now
+from saakshya.domain import (
     Confidentiality,
     DocType,
     IssueProfile,
     LifecycleStage,
     ParseStatus,
 )
-from pramaan.ingest.registry import DocumentMeta, register_document
-from pramaan.models import AuditEvent, Case
-from pramaan.parse.pdf import WordBox, parse_document
+from saakshya.ingest.registry import DocumentMeta, register_document
+from saakshya.models import AuditEvent, Case
+from saakshya.parse.pdf import WordBox, parse_document
 from tests.fixtures.pdfs import make_mixed_pdf, make_scanned_pdf, make_text_pdf
 
 REPO_CONFIG = Path(__file__).resolve().parents[2] / "config"

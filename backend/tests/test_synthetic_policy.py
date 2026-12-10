@@ -6,7 +6,7 @@ from pathlib import Path
 import pymupdf
 import pytest
 
-from pramaan.parse.ocr import ocr_image
+from saakshya.parse.ocr import ocr_image
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = REPO_ROOT / "scripts" / "make_synthetic_policy.py"
@@ -14,7 +14,7 @@ SCRIPT = REPO_ROOT / "scripts" / "make_synthetic_policy.py"
 
 def _tesseract_available() -> bool:
     try:
-        from pramaan.parse.ocr import available_langs
+        from saakshya.parse.ocr import available_langs
 
         return "eng" in available_langs()
     except Exception:  # noqa: BLE001 - any probe failure means "unavailable"

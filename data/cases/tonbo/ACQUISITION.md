@@ -29,7 +29,7 @@ source_url: https://...
 
 ## Section map results
 
-Record RHP section keys missing after `pramaan seed tonbo` (feeds Plan 2 alias tuning):
+Record RHP section keys missing after `saakshya seed tonbo` (feeds Plan 2 alias tuning):
 
 Trial run on 2026-12-09 (throwaway DB; `build_section_map` on the real RHP):
 - Parse took 36 s for 554 pages; 3 pages (4, 319, 448) had no text layer and were OCR'd.

@@ -4,11 +4,11 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from pramaan.api.app import get_session
-from pramaan.case_service import create_case as create_case_record
-from pramaan.db import iso_utc
-from pramaan.domain import IssueProfile, LifecycleStage
-from pramaan.models import Case, Document
+from saakshya.api.app import get_session
+from saakshya.case_service import create_case as create_case_record
+from saakshya.db import iso_utc
+from saakshya.domain import IssueProfile, LifecycleStage
+from saakshya.models import Case, Document
 
 router = APIRouter(tags=["cases"])
 
