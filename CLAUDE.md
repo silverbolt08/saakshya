@@ -52,8 +52,8 @@ Tesseract 5.4 is installed with only eng and osd; `hin` is missing. LibreOffice 
   - Draft QA renders came from PowerPoint COM export, because LibreOffice is not installed. The skill's `validate.py` cannot load its schemas here (path too long), so ignore its errors.
 - **2026-12-10: renamed to Saakshya.**
   - The package is `backend/saakshya`, the CLI is `saakshya`, the env prefix is `SAAKSHYA_` and the DB is `storage/saakshya.db`. Delete any old `storage/` and re-seed.
-  - Work is on branch `saakshya-phase-1`, which is not merged.
-- **Phase 1 (Ground truth): CODE DONE 2026-12-10** on branch `saakshya-phase-1`. It is not merged; merge only when the user says so.
+  - The rename landed on `main` with the Phase 1 merge.
+- **Phase 1 (Ground truth): DONE and merged to `main` 2026-12-10** (merge a301f38; the branch `saakshya-phase-1` is kept).
   - **Done:** all five tasks reviewed, the final whole-branch review run, and its fix wave applied and verified. 208 tests pass, 1 skipped.
   - **`config/field_catalog.yaml`:** 108 fields, loaded by `saakshya/catalog.py`.
   - **Gates:** `saakshya/verify/gates.py` holds gates 1–2. They are exact, with no fuzzy match on numbers. They are hardened against cut-number, sign, dash, footnote, letter-glued and hyphenation false passes, and Phase 2 reuses them.
