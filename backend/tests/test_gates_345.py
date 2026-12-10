@@ -1,0 +1,448 @@
+"""Gates 3-5: right row / period column / unit, arithmetic, independent agreement."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from saakshya.catalog import load_field_catalog
+from saakshya.domain import Unit
+from saakshya.models import FieldCandidate, Page
+from saakshya.verify.gates_345 import (
+    GateResult,
+    Validator,
+    gate3,
+    gate4,
+    gate5,
+    load_validators,
+    unknown_fields,
+)
+from tests.fixtures.tables import make_page, right
+
+ROOT = Path(__file__).resolve().parents[2]
+CATALOG = load_field_catalog(
+    ROOT / "config" / "field_catalog.yaml", ROOT / "config" / "rhp_sections.yaml"
+)
+REV = CATALOG.get("financial.revenue_from_operations")
+_X = [350, 420, 490, 560]
+
+
+def _page(words_text, page_no=1, document_id=1, **kw) -> Page:
+    words, text = words_text
+    return Page(
+        document_id=document_id, page_no=page_no, width_pt=612, height_pt=792, text=text,
+        words_json=json.dumps([w.model_dump() for w in words]), is_scanned=False,
+        ocr_b_text="", ocr_b_confidence=None, **kw,
+    )  # fmt: skip
+
+
+def _hdr(y, texts):
+    return [(right(x1, t), y, t) for x1, t in zip(_X, texts, strict=True) if t]
+
+
+def _statement(title, rows, unit="(Rs. in million)"):
+    """Period columns in the order stub, FY2026, FY2025, FY2024."""
+    items = [(60, 50, title), (60, 64, unit)] if unit else [(60, 50, title)]
+    items += _hdr(110, ["For the three", "For the year", "For the year", "For the year"])
+    items += _hdr(120, ["months ended", "ended", "ended", "ended"])
+    items += _hdr(130, ["June 30, 2026", "March 31, 2026", "March 31, 2025", "March 31, 2024"])
+    y = 150
+    for label, vals in rows:
+        items.append((60, y, label))
+        items += [(right(x1, v), y, v) for x1, v in zip(_X, vals, strict=True)]
+        y += 14
+    return make_page(items)
+
+
+PL = _page(_statement("RESTATED CONSOLIDATED STATEMENT OF PROFIT AND LOSS", [
+    ("Revenue from Operations", ["360.08", "3,626.48", "4,690.80", "4,281.89"]),
+    ("Other Income", ["13.16", "72.91", "53.10", "37.07"]),
+    ("Total Income", ["373.24", "3,699.39", "4,743.90", "4,318.96"]),
+    ("Finance Costs", ["36.36", "106.16", "177.42", "76.81"]),
+]))  # fmt: skip
+CF = _page(_statement("RESTATED CONSOLIDATED STATEMENT OF CASH FLOWS", [
+    ("Finance costs", ["23.89", "43.66", "125.61", "53.96"]),
+    ("Cash generated from Operating Activities", ["(97.22)", "(480.16)", "(1,029.03)", "837.28"]),
+    ("Net Cash from Operating Activities (A)", ["(146.83)", "(632.16)", "(1,361.19)", "783.33"]),
+]), page_no=2)  # fmt: skip
+RATIOS = _page(_statement("ACCOUNTING RATIOS", [
+    ("Return on Net Worth (%)", ["(3.25)", "9.75", "20.20", "52.72"]),
+    ("Net Worth (in Rs. million)", ["5,385.37", "5,531.59", "4,901.38", "2,301.30"]),
+], unit=""), page_no=3)  # fmt: skip
+
+
+def _lines(lines, x=50, y0=60, step=14):
+    return make_page([(x, y0 + i * step, s) for i, s in enumerate(lines)])
+
+
+def _unit(field_id):
+    return CATALOG.get(field_id).unit if field_id in CATALOG.ids() else Unit.INR_crore
+
+
+def cand(field_id, period, value, scale="none", *, quote, row_label=None,
+         extractor="rule:restated_summary", document_id=1, page_no=1) -> FieldCandidate:  # fmt: skip
+    return FieldCandidate(
+        case_id=1, field_id=field_id, period=period, value=value,
+        unit=_unit(field_id), scale=scale, document_id=document_id, page_no=page_no,
+        quote=quote, row_label=row_label, extractor=extractor, status="found", run_id="r",
+    )  # fmt: skip
+
+
+# --- gate 3 ------------------------------------------------------------------------------
+
+
+def test_gate3_right_row_period_and_unit_pass():
+    c = cand(REV.id, "FY2026", "362.648", "million",
+             quote="Revenue from Operations 360.08 3,626.48", row_label="Revenue from Operations")  # fmt: skip
+    r = gate3(c, PL, REV)
+    assert isinstance(r, GateResult) and r.gate == 3
+    assert r.result == "pass", r.detail
+
+
+def test_gate3_number_under_another_period_column_fails():
+    # Review focus 1: columns stub, FY2026, FY2025, FY2024; 4,690.80 sits under FY2025.
+    c = cand(REV.id, "FY2026", "469.08", "million",
+             quote="Revenue from Operations 360.08 3,626.48 4,690.80")  # fmt: skip
+    r = gate3(c, PL, REV)
+    assert r.result == "fail"
+    assert "FY2025" in r.detail
+
+
+@pytest.mark.parametrize(("scale", "value"), [("none", "0.000362648"), ("crore", "3626.48")])
+def test_gate3_unit_mismatch_fails(scale, value):
+    # Review focus 2: the table says "(Rs. in million)"; the candidate claims none or crore.
+    c = cand(REV.id, "FY2026", value, scale, quote="Revenue from Operations 360.08 3,626.48")
+    r = gate3(c, PL, REV)
+    assert r.result == "fail"
+    assert "million" in r.detail
+
+
+def test_gate3_row_unit_beats_a_page_without_one():
+    nw = CATALOG.get("financial.net_worth")
+    ok = cand(nw.id, "FY2024", "230.13", "million", quote="Net Worth (in Rs. million) 2,301.30",
+              page_no=3)  # fmt: skip
+    assert gate3(ok, RATIOS, nw).result == "pass"
+    bad = cand(nw.id, "FY2024", "0.00023013", "none", quote="Net Worth (in Rs. million) 2,301.30",
+               page_no=3)  # fmt: skip
+    assert gate3(bad, RATIOS, nw).result == "fail"
+
+
+def test_gate3_net_worth_shifted_one_column_fails():
+    nw = CATALOG.get("financial.net_worth")
+    c = cand(nw.id, "FY2026", "538.537", "million",
+             quote="Net Worth (in Rs. million) 5,385.37 5,531.59 4,901.38 2,301.30", page_no=3)  # fmt: skip
+    r = gate3(c, RATIOS, nw)
+    assert r.result == "fail" and "Q1FY2027" in r.detail
+
+
+def test_gate3_value_from_another_row_fails():
+    # the Total Income number claimed as revenue
+    c = cand(REV.id, "FY2026", "369.939", "million", quote="Total Income 373.24 3,699.39",
+             row_label="Revenue from Operations")  # fmt: skip
+    assert gate3(c, PL, REV).result == "fail"
+
+
+def test_gate3_quote_naming_the_field_does_not_save_a_number_from_another_row():
+    # The quote spans two rows and contains the alias, but (97.22) is on "Cash generated ...".
+    spec = CATALOG.get("financial.cash_from_operations")
+    c = cand(spec.id, "Q1FY2027", "-9.722", "million", page_no=2, extractor="llm:ollama:q",
+             quote="Cash generated from Operating Activities (97.22) (480.16) (1,029.03) 837.28 "
+                   "Net Cash from Operating Activities (A) (146.83)",
+             row_label="Net Cash from Operating Activities (A)")  # fmt: skip
+    r = gate3(c, CF, spec)
+    assert r.result == "fail"
+    ok = cand(spec.id, "Q1FY2027", "-14.683", "million", page_no=2,
+              quote="Net Cash from Operating Activities (A) (146.83)")  # fmt: skip
+    assert gate3(ok, CF, spec).result == "pass"
+
+
+def test_gate3_cash_flow_adjustment_is_not_the_finance_cost():
+    spec = CATALOG.get("financial.finance_costs")
+    c = cand(spec.id, "FY2026", "4.366", "million", page_no=2,
+             quote="Finance costs 23.89 43.66")  # fmt: skip
+    assert gate3(c, CF, spec).result == "fail"
+
+
+def test_gate3_no_period_columns_fails_a_period_field():
+    page = _page(_lines(["(Rs. in million)", "Revenue from Operations 3,626.48"]))
+    c = cand(REV.id, "FY2026", "362.648", "million", quote="Revenue from Operations 3,626.48")
+    r = gate3(c, page, REV)
+    assert r.result == "fail" and "period" in r.detail
+
+
+def test_gate3_prose_quote_that_names_the_period_passes():
+    page = _page(_lines(["Our Revenue from operations for Fiscal 2026 was Rs.3,626.48 million."]))
+    q = "Revenue from operations for Fiscal 2026 was Rs.3,626.48 million"
+    assert gate3(cand(REV.id, "FY2026", "362.648", "million", quote=q), page, REV).result == "pass"
+    # the same number claimed for another period
+    assert gate3(cand(REV.id, "FY2025", "362.648", "million", quote=q), page, REV).result == "fail"
+
+
+def test_gate3_prose_naming_two_periods_fails():
+    page = _page(_lines([
+        "Revenue from operations was Rs.3,626.48 million in Fiscal 2026 and Rs.4,690.80 million in Fiscal 2025.",
+    ]))  # fmt: skip
+    q = "Revenue from operations was Rs.3,626.48 million in Fiscal 2026 and Rs.4,690.80 million in Fiscal 2025"
+    assert gate3(cand(REV.id, "FY2026", "362.648", "million", quote=q), page, REV).result == "fail"
+
+
+def test_gate3_total_line_of_a_maturity_table_is_not_the_field_row():
+    # One small table per period: no period columns, the period is the table's title.
+    spec = CATALOG.get("financial.total_borrowings")
+    page = _page(_lines([
+        "As at March 31, 2024",
+        "(Rs. in million)",
+        "Less than 1 Year 1-2 Years 2-3 Years More than 3 years Total",
+        "Total 810.86 152.72 - - 963.58",
+        "Less: IND AS effect (7.32) - - - (7.32)",
+        "Total Borrowings 803.54 152.72 - - 956.26",
+    ]))  # fmt: skip
+    q = ("As at March 31, 2024 Less than 1 Year 1-2 Years 2-3 Years More than 3 years Total "
+         "810.86 152.72 - - 963.58 Less: IND AS effect (7.32) - - - (7.32) Total Borrowings "
+         "803.54 152.72 - - 956.26")  # fmt: skip
+    for value in ("81.086", "80.354"):  # wrong row; right row but wrong (bucket) column
+        assert (
+            gate3(cand(spec.id, "FY2024", value, "million", quote=q), page, spec).result == "fail"
+        )
+
+
+def test_gate3_long_paragraph_quote_without_row_label_fails():
+    spec = CATALOG.get("issue.ofs_shares")
+    text = "The Offer comprises an Offer for Sale of up to 12,174,046 Equity Shares. " + "x " * 200
+    page = _page(_lines([text[i : i + 90] for i in range(0, len(text), 90)]))
+    c = cand(spec.id, None, "12174046", quote=" ".join(text.split()), extractor="llm:o:q")
+    assert len(c.quote) > 400
+    assert gate3(c, page, spec).result == "fail"
+    c.row_label = "Offer for sale size (shares)"
+    assert gate3(c, page, spec).result != "fail"
+
+
+def test_gate3_point_in_time_prose_number_is_not_applicable():
+    spec = CATALOG.get("issue.ofs_shares")
+    page = _page(
+        _lines(["Offer for Sale Up to 12,174,046 Equity Shares of face value of Rs.2 each"])
+    )
+    c = cand(spec.id, None, "12174046", quote="Offer for Sale Up to 12,174,046 Equity Shares",
+             extractor="rule:the_offer")  # fmt: skip
+    assert gate3(c, page, spec).result == "n/a"
+
+
+def test_gate3_point_in_time_amount_checks_the_page_unit():
+    spec = CATALOG.get("issue.pre_issue_share_capital_value")
+    page = _page(_lines(["(in Rs., except share data)",
+                         "1. 57,282,100 Equity Shares of face value of Rs.2 each 114,564,200.00"]))  # fmt: skip
+    q = "57,282,100 Equity Shares of face value of Rs.2 each 114,564,200.00"
+    assert gate3(cand(spec.id, None, "11.45642", "none", quote=q), page, spec).result == "pass"
+    assert gate3(cand(spec.id, None, "1145642", "million", quote=q), page, spec).result == "fail"
+
+
+@pytest.mark.parametrize("field_id", ["issue.bid_open_date", "issue.issue_type"])
+def test_gate3_text_and_date_fields_are_not_applicable(field_id):
+    spec = CATALOG.get(field_id)
+    page = _page(_lines(["BID/OFFER OPENS ON Wednesday, October 15, 2026", "Offer for Sale"]))
+    value = "2026-10-15" if spec.unit is Unit.date else "Offer for Sale"
+    c = cand(field_id, None, value, quote="Offer for Sale")
+    assert gate3(c, page, spec).result == "n/a"
+
+
+def test_gate3_percent_field_skips_the_unit_check():
+    spec = CATALOG.get("financial.ronw")
+    c = cand(
+        spec.id, "FY2025", "20.2", quote="Return on Net Worth (%) (3.25) 9.75 20.20", page_no=3
+    )
+    assert gate3(c, RATIOS, spec).result == "pass"
+
+
+def test_gate3_missing_page_fails():
+    c = cand(REV.id, "FY2026", "362.648", "million", quote="Revenue from Operations 3,626.48")
+    assert gate3(c, None, REV).result == "fail"
+
+
+# --- gate 4 ------------------------------------------------------------------------------
+
+VALIDATORS = load_validators(ROOT / "config" / "validators.yaml")
+
+
+def _pl(field_id, period, value, scale="million"):
+    return cand(field_id, period, value, scale, quote="q")
+
+
+def test_validators_config_loads_and_pins_fields_not_yet_in_the_catalog():
+    ids = {v.id for v in VALIDATORS}
+    assert "total_income_is_revenue_plus_other_income" in ids
+    assert "anchor_amount_is_shares_times_price" in ids
+    assert unknown_fields(VALIDATORS, CATALOG) == {"financial.other_income", "anchor.anchor_shares"}
+
+
+def test_gate4_sum_passes_and_fails():
+    rev = _pl("financial.revenue_from_operations", "FY2026", "362.648")
+    oth = _pl("financial.other_income", "FY2026", "7.291")
+    ok = _pl("financial.total_income", "FY2026", "369.939")
+    assert gate4(ok, [rev, oth], VALIDATORS).result == "pass"
+    # within 0.01 in the written scale (Rs. million): 369.9395 crore is 3,699.395 million
+    assert (
+        gate4(_pl("financial.total_income", "FY2026", "369.9395"), [rev, oth], VALIDATORS).result
+        == "pass"
+    )
+    bad = _pl("financial.total_income", "FY2026", "369.999")
+    r = gate4(bad, [rev, oth], VALIDATORS)
+    assert r.result == "fail" and "total_income_is_revenue_plus_other_income" in r.detail
+    # a term is checked too: revenue against total - other income
+    assert gate4(rev, [ok, oth], VALIDATORS).result == "pass"
+    assert gate4(rev, [bad, oth], VALIDATORS).result == "fail"
+
+
+def test_gate4_uses_the_same_period_only():
+    rev = _pl("financial.revenue_from_operations", "FY2025", "362.648")
+    oth = _pl("financial.other_income", "FY2026", "7.291")
+    tot = _pl("financial.total_income", "FY2026", "999")
+    assert gate4(tot, [rev, oth], VALIDATORS).result == "n/a"
+
+
+def test_gate4_na_without_validator_or_peer():
+    assert gate4(_pl("financial.ebitda", "FY2026", "1"), [], VALIDATORS).result == "n/a"
+    tot = _pl("financial.total_income", "FY2026", "369.939")
+    rev = _pl("financial.revenue_from_operations", "FY2026", "362.648")
+    assert gate4(tot, [rev], VALIDATORS).result == "n/a"
+
+
+def test_gate4_product_with_divisor():
+    v = Validator(id="amount", target="anchor.anchor_amount", op="product",
+                  terms=["anchor.anchor_shares", "anchor.anchor_price"], divide_by="10000000",
+                  per_period=False, tolerance="0.01")  # fmt: skip
+    shares = FieldCandidate(field_id="anchor.anchor_shares", period=None, value="3650000",
+                            unit=Unit.shares, scale="none", status="found", extractor="rule:x",
+                            document_id=1)  # fmt: skip
+    price = cand("anchor.anchor_price", None, "1090", quote="q")
+    amount = cand("anchor.anchor_amount", None, "397.85", "million", quote="q")  # 3,978.50 mn
+    assert gate4(amount, [shares, price], [v]).result == "pass"
+    wrong = cand("anchor.anchor_amount", None, "398.85", "million", quote="q")
+    assert gate4(wrong, [shares, price], [v]).result == "fail"
+
+
+def test_gate4_any_combination_of_disagreeing_peers_may_pass():
+    rev_a = _pl("financial.revenue_from_operations", "FY2026", "362.648")
+    rev_b = _pl("financial.revenue_from_operations", "FY2026", "300")
+    oth = _pl("financial.other_income", "FY2026", "7.291")
+    tot = _pl("financial.total_income", "FY2026", "369.939")
+    assert gate4(tot, [rev_b, rev_a, oth], VALIDATORS).result == "pass"
+
+
+def test_gate4_ignores_the_candidate_itself_among_peers():
+    tot = _pl("financial.total_income", "FY2026", "369.939")
+    rev = _pl("financial.revenue_from_operations", "FY2026", "362.648")
+    assert gate4(tot, [tot, rev], VALIDATORS).result == "n/a"
+
+
+def test_validator_rejects_unknown_op():
+    with pytest.raises(ValueError):
+        Validator(id="x", target="a.b", op="max", terms=["a.c"], per_period=True, tolerance="0")
+
+
+# --- gate 5 ------------------------------------------------------------------------------
+
+
+def _rev(value, extractor="rule:restated_summary", document_id=1, period="FY2026"):
+    return cand(REV.id, period, value, "million", quote="q", extractor=extractor,
+                document_id=document_id)  # fmt: skip
+
+
+def test_gate5_agreement_from_another_extractor_passes():
+    r = gate5(_rev("362.648"), [_rev("362.6480", extractor="llm:ollama:q")])
+    assert r.result == "pass" and r.gate == 5
+
+
+def test_gate5_agreement_from_another_document_passes():
+    assert gate5(_rev("362.648"), [_rev("362.648", document_id=2)]).result == "pass"
+
+
+def test_gate5_any_disagreement_fails():
+    others = [_rev("362.648", extractor="llm:ollama:q"), _rev("36.2648", document_id=2)]
+    r = gate5(_rev("362.648"), others)
+    assert r.result == "fail" and "36.2648" in r.detail
+
+
+def test_gate5_na_without_others_or_only_the_same_source():
+    assert gate5(_rev("362.648"), []).result == "n/a"
+    # the same extractor on the same document (another page) is not an independent source
+    assert gate5(_rev("362.648"), [_rev("362.648")]).result == "n/a"
+    # other periods and fields are not compared
+    assert gate5(_rev("362.648"), [_rev("1", period="FY2025")]).result == "n/a"
+
+
+def test_gate5_ignores_itself_and_compares_text_normalised():
+    c = _rev("362.648")
+    assert gate5(c, [c]).result == "n/a"
+    spec = "issue.issue_type"
+    a = cand(spec, None, "Offer for Sale", quote="q", extractor="rule:x")
+    b = cand(spec, None, "offer  for sale", quote="q", extractor="llm:o:q")
+    assert gate5(a, [b]).result == "pass"
+
+
+def test_gate_result_as_dict():
+    assert GateResult(3, "n/a", "x").as_dict() == {"gate": 3, "result": "n/a", "detail": "x"}
+
+
+# --- gate 3: holes closed after the first real run ----------------------------------------
+
+
+def test_gate3_prose_number_that_is_not_the_field_value_fails():
+    page = _page(
+        _lines(["Our Revenue from operations for Fiscal 2026 increased by Rs.1,000.00 million."])
+    )
+    q = "Revenue from operations for Fiscal 2026 increased by Rs.1,000.00 million"
+    assert gate3(cand(REV.id, "FY2026", "100", "million", quote=q), page, REV).result == "fail"
+
+
+def test_gate3_amount_whose_scale_nobody_states_fails():
+    # no unit on the row, the page or in the quote: a 10x or 1,000,000x error cannot be seen
+    spec = CATALOG.get("financial.depreciation")
+    page = _page(_statement("NOTE 33", [("Depreciation and amortisation", ["12.98", "313.35", "265.91", "133.95"])], unit=""))  # fmt: skip
+    for scale, value in (("none", "0.000031335"), ("million", "31.335")):
+        c = cand(
+            spec.id, "FY2026", value, scale, quote="Depreciation and amortisation 12.98 313.35"
+        )
+        r = gate3(c, page, spec)
+        assert r.result == "fail" and "unit" in r.detail
+
+
+def test_gate3_quote_stating_the_scale_is_enough_for_prose():
+    page = _page(_lines(["Revenue from operations for Fiscal 2026 was Rs.3,626.48 million."]))
+    q = "Revenue from operations for Fiscal 2026 was Rs.3,626.48 million"
+    assert gate3(cand(REV.id, "FY2026", "362.648", "million", quote=q), page, REV).result == "pass"
+    assert gate3(cand(REV.id, "FY2026", "3626.48", "crore", quote=q), page, REV).result == "fail"
+
+
+def test_gate3_scaled_share_count_must_be_stated_in_the_quote():
+    spec = CATALOG.get("issue.ofs_shares")
+    page = _page(_lines(["Offer for Sale of up to 12.17 million Equity Shares"]))
+    ok = cand(spec.id, None, "12170000", "million", quote="Offer for Sale of up to 12.17 million Equity Shares")  # fmt: skip
+    assert gate3(ok, page, spec).result == "pass"
+    page2 = _page(_lines(["Offer for Sale of up to 12.17 Equity Shares"]))
+    bad = cand(spec.id, None, "1217000", "lakh", quote="Offer for Sale of up to 12.17 Equity Shares")  # fmt: skip
+    assert gate3(bad, page2, spec).result == "fail"
+
+
+def test_gate3_per_share_value_is_never_scaled():
+    spec = CATALOG.get("issue.face_value")
+    page = _page(_lines(["face value of Rs.2 each"]))
+    assert (
+        gate3(cand(spec.id, None, "2", quote="face value of Rs.2 each"), page, spec).result == "n/a"
+    )
+    bad = cand(spec.id, None, "2000000", "million", quote="face value of Rs.2 each")
+    assert gate3(bad, page, spec).result == "fail"
+
+
+def test_gate3_ambiguous_table_cell_fails():
+    # two numbers in the FY2026 column of the field's row: the table geometry refuses the cell,
+    # and a number inside a table is only trusted from a cell of the field's row
+    items = [(60, 50, "STATEMENT"), (60, 64, "(Rs. in million)")]
+    items += _hdr(130, ["June 30, 2026", "March 31, 2026", "March 31, 2025", "March 31, 2024"])
+    items += [(60, 150, "Revenue from Operations"), (right(350, "360.08"), 150, "360.08"),
+              (right(405, "3,626.48"), 150, "3,626.48"), (right(425, "1.00"), 150, "1.00"),
+              (right(490, "4,690.80"), 150, "4,690.80"), (right(560, "4,281.89"), 150, "4,281.89")]  # fmt: skip
+    page = _page(make_page(items))
+    c = cand(
+        REV.id, "FY2026", "362.648", "million", quote="Revenue from Operations 360.08 3,626.48"
+    )
+    assert gate3(c, page, REV).result == "fail"
