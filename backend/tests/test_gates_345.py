@@ -630,3 +630,55 @@ def test_gate3_share_capital_before_and_after_the_offer():
     # a pre-issue field read from the after-the-offer line
     assert gate3(_pit(pre.id, "57282100", q_post, row_label="Share Capital before the Offer"),
                  page, pre).result == "fail"  # fmt: skip
+
+
+# --- fix round 3: a sided field needs its own qualifier bound to the value -----------------
+
+
+@pytest.mark.parametrize("spec", [PRE, POST])
+def test_gate3_sided_field_without_any_qualifier_fails(spec):
+    q = "Promoters and Promoter Group: 48.10%"
+    assert gate3(_pit(spec.id, "48.1", q), _page(_lines([q])), spec).result == "fail"
+
+
+@pytest.mark.parametrize(
+    ("quote", "ok_spec", "bad_spec", "value"),
+    [
+        ("post-Offer shareholding of Promoters and Promoter Group: 48.10%", POST, PRE, "48.1"),
+        ("pre-Offer shareholding of Promoters and Promoter Group: 65.23%", PRE, POST, "65.23"),
+    ],
+)
+def test_gate3_qualifier_before_the_name_binds(quote, ok_spec, bad_spec, value):
+    page = _page(_lines([quote]))
+    assert gate3(_pit(ok_spec.id, value, quote), page, ok_spec).result == "pass"
+    assert gate3(_pit(bad_spec.id, value, quote), page, bad_spec).result == "fail"
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        "Promoters and Promoter Group 57,282,100 65.23% 45,000,000 48.10%",
+        "Promoters and Promoter Group 65.23% 48.10%",
+    ],
+)
+def test_gate3_pre_post_table_row_without_qualifier_in_the_quote_is_not_usable(row):
+    page = _page(_lines(["Category Pre-Offer Post-Offer", row]))
+    for spec in (PRE, POST):
+        for value in ("65.23", "48.1"):
+            assert gate3(_pit(spec.id, value, row), page, spec).result == "fail"
+
+
+def test_gate3_qualifier_right_before_the_value_beats_one_after_it():
+    q = "Promoters and Promoter Group Pre-Offer 65.23% Post-Offer 48.10%"
+    page = _page(_lines([q]))
+    assert gate3(_pit(PRE.id, "65.23", q), page, PRE).result == "pass"
+    assert gate3(_pit(POST.id, "48.1", q), page, POST).result == "pass"
+    assert gate3(_pit(PRE.id, "48.1", q), page, PRE).result == "fail"
+    assert gate3(_pit(POST.id, "65.23", q), page, POST).result == "fail"
+
+
+def test_gate3_row_label_qualifier_binds_when_the_quote_has_none():
+    q = "Promoters and Promoter Group: 48.10%"
+    page = _page(_lines([q]))
+    assert gate3(_pit(POST.id, "48.1", q, row_label="Post-Offer"), page, POST).result == "pass"
+    assert gate3(_pit(PRE.id, "48.1", q, row_label="Post-Offer"), page, PRE).result == "fail"

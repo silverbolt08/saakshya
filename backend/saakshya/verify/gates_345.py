@@ -472,7 +472,7 @@ def _pit_row(candidate, spec: FieldSpec, patterns: list[str]) -> tuple[str, Resu
     if to_canonical(n, candidate.scale or "none", spec.unit) != target:  # type: ignore[arg-type]
         return ("row", "fail", f"the field's number in the quote is {n}, not the value")
     if side is not None:
-        ok, why = _binds_to(side, tok, toks, quals)
+        ok, why = _binds_to(side, tok, toks, quals, kinds, candidate.row_label)
         if not ok:
             return ("row", "fail", why)
     return ("row", "pass", how)
@@ -497,33 +497,44 @@ def _qualifiers(t: str) -> list[tuple[str, int, int]]:
     return sorted(out, key=lambda q: q[1])
 
 
-def _binds_to(side: str, tok: _Tok, toks: list[_Tok], quals) -> tuple[bool, str]:
-    """The pre/post qualifier nearest the value (its "%" and scale word included) must be
-    the field's own side; no qualifier at all is fine; equally near pre and post: unclear."""
-    if not quals:
-        return True, ""
+def _binds_to(side: str, tok: _Tok, toks: list[_Tok], quals, kinds, row_label) -> tuple[bool, str]:
+    """A pre/post field passes only when its own qualifier binds to the value: the nearest
+    qualifier (the value's "%" and scale word count as part of it) is its own side, strictly
+    nearer than any other-side one. A qualifier after the value that leads into another number
+    of the field's kind ("... Post-Offer 48.10%") belongs to that number and is ignored. With no
+    qualifier in the quote, the row label may carry it (own side only). Otherwise: fail."""
     s, e = tok.start, tok.end
     i = toks.index(tok) + 1
     while i < len(toks) and (toks[i].kind == "pct" or toks[i].text in _SCALE_WORDS):
         e = toks[i].end
         i += 1
+    live = []
+    for q in quals:
+        if q[1] >= e:
+            nxt = _forward(toks, q[2], kinds)
+            if isinstance(nxt, _Tok) and nxt is not tok:
+                continue  # it qualifies the next number, not this one
+        live.append(q)
+    other_side = "post" if side == "pre" else "pre"
+    if not live:
+        rl = _qualifiers(normalise_text(row_label or ""))
+        if any(q[0] == side for q in rl) and not any(q[0] == other_side for q in rl):
+            return True, ""
+        return False, f"no {side}-offer qualifier binds the value"
 
     def dist(q) -> int:
         _, qs, qe = q
         return qs - e if qs >= e else s - qe if qe <= s else 0
 
-    near = {sd: min((dist(q) for q in quals if q[0] == sd), default=None) for sd in ("pre", "post")}
-    mine, other = near[side], near["post" if side == "pre" else "pre"]
-    if other is None:
+    mine = min((dist(q) for q in live if q[0] == side), default=None)
+    other = min((dist(q) for q in live if q[0] == other_side), default=None)
+    if mine is None:
+        return False, f"the value is bound to a {other_side}-offer qualifier"
+    if other is None or mine < other:
         return True, ""
-    if mine is None or mine > other:
-        return (
-            False,
-            f"the value is bound to a {'post' if side == 'pre' else 'pre'}-offer qualifier",
-        )
-    if mine == other:
-        return False, "pre- and post-offer qualifiers are equally near the value: binding unclear"
-    return True, ""
+    if mine > other:
+        return False, f"the value is bound to a {other_side}-offer qualifier"
+    return False, "pre- and post-offer qualifiers are equally near the value: binding unclear"
 
 
 _YEAR = re.compile(r"(?<![\d,.])(?:19|20)\d{2}(?![\d,.])")
