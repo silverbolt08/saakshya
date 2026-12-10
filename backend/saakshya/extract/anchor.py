@@ -28,6 +28,7 @@ from saakshya.extract.tables import group_lines
 from saakshya.models import FieldCandidate, Page
 from saakshya.parse.types import WordBox
 from saakshya.verify.gates import normalise_text, quote_on_page, value_in_quote
+from saakshya.verify.gates_345 import _label_patterns, _names_field
 
 SUFFIX = "+anchored"
 
@@ -81,12 +82,13 @@ def reanchor(
         if c.quote and quote_on_page(c.quote, page.text or "", ocr=page.is_scanned):
             continue  # gate 1 already passes
         spec = catalog.get(c.field_id)
-        labels = [spec.label, *spec.aliases, *([c.row_label] if c.row_label else [])]
-        patterns = [p for p in dict.fromkeys(label_regex(a) for a in labels) if p]
-        hits = [ln for ln in _lines(page) if _names(ln, patterns) and _holds(c, ln)]
+        patterns = _label_patterns(spec)  # keeps the field's other senses out of a match
+        rl_rx = label_regex(c.row_label) if c.row_label else ""
+        if rl_rx and rl_rx not in patterns:
+            patterns.append(rl_rx)
+        hits = [ln for ln in _lines(page) if _names_field(ln, patterns) and _holds(c, ln)]
         if len(hits) != 1 or not quote_on_page(hits[0], page.text or "", ocr=page.is_scanned):
             continue
-        rl_rx = label_regex(c.row_label) if c.row_label else ""
         row_label = c.row_label if rl_rx and _names(hits[0], [rl_rx]) else None
         out.append(
             FieldCandidate(

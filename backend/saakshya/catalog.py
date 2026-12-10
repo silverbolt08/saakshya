@@ -27,6 +27,12 @@ class FieldSpec(BaseModel):
     target_sections: list[str]
     doc_types: list[DocType] = Field(min_length=1)
     notes: str = ""
+    # Words a value must not start with ("Registrar KFin ..."): read only by gate 3's
+    # dirty-text-value check, never used to find or name the field.
+    value_prefixes: list[str] = []
+    # Phrases that contain the label or an alias but mean something else ("Registrar of
+    # Companies"); removed from a text before deciding whether it names the field.
+    other_senses: list[str] = []
 
     @model_validator(mode="after")
     def _category_matches_id(self) -> "FieldSpec":

@@ -72,8 +72,16 @@ fields:
 
 - id: issuer.promoters
   label: Promoters
-  aliases:
+  value_prefixes:
   - Promoter
+  - Promoters
+  - Our Promoters
+  other_senses:
+  - Promoter Group Selling Shareholders
+  - Promoter Group Selling Shareholder
+  - Promoter Selling Shareholders
+  - Promoter Selling Shareholder
+  - Promoter Group
   category: issuer
   unit: text
   periods: point_in_time
@@ -576,8 +584,9 @@ fields:
 
 - id: issue.brlms
   label: Book running lead managers
-  aliases:
+  value_prefixes:
   - BRLMs
+  - BRLM
   category: issue
   unit: text
   periods: point_in_time
@@ -593,8 +602,10 @@ fields:
 
 - id: issue.registrar
   label: Registrar to the offer
-  aliases:
+  value_prefixes:
   - Registrar
+  other_senses:
+  - Registrar of Companies
   category: issue
   unit: text
   periods: point_in_time

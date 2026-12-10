@@ -7,16 +7,18 @@ geometry cannot place a number, the answer is "fail", never a guess.
 Gate 3 (one result, from three checks; any fail -> fail, else any pass -> pass, else n/a):
 
 A model-supplied row label is evidence only if it occurs on the cited page (exact after
-normalisation); otherwise gate 3 ignores it everywhere (naming the field, pre/post binding).
+normalisation); otherwise gate 3 ignores it. It may name the field, but never supplies a
+pre/post-offer qualifier. Phrases that contain the label but mean something else (catalog
+`other_senses`, "Registrar of Companies", "Promoter Group") never name the field.
 
 - **Row.** A text value (any extractor) fails when it carries the field's label or alias, a
-  "Label: " prefix, or a lead-in ("as follows", "are:", "is:"), or is the whole quote that
-  names the field: the value
-  must be the part after the label. Otherwise n/a for text and date fields (LLM text reads
-  must also come from a short quote naming the field), and for point-in-time numbers (prose quotes such as
-  "Offer for Sale of up to 12,174,046 Equity Shares" have no row). It fails when the quote is
-  longer than 400 characters and the row label does not name the field (a paragraph cannot
-  locate a row). For period fields the number itself must sit on the field's row, not merely
+  "Label: " prefix, one of the field's `value_prefixes` ("Registrar KFin ..."), or a lead-in
+  ("as follows", "are:", "is:"), or is the whole quote that names the field: the value must
+  be the part after the label. Otherwise n/a for text and date fields (LLM text reads must
+  also come from a short quote naming the field), and for point-in-time numbers (prose quotes
+  such as "Offer for Sale of up to 12,174,046 Equity Shares" have no row). It fails when the
+  quote is longer than 400 characters and the row label does not name the field (a paragraph
+  cannot locate a row). For period fields the number itself must sit on the field's row, not merely
   be quoted next to the field's name (a two-row quote does not pass):
   1. a cell of a row the Task 5 table geometry (`find_rows`, with the label regexes the rule
      extractor uses) finds for the field's label or aliases; or
@@ -120,14 +122,35 @@ def same_value(a: str | None, b: str | None, unit: Unit) -> bool:
 # --- gate 3 ------------------------------------------------------------------------------
 
 
+class _Patterns(list):
+    """The field's label/alias regexes, plus the regexes of the phrases that contain them but
+    mean something else (catalog `other_senses`, e.g. "Registrar of Companies")."""
+
+    excludes: list[str]
+
+    def __init__(self, items=(), excludes: list[str] | None = None) -> None:
+        super().__init__(items)
+        self.excludes = list(excludes or [])
+
+
 def _label_patterns(spec: FieldSpec) -> list[str]:
-    return list(dict.fromkeys(label_regex(a) for a in [spec.label, *spec.aliases]))
+    senses = sorted(spec.other_senses, key=len, reverse=True)  # longest phrase first
+    return _Patterns(
+        dict.fromkeys(label_regex(a) for a in [spec.label, *spec.aliases]),
+        [label_regex(o) for o in senses],
+    )
+
+
+def _without_other_senses(t: str, patterns: list[str]) -> str:
+    for x in getattr(patterns, "excludes", ()):
+        t = re.sub(rf"(?<!\w)(?:{x})(?!\w)", " ", t)
+    return t
 
 
 def _names_field(text: str | None, patterns: list[str]) -> bool:
     if not text:
         return False
-    t = normalise_text(text)
+    t = _without_other_senses(normalise_text(text), patterns)
     return any(re.search(rf"(?<!\w)(?:{p})(?!\w)", t) for p in patterns)
 
 
@@ -479,7 +502,7 @@ def _pit_row(candidate, spec: FieldSpec, patterns: list[str]) -> tuple[str, Resu
     if to_canonical(n, candidate.scale or "none", spec.unit) != target:  # type: ignore[arg-type]
         return ("row", "fail", f"the field's number in the quote is {n}, not the value")
     if side is not None:
-        ok, why = _binds_to(side, tok, toks, quals, kinds, candidate.row_label)
+        ok, why = _binds_to(side, tok, toks, quals, kinds)
         if not ok:
             return ("row", "fail", why)
     return ("row", "pass", how)
@@ -504,12 +527,12 @@ def _qualifiers(t: str) -> list[tuple[str, int, int]]:
     return sorted(out, key=lambda q: q[1])
 
 
-def _binds_to(side: str, tok: _Tok, toks: list[_Tok], quals, kinds, row_label) -> tuple[bool, str]:
+def _binds_to(side: str, tok: _Tok, toks: list[_Tok], quals, kinds) -> tuple[bool, str]:
     """A pre/post field passes only when its own qualifier binds to the value: the nearest
     qualifier (the value's "%" and scale word count as part of it) is its own side, strictly
     nearer than any other-side one. A qualifier after the value that leads into another number
     of the field's kind ("... Post-Offer 48.10%") belongs to that number and is ignored. With no
-    qualifier in the quote, the row label may carry it (own side only). Otherwise: fail."""
+    qualifier in the quote: fail (a row label never carries it)."""
     s, e = tok.start, tok.end
     i = toks.index(tok) + 1
     while i < len(toks) and (toks[i].kind == "pct" or toks[i].text in _SCALE_WORDS):
@@ -523,10 +546,7 @@ def _binds_to(side: str, tok: _Tok, toks: list[_Tok], quals, kinds, row_label) -
                 continue  # it qualifies the next number, not this one
         live.append(q)
     other_side = "post" if side == "pre" else "pre"
-    if not live:
-        rl = _qualifiers(normalise_text(row_label or ""))
-        if any(q[0] == side for q in rl) and not any(q[0] == other_side for q in rl):
-            return True, ""
+    if not live:  # a row label never supplies the qualifier: it must be bound in the quote
         return False, f"no {side}-offer qualifier binds the value"
 
     def dist(q) -> int:
@@ -587,12 +607,31 @@ def _verified_row_label(candidate: FieldCandidate, page: Page) -> str | None:
     return rl if quote_on_page(rl, page.text or "", ocr=False) else None
 
 
-def _dirty_text_value(candidate: FieldCandidate, patterns: list[str]) -> str | None:
+def _starts_with_prefix(norm: str, spec: FieldSpec | None) -> bool:
+    """The value opens with one of the field's catalog `value_prefixes` ("Registrar KFin ...")
+    followed by more text."""
+    if spec is None:
+        return False
+    for pre in spec.value_prefixes:
+        rx = label_regex(pre)
+        if rx and re.match(rf"(?:(?:our|the|name of the)\s+)?(?:{rx})(?!\w)\W*\w", norm):
+            return True
+    return False
+
+
+def _dirty_text_value(
+    candidate: FieldCandidate, patterns: list[str], spec: FieldSpec | None = None
+) -> str | None:
     """Why a text value is not a clean value (it carries the field's label or a lead-in such as
     "are as follows:", or it is the whole quote that names the field), or None."""
     value = candidate.value or ""
     norm = normalise_text(value)
-    if _names_field(value, patterns) or _LEAD_IN.search(norm) or _LABEL_PREFIX.match(norm):
+    if (
+        _names_field(value, patterns)
+        or _LEAD_IN.search(norm)
+        or _LABEL_PREFIX.match(norm)
+        or _starts_with_prefix(norm, spec)
+    ):
         return "value includes the label or lead-in text"
     quote = candidate.quote or ""
     if normalise_text(value) == normalise_text(quote) and _names_field(quote, patterns):
@@ -614,7 +653,7 @@ def gate3(candidate: FieldCandidate, page: Page | None, spec: FieldSpec) -> Gate
     patterns = _label_patterns(spec)
     if spec.unit in _NON_NUMERIC_UNITS:
         llm = (candidate.extractor or "").startswith("llm:")
-        dirty = _dirty_text_value(candidate, patterns) if spec.unit is Unit.text else None
+        dirty = _dirty_text_value(candidate, patterns, spec) if spec.unit is Unit.text else None
         if dirty is not None:
             checks.append(("row", "fail", dirty))
         elif spec.unit is Unit.text and llm:

@@ -681,11 +681,15 @@ def test_gate3_qualifier_right_before_the_value_beats_one_after_it():
     assert gate3(_pit(POST.id, "65.23", q), page, POST).result == "fail"
 
 
-def test_gate3_row_label_qualifier_binds_when_the_quote_has_none():
+def test_gate3_row_label_never_supplies_the_pre_post_qualifier():
+    # fix round 2 (N2): the qualifier must be bound to the value inside the quote
     q = "Promoters and Promoter Group: 48.10%"
-    page = _page(_lines(["Post-Offer", q]))  # a row label counts only if it is on the page
-    assert gate3(_pit(POST.id, "48.1", q, row_label="Post-Offer"), page, POST).result == "pass"
+    page = _page(_lines(["Post-Offer", q]))
+    assert gate3(_pit(POST.id, "48.1", q, row_label="Post-Offer"), page, POST).result == "fail"
     assert gate3(_pit(PRE.id, "48.1", q, row_label="Post-Offer"), page, PRE).result == "fail"
+    bound = "Promoters and Promoter Group: 48.10% (post-Offer)"
+    page = _page(_lines([bound]))
+    assert gate3(_pit(POST.id, "48.1", bound), page, POST).result == "pass"
 
 
 # --- Task 8 ruling: a text value must be the value, not the label or a lead-in ------------
@@ -752,12 +756,12 @@ def test_gate3_row_label_absent_from_the_page_is_not_evidence_for_pre_post_bindi
     assert gate3(c, page, POST).result == "fail"
 
 
-def test_gate3_row_label_on_the_page_still_binds():
+def test_gate3_row_label_on_the_page_does_not_bind_a_qualifier_either():
+    # the p.133 probe: "Post-Offer" is on the page (a column header), not bound to 65.23
     page = _page(_lines(["Pre-Offer and Post-Offer shareholding", _HOLD_Q]))
-    c = _pit(POST.id, "48.1", _HOLD_Q, extractor="llm:x+anchored", row_label="Post-Offer")
-    # the quote has no qualifier; the row label (present on the page) supplies it
-    r = gate3(c, page, POST)
-    assert r.result != "fail" or "qualifier" not in r.detail, r.detail
+    for value in ("65.23", "48.1"):
+        c = _pit(POST.id, value, _HOLD_Q, extractor="llm:x+anchored", row_label="Post-Offer")
+        assert gate3(c, page, POST).result == "fail"
 
 
 def test_gate3_text_row_label_absent_from_the_page_does_not_name_the_field():
@@ -843,3 +847,57 @@ def test_gate5_suffixes_do_not_make_the_same_model_independent():
     assert r.result == "n/a" and "same extractor" in r.detail
     r = gate5(b, [a])
     assert r.result == "n/a" and "same extractor" in r.detail
+
+
+# --- Task 8 fix round 2: other senses of a label never name the field ---------------------
+
+
+@pytest.mark.parametrize(
+    ("spec", "value", "quote"),
+    [
+        (_REGISTRAR, "Karnataka at Bengaluru", "Registrar of Companies, Karnataka at Bengaluru"),
+        (_PROMOTERS, "Vinimaya Advisory LLP",
+         "We, Vinimaya Advisory LLP, the Promoter Group Selling Shareholder, hereby confirm"),
+        (_PROMOTERS, "Ankit Kumar",
+         "I, Ankit Kumar, acting as a Promoter Selling Shareholder, hereby confirm"),
+    ],
+)  # fmt: skip
+def test_gate3_other_senses_of_the_label_do_not_name_the_field(spec, value, quote):
+    page = _page(_lines([quote]))
+    assert gate3(_pit(spec.id, value, quote), page, spec).result == "fail"
+
+
+@pytest.mark.parametrize(
+    ("spec", "value", "quote"),
+    [
+        (_REGISTRAR, "KFin Technologies Limited", "Registrar to the Offer KFin Technologies Limited"),
+        (_PROMOTERS, "Ankit Kumar, Arvind Kondangi Lakshmikumar and Cecilia D\ufffdSouza",
+         ("The Promoters of our Company, being, Ankit Kumar, Arvind Kondangi Lakshmikumar and "
+          "Cecilia D\ufffdSouza")),
+    ],
+)  # fmt: skip
+def test_gate3_gold_registrar_and_promoters_reads_pass(spec, value, quote):
+    page = _page(_lines([quote]))
+    assert gate3(_pit(spec.id, value, quote), page, spec).result == "pass"
+
+
+def test_bare_head_nouns_are_value_prefixes_not_aliases():
+    for fid in ("issue.registrar", "issuer.promoters", "issue.brlms"):
+        spec = CATALOG.get(fid)
+        assert all(len(a.split()) > 1 for a in spec.aliases), spec.aliases
+        assert spec.value_prefixes
+
+
+def test_other_senses_are_removed_before_label_matching():
+    from saakshya.verify.gates_345 import _names_field
+
+    spec = _REGISTRAR.model_copy(update={"aliases": ["Registrar"]})
+    pats = _label_patterns(spec)
+    assert not _names_field("Registrar of Companies, Karnataka at Bengaluru", pats)
+    assert _names_field("Registrar KFin Technologies Limited", pats)
+    prom = _PROMOTERS.model_copy(update={"aliases": ["Promoter"]})
+    pats = _label_patterns(prom)
+    for t in ("the Promoter Group Selling Shareholder", "a Promoter Selling Shareholder",
+              "members of the Promoter Group"):  # fmt: skip
+        assert not _names_field(t, pats), t
+    assert _names_field("Our Promoter, Ankit Kumar", pats)
