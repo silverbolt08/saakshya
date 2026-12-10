@@ -87,3 +87,49 @@ def test_metric_ids_cover_policy_metric_inputs():
     om = _load()
     policy = {i.split(".", 1)[1] for r in RULES.rules for i in r.inputs if i.startswith("metric.")}
     assert policy <= om.metric_ids()
+
+
+def test_recommendation_is_text_only(tmp_path):
+    for key in ("verified_facts", "calculated_facts"):
+        (tmp_path / key).mkdir()
+        p = _variant(
+            tmp_path / key,
+            lambda d, key=key: d["note_sections"][9][key].append("metric:policy_conclusion"),
+        )
+        with pytest.raises(ValueError, match="only text"):
+            _load(p)
+
+
+def test_cme_and_proposal_refs_validated(tmp_path):
+    def add(ref):
+        return lambda d: d["working_tabs"][5]["rows"].append({"label": "x", "ref": ref})
+
+    (tmp_path / "a").mkdir()
+    with pytest.raises(ValueError, match="unknown cme ref"):
+        _load(_variant(tmp_path / "a", add("cme:nope")))
+    (tmp_path / "b").mkdir()
+    with pytest.raises(ValueError, match="unknown proposal ref"):
+        _load(_variant(tmp_path / "b", add("proposal:nope")))
+    (tmp_path / "c").mkdir()
+    om = load_output_map(_variant(tmp_path / "c", add("cme:issuer_utilised")), CATALOG, None)
+    assert "cme:issuer_utilised" in om.refs()
+    (tmp_path / "d").mkdir()
+    load_output_map(_variant(tmp_path / "d", add("proposal:anything_snake")), CATALOG, None)
+
+
+def test_limits_tab_shows_limit_existing_bid_after_and_headroom_per_rule():
+    om = _load()
+    refs = [r.ref for r in next(t for t in om.working_tabs if t.name.startswith("Limits")).rows]
+    assert "proposal:bid_amount" in refs and "metric:proposed_bid_amount" not in om.refs()
+    for rule in ("4.2.5", "4.3.1", "4.4.1", "4.4.2", "4.4.3"):
+        assert f"rule:IP/EQ/{rule}" in refs
+    for ref in (
+        "cme:issuer_existing_holding", "cme:industry_exposure_existing", "cme:issuer_utilised",
+        "cme:annual_ipo_utilised", "cme:equity_cme_utilised",
+        "metric:bank_holding_pct", "metric:industry_exposure_after_bid",
+        "metric:issuer_exposure_after_bid", "metric:annual_ipo_after_bid",
+        "metric:equity_cme_after_bid", "metric:bank_holding_headroom_pct",
+        "metric:industry_headroom", "metric:issuer_headroom", "metric:annual_ipo_headroom",
+        "metric:equity_cme_headroom",
+    ):  # fmt: skip
+        assert ref in refs

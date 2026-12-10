@@ -6,10 +6,13 @@
 #   field:<id>@<period>   one period only, e.g. field:financial.pat@FY2026 or @Q1FY2027
 #   metric:<id>           a deterministic calculation Phase 3 must define (same id as the
 #                         metric.<id> inputs in policy_rules.yaml)
+#   cme:<id>              an existing-utilisation input from the CME workbook (the cme.<id> inputs
+#                         in policy_rules.yaml)
+#   proposal:<id>         the what-if proposal input (proposal.<id> in policy_rules.yaml)
 #   rule:<id>             a policy rule result, e.g. rule:IP/EQ/4.3.1
 #   text:<literal>        fixed text or placeholder (no system fact)
 # source_sections are rhp_sections.yaml keys used to ground narrative topics.
-# The Recommendation section has no narrative topics and no system facts: the IC decides.
+# The Recommendation section has no narrative topics and only text: refs: the IC decides.
 working_tabs:
   - name: "Summary"
     rows:
@@ -207,16 +210,36 @@ working_tabs:
       - {label: "Policy rule IP/EQ/4.4.2", ref: "rule:IP/EQ/4.4.2"}
       - {label: "Policy rule IP/EQ/4.4.3", ref: "rule:IP/EQ/4.4.3"}
       - {label: "Policy rule IP/EQ/5.1.1", ref: "rule:IP/EQ/5.1.1"}
-      - {label: "Proposed bid amount (what-if)", ref: "metric:proposed_bid_amount"}
-      - {label: "Bank holding after allotment (% of post-issue capital)", ref: "metric:bank_holding_pct"}
-      - {label: "Industry exposure after bid", ref: "metric:industry_exposure_after_bid"}
-      - {label: "Industry headroom", ref: "metric:industry_headroom"}
-      - {label: "Issuer limit utilisation after bid", ref: "metric:issuer_utilisation_after_bid"}
-      - {label: "Annual IPO limit utilisation after bid", ref: "metric:annual_ipo_utilisation_after_bid"}
-      - {label: "Equity CME utilisation after bid", ref: "metric:equity_cme_utilisation_after_bid"}
+      - {label: "Proposed bid amount (what-if)", ref: "proposal:bid_amount"}
+      # IP/EQ/4.2.5 holding in the issuer (limit text is the rule row above)
+      - {label: "4.2.5 Existing holding in issuer (CME)", ref: "cme:issuer_existing_holding"}
+      - {label: "4.2.5 Proposed bid", ref: "proposal:bid_amount"}
+      - {label: "4.2.5 Bank holding after allotment (% of post-issue capital)", ref: "metric:bank_holding_pct"}
+      - {label: "4.2.5 Holding headroom (% points)", ref: "metric:bank_holding_headroom_pct"}
+      # IP/EQ/4.3.1 industry exposure
+      - {label: "4.3.1 Existing industry exposure (CME)", ref: "cme:industry_exposure_existing"}
+      - {label: "4.3.1 Proposed bid", ref: "proposal:bid_amount"}
+      - {label: "4.3.1 Industry exposure after bid", ref: "metric:industry_exposure_after_bid"}
+      - {label: "4.3.1 Industry headroom", ref: "metric:industry_headroom"}
+      # IP/EQ/4.4.1 issuer limit
+      - {label: "4.4.1 Issuer limit utilised (CME)", ref: "cme:issuer_utilised"}
+      - {label: "4.4.1 Proposed bid", ref: "proposal:bid_amount"}
+      - {label: "4.4.1 Issuer exposure after bid", ref: "metric:issuer_exposure_after_bid"}
+      - {label: "4.4.1 Issuer headroom", ref: "metric:issuer_headroom"}
+      # IP/EQ/4.4.2 annual IPO limit
+      - {label: "4.4.2 Annual IPO limit utilised (CME)", ref: "cme:annual_ipo_utilised"}
+      - {label: "4.4.2 Proposed bid", ref: "proposal:bid_amount"}
+      - {label: "4.4.2 Annual IPO utilisation after bid", ref: "metric:annual_ipo_after_bid"}
+      - {label: "4.4.2 Annual IPO headroom", ref: "metric:annual_ipo_headroom"}
+      # IP/EQ/4.4.3 equity CME limit
+      - {label: "4.4.3 Equity CME limit utilised (CME)", ref: "cme:equity_cme_utilised"}
+      - {label: "4.4.3 Proposed bid", ref: "proposal:bid_amount"}
+      - {label: "4.4.3 Equity CME utilisation after bid", ref: "metric:equity_cme_after_bid"}
+      - {label: "4.4.3 Equity CME headroom", ref: "metric:equity_cme_headroom"}
       - {label: "Free float after issue (%)", ref: "metric:free_float_pct"}
       - {label: "Stop-loss level", ref: "metric:stop_loss_level"}
   - name: "Exceptions & Sources"
+    # Phase 3 fills these rows from gate, conflict and exception results.
     rows:
       - {label: "Exception list", ref: "text:Exceptions: items that failed a gate or need manual review"}
       - {label: "Source register", ref: "text:Source register: every document, page and quote cited"}

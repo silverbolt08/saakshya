@@ -1,7 +1,8 @@
 """Output map: which field, metric or policy rule feeds each Working row and IC Note section.
 
 config/output_map.yaml is data, so Phase 3's generators are config-driven. A ref is
-``field:<id>[@<period>]``, ``metric:<id>``, ``rule:<id>`` or ``text:<literal>``.
+``field:<id>[@<period>]``, ``metric:<id>``, ``rule:<id>``, ``cme:<id>``, ``proposal:<id>`` or
+``text:<literal>``.
 """
 
 import re
@@ -77,6 +78,9 @@ class OutputMap(BaseModel):
         rec = self.note_sections[-1]
         if rec.narrative_topics:
             raise ValueError("Recommendation must have no narrative_topics (the IC decides)")
+        bad = [r for r in rec.verified_facts + rec.calculated_facts if not r.startswith("text:")]
+        if bad:
+            raise ValueError(f"Recommendation may contain only text: refs, found {bad}")
         return self
 
     def refs(self) -> list[str]:
@@ -93,7 +97,11 @@ class OutputMap(BaseModel):
 
 
 def _check_ref(
-    ref: str, catalog: FieldCatalog, rule_ids: set[str] | None, problems: list[str]
+    ref: str,
+    catalog: FieldCatalog,
+    rule_ids: set[str] | None,
+    inputs: dict[str, set[str] | None],
+    problems: list[str],
 ) -> None:
     kind, _, rest = ref.partition(":")
     if kind == "field":
@@ -108,6 +116,12 @@ def _check_ref(
     elif kind == "metric":
         if not _METRIC_RE.match(rest):
             problems.append(f"bad metric id in {ref!r}")
+    elif kind in ("cme", "proposal"):
+        allowed = inputs[kind]
+        if not _METRIC_RE.match(rest):
+            problems.append(f"bad {kind} id in {ref!r}")
+        elif allowed is not None and rest not in allowed:
+            problems.append(f"unknown {kind} ref {ref!r}: no policy rule uses {kind}.{rest}")
     elif kind == "rule":
         if rule_ids is not None and rest not in rule_ids:
             problems.append(f"unknown rule ref {ref!r}")
@@ -137,9 +151,18 @@ def load_output_map(
     om = OutputMap.model_validate(_read_yaml(path))
     keys = {s["key"] for s in _read_yaml(path.parent / "rhp_sections.yaml")}  # type: ignore[union-attr]
     rule_ids = {r.id for r in rules.rules} if rules is not None else None
+    inputs: dict[str, set[str] | None] = {"cme": None, "proposal": None}
+    if rules is not None:
+        for kind in inputs:
+            inputs[kind] = {
+                i.split(".", 1)[1]
+                for r in rules.rules
+                for i in r.inputs
+                if i.startswith(f"{kind}.")
+            }
     problems: list[str] = []
     for ref in om.refs():
-        _check_ref(ref, catalog, rule_ids, problems)
+        _check_ref(ref, catalog, rule_ids, inputs, problems)
     for s in om.note_sections:
         problems += [
             f"{s.name}: unknown source section {k!r}" for k in s.source_sections if k not in keys
