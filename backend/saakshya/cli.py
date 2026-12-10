@@ -198,7 +198,9 @@ def groundtruth_check(slug: str) -> None:
         typer.echo(f"UNKNOWN field_id: {fid}", err=True)
     for msg in report.config_errors:
         typer.echo(f"CONFIG problem: {msg}", err=True)
-    typer.echo("Metrics to define in Phase 3: " + ", ".join(report.metrics))
+    for mid in report.unknown_metrics:
+        typer.echo(f"UNKNOWN metric: {mid}", err=True)
+    typer.echo(f"Metrics: {report.metrics_defined} defined")
     typer.echo(
         f"{len(report.rows)} entries, {report.verified_count} verified, "
         f"critical coverage {report.coverage:.0%}, "

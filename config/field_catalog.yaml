@@ -1704,6 +1704,19 @@ fields:
   - anchor_filing
   notes: Total money raised from anchor investors.
 
+- id: anchor.anchor_top5_amount
+  label: Top-5 anchor investors' amount
+  category: anchor
+  unit: INR_crore
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  target_sections: []
+  doc_types:
+  - anchor_filing
+  notes: Total allotted to the five largest anchor investors (concentration signal).
+
 - id: anchor.anchor_investor_count
   label: Number of anchor investors
   category: anchor

@@ -206,3 +206,28 @@ def test_unknown_field_ref_in_output_map_makes_report_not_ok(tmp_path):
     rep = run_check(ROOT / "data" / "cases" / "tonbo", cfg)
     assert not rep.ok
     assert any("issuer.nope" in e for e in rep.config_errors)
+
+
+def test_real_metrics_all_defined():
+    rep = run_check(ROOT / "data" / "cases" / "tonbo", ROOT / "config")
+    assert rep.metrics_defined == 32 and rep.unknown_metrics == []
+    assert "policy_conclusion" in rep.metrics  # referenced, but exempt
+
+
+def test_unknown_metric_ref_is_a_fail(tmp_path):
+    cfg = _cfg_copy(tmp_path)
+    om = (cfg / "output_map.yaml").read_text(encoding="utf-8")
+    (cfg / "output_map.yaml").write_text(
+        om.replace("metric:pat_margin", "metric:pat_margn", 1), "utf-8"
+    )
+    rep = run_check(ROOT / "data" / "cases" / "tonbo", cfg)
+    assert not rep.ok and rep.unknown_metrics == ["pat_margn"]
+
+
+def test_cli_prints_metrics_defined():
+    from typer.testing import CliRunner
+
+    from saakshya.cli import app
+
+    res = CliRunner().invoke(app, ["groundtruth", "check", "tonbo"])
+    assert "Metrics: 32 defined" in res.output
