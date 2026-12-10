@@ -195,16 +195,15 @@ def _rival_doc(session, case):
     return d
 
 
-def test_failed_gate5_is_review_with_value_never_conflict(db):
+def test_material_gate5_disagreement_is_conflict_without_value(db):
     session, case, rhp, _snap = db
     rule = _add(session, case, rhp, REV, "FY2026", "362.648", QUOTE)
     rival = _rival_doc(session, case)
     _add(session, case, rival, REV, "FY2026", "370.0", "Revenue from Operations 360.08 3,700.00",
          extractor="llm:ollama:q")  # fmt: skip
     f = _facts(session, case)[(REV, "FY2026")]
-    assert f.status == "REVIEW" and f.value == "362.648" and f.candidate_id == rule.id
-    assert any(r.startswith("gate 5") for r in f.reasons)
-    assert len(f.alternatives) == 1
+    assert f.status == "CONFLICT" and f.value is None and f.candidate_id is None
+    assert len(f.alternatives) == 2 and f.suggested_candidate_id == rule.id
 
 
 def _basis_fact(session, case, rhp, *tags):

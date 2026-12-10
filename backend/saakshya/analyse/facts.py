@@ -7,14 +7,15 @@ after `as_of`) cannot confirm gate 5 either. Phase 2's `FieldValue` rows are not
 Status: OK (5 gates), REVIEW (4 gates, or an exception-grade value kept for a person to look
 at, never used as OK; this includes a chosen value whose gate 5 failed), MISSING (nothing evidenced, nothing excluded) and
 INADMISSIBLE (nothing evidenced from admissible documents, but an excluded document had a value).
-CONFLICT is reserved: it is a status with no value, detected in Task 3, and never emitted here.
+CONFLICT: admissible candidates that pass gates 1-3 disagree beyond the field's materiality; it
+has no value, only `alternatives` and a suggested candidate for a person to choose.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Any, Literal
+from typing import Literal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -24,6 +25,7 @@ from saakshya.analyse.admissibility import (
     document_admissible,
     is_stale,
 )
+from saakshya.analyse.materiality import DEFAULT_MATERIALITY, Materiality, values_agree
 from saakshya.catalog import FieldCatalog
 from saakshya.domain import Unit
 from saakshya.extract.llm_extract import _expected_periods, case_periods
@@ -72,8 +74,9 @@ def resolve_facts(
     catalog: FieldCatalog,
     *,
     admissibility: AdmissibilityRules,
-    materiality: Any = None,  # reserved for Task 3
+    materiality: Materiality | None = None,
 ) -> list[Fact]:
+    materiality = materiality or DEFAULT_MATERIALITY
     case = session.get(Case, case_id)
     if case is None:
         raise ValueError(f"no case {case_id}")
@@ -104,7 +107,11 @@ def resolve_facts(
                     _empty(spec.id, period, spec.unit, excluded.get(key, []), docs, verdicts)
                 )
                 continue
-            out.append(_fact(spec, period, best, group, docs, case, admissibility))
+            conflict = _conflict(spec, period, group, materiality)
+            out.append(
+                conflict
+                or _fact(spec, period, best, group, docs, case, admissibility)
+            )
     return apply_basis_map(out)
 
 
@@ -117,6 +124,51 @@ def _empty(field_id, period, unit, excluded, docs, verdicts) -> Fact:
         reasons.append(f"document {doc.id} ({doc.file_name}) inadmissible: {verdicts[doc.id][1]}")
     return Fact(field_id, period, "INADMISSIBLE", None, unit,
                 reasons=tuple(dict.fromkeys(reasons)))  # fmt: skip
+
+
+def _rank_key(s: Scored):
+    big = 10**9
+    c = s.candidate
+    return (
+        s.rank if s.rank is not None else big,
+        c.page_no if c.page_no is not None else big,
+        c.id if c.id is not None else big,
+    )
+
+
+def _conflict(spec, period, group: list[Scored], mat: Materiality) -> Fact | None:
+    """CONFLICT if candidates passing gates 1-3 fall into two or more value groups. A
+    Standalone-tagged candidate is not compared with Consolidated ones (different basis)."""
+    src = [s for s in group if s.evidenced and _gate_ok(s, 3)]
+    if any(s.candidate.basis != "standalone" for s in src):
+        src = [s for s in src if s.candidate.basis != "standalone"]
+    groups: list[list[Scored]] = []
+    for s in src:
+        for g in groups:
+            if values_agree(s.candidate.value, g[0].candidate.value, spec.unit, spec.id, mat):
+                g.append(s)
+                break
+        else:
+            groups.append([s])
+    if len(groups) < 2:
+        return None
+    ordered = sorted(src, key=_rank_key)
+    alts = tuple(
+        Alternative(s.candidate.value, s.candidate.document_id, s.candidate.page_no, s.rank,
+                    s.candidate.id)
+        for s in ordered
+    )  # fmt: skip
+    shown = "; ".join(f"{a.value} (doc {a.document_id} p.{a.page_no})" for a in alts)
+    return Fact(
+        spec.id, period, "CONFLICT", None, spec.unit,
+        gates_passed=max(s.passed for s in src), alternatives=alts,
+        suggested_candidate_id=ordered[0].candidate.id,
+        reasons=(f"sources disagree beyond materiality: {shown}",),
+    )  # fmt: skip
+
+
+def _gate_ok(s: Scored, gate: int) -> bool:
+    return any(r.gate == gate and r.result == "pass" for r in s.results)
 
 
 def _fact(spec, period, best: Scored, group: list[Scored], docs, case, rules) -> Fact:
