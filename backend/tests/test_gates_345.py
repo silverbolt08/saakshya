@@ -682,3 +682,55 @@ def test_gate3_row_label_qualifier_binds_when_the_quote_has_none():
     page = _page(_lines([q]))
     assert gate3(_pit(POST.id, "48.1", q, row_label="Post-Offer"), page, POST).result == "pass"
     assert gate3(_pit(PRE.id, "48.1", q, row_label="Post-Offer"), page, PRE).result == "fail"
+
+
+# --- Task 8 ruling: a text value must be the value, not the label or a lead-in ------------
+
+_PROMOTERS = CATALOG.get("issuer.promoters")
+_REGISTRAR = CATALOG.get("issue.registrar")
+_EXCHANGES = CATALOG.get("issuer.listing_exchanges")
+_PROM_Q = (
+    "The Promoters of our Company are as follows: (a) Ankit Kumar; (b) Arvind Kondangi "
+    "Lakshmikumar; and (c) Cecilia D�Souza."
+)
+_REG_Q = "Registrar to the Offer / Registrar KFin Technologies Limited"
+
+
+@pytest.mark.parametrize("extractor", ["llm:ollama:qwen2.5:7b", "rule:x"])
+@pytest.mark.parametrize(
+    ("spec", "quote", "value"),
+    [
+        (_PROMOTERS, _PROM_Q, _PROM_Q),  # the real dirty read: the whole sentence
+        (_REGISTRAR, _REG_Q, _REG_Q),  # the real dirty read: label kept
+        (_REGISTRAR, _REG_Q, "Registrar to the Offer KFin Technologies Limited"),
+        (_PROMOTERS, _PROM_Q, "as follows: (a) Ankit Kumar"),  # lead-in only
+        (_REGISTRAR, "Registrar: KFin Technologies Limited", "Registrar is: KFin Technologies"),
+    ],
+)
+def test_gate3_text_value_with_label_or_lead_in_fails(spec, quote, value, extractor):
+    page = _page(_lines([quote]))
+    r = gate3(_pit(spec.id, value, quote, extractor=extractor), page, spec)
+    assert r.result == "fail" and "label or lead-in" in r.detail, r.detail
+
+
+@pytest.mark.parametrize(
+    ("spec", "quote", "value"),
+    [
+        (_REGISTRAR, _REG_Q, "KFin Technologies Limited"),
+        (_PROMOTERS, _PROM_Q,
+         "(a) Ankit Kumar; (b) Arvind Kondangi Lakshmikumar; and (c) Cecilia D�Souza"),
+        (_EXCHANGES,
+         "Listing exchanges: BSE Limited and National Stock Exchange of India Limited",
+         "BSE Limited and National Stock Exchange of India Limited"),
+    ],
+)  # fmt: skip
+def test_gate3_clean_text_value_passes(spec, quote, value):
+    page = _page(_lines([quote]))
+    assert gate3(_pit(spec.id, value, quote), page, spec).result == "pass"
+
+
+def test_gate3_text_value_equal_to_a_quote_naming_the_field_fails():
+    q = "Listing exchanges BSE and NSE"
+    page = _page(_lines([q]))
+    r = gate3(_pit(_EXCHANGES.id, q, q), page, _EXCHANGES)
+    assert r.result == "fail"

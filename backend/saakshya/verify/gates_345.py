@@ -6,7 +6,10 @@ geometry cannot place a number, the answer is "fail", never a guess.
 
 Gate 3 (one result, from three checks; any fail -> fail, else any pass -> pass, else n/a):
 
-- **Row.** n/a for text and date fields, and for point-in-time numbers (prose quotes such as
+- **Row.** A text value (any extractor) fails when it carries the field's label or alias, or a
+  lead-in ("as follows", "are:", "is:"), or is the whole quote that names the field: the value
+  must be the part after the label. Otherwise n/a for text and date fields (LLM text reads
+  must also come from a short quote naming the field), and for point-in-time numbers (prose quotes such as
   "Offer for Sale of up to 12,174,046 Equity Shares" have no row). It fails when the quote is
   longer than 400 characters and the row label does not name the field (a paragraph cannot
   locate a row). For period fields the number itself must sit on the field's row, not merely
@@ -556,6 +559,19 @@ def _quote_names_only(quote: str, period: str | None) -> tuple[bool, str]:
 
 
 TEXT_QUOTE_MAX = 200  # characters: an LLM text read must be a short quote naming the field
+_LEAD_IN = re.compile(r"(?<!\w)as follows(?!\w)|(?<!\w)(?:are|is)\s*:")
+
+
+def _dirty_text_value(candidate: FieldCandidate, patterns: list[str]) -> str | None:
+    """Why a text value is not a clean value (it carries the field's label or a lead-in such as
+    "are as follows:", or it is the whole quote that names the field), or None."""
+    value = candidate.value or ""
+    if _names_field(value, patterns) or _LEAD_IN.search(normalise_text(value)):
+        return "value includes the label or lead-in text"
+    quote = candidate.quote or ""
+    if normalise_text(value) == normalise_text(quote) and _names_field(quote, patterns):
+        return "value is the whole quote naming the field, not the part after the label"
+    return None
 
 
 def gate3(candidate: FieldCandidate, page: Page | None, spec: FieldSpec) -> GateResult:
@@ -571,7 +587,10 @@ def gate3(candidate: FieldCandidate, page: Page | None, spec: FieldSpec) -> Gate
     patterns = _label_patterns(spec)
     if spec.unit in _NON_NUMERIC_UNITS:
         llm = (candidate.extractor or "").startswith("llm:")
-        if spec.unit is Unit.text and llm:
+        dirty = _dirty_text_value(candidate, patterns) if spec.unit is Unit.text else None
+        if dirty is not None:
+            checks.append(("row", "fail", dirty))
+        elif spec.unit is Unit.text and llm:
             q = candidate.quote or ""
             if len(q) > TEXT_QUOTE_MAX:
                 checks.append(("row", "fail", f"{len(q)}-character quote for a text field"))
