@@ -5,8 +5,8 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
-from pramaan.domain import DocType, Unit
-from pramaan.groundtruth import GroundTruth, GroundTruthEntry, load_ground_truth
+from saakshya.domain import DocType, Unit
+from saakshya.groundtruth import GroundTruth, GroundTruthEntry, load_ground_truth
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -55,15 +55,15 @@ def test_scorable_excludes_unverified():
 
 
 def test_missing_entries_have_no_page_required():
-    e = entry(expected_status="missing", page=None, quote=None)
-    assert e.page is None
+    e = entry(expected_status="missing", value=None, page=None, quote=None)
+    assert e.page is None and e.reason is None
 
 
 def test_missing_rejects_page_or_quote():
     with pytest.raises(ValidationError):
-        entry(expected_status="missing", page=3, quote=None)
+        entry(expected_status="missing", value=None, page=3, quote=None)
     with pytest.raises(ValidationError):
-        entry(expected_status="missing", page=None, quote="x")
+        entry(expected_status="missing", value=None, page=None, quote="x")
 
 
 def test_found_requires_page_and_quote():
@@ -126,8 +126,14 @@ def test_unknown_unit_rejected():
 
 def test_unit_enum_is_canonical():
     assert {u.value for u in Unit} == {
-        "INR_crore", "INR_per_share", "shares", "percent",
-        "ratio", "count", "date", "text",
+        "INR_crore",
+        "INR_per_share",
+        "shares",
+        "percent",
+        "ratio",
+        "count",
+        "date",
+        "text",
     }
     assert DocType.rhp == entry().doc_type
 
@@ -135,9 +141,21 @@ def test_unit_enum_is_canonical():
 def test_load_ground_truth(tmp_path):
     p = tmp_path / "gt.yaml"
     p.write_text(
-        yaml.safe_dump({"case": "tonbo", "entries": [
-            {"field_id": "issue.lot_size", "value": "30", "unit": "shares",
-             "doc_type": "rhp", "page": 2, "quote": "30 Equity Shares"}]}),
+        yaml.safe_dump(
+            {
+                "case": "tonbo",
+                "entries": [
+                    {
+                        "field_id": "issue.lot_size",
+                        "value": "30",
+                        "unit": "shares",
+                        "doc_type": "rhp",
+                        "page": 2,
+                        "quote": "30 Equity Shares",
+                    }
+                ],
+            }
+        ),
         encoding="utf-8",
     )
     gt = load_ground_truth(p)
@@ -201,3 +219,21 @@ def test_malformed_yaml_is_value_error(tmp_path):
     p.write_text("case: tonbo\nentries: [unclosed\n", encoding="utf-8")
     with pytest.raises(ValueError, match="YAML"):
         load_ground_truth(p)
+
+
+def test_missing_and_not_applicable_need_null_value():
+    with pytest.raises(ValidationError):
+        entry(expected_status="missing", page=None, quote=None)
+    with pytest.raises(ValidationError):
+        entry(expected_status="not_applicable", reason="OFS only", page=None, quote=None)
+    with pytest.raises(ValidationError):
+        entry(value=None)
+
+
+def test_not_applicable_requires_reason():
+    kw = {"expected_status": "not_applicable", "value": None, "page": None, "quote": None}
+    with pytest.raises(ValidationError):
+        entry(**kw)
+    assert entry(**kw, reason="pure Offer for Sale").reason == "pure Offer for Sale"
+    with pytest.raises(ValidationError):
+        entry(**{**kw, "page": 3}, reason="x")

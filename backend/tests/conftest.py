@@ -1,7 +1,7 @@
 import pytest
 
-from pramaan.db import init_db, make_engine, make_session_factory
-from pramaan.settings import Settings
+from saakshya.db import init_db, make_engine, make_session_factory
+from saakshya.settings import Settings
 
 
 @pytest.fixture

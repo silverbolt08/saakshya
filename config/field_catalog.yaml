@@ -1,0 +1,1674 @@
+# Mandatory field catalog; generated once, now hand-maintained.
+# An empty target_sections list means a non-RHP document that is searched whole;
+# any field with rhp in doc_types must name at least one section.
+fields:
+- id: issuer.legal_name
+  label: Legal name of issuer
+  category: issuer
+  unit: text
+  periods: point_in_time
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - general_information
+  - history_and_corporate_structure
+  doc_types:
+  - rhp
+  notes: The company's full registered name.
+
+- id: issuer.cin
+  label: Corporate Identity Number
+  category: issuer
+  unit: text
+  periods: point_in_time
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - general_information
+  doc_types:
+  - rhp
+  notes: The 21-character ID the Registrar of Companies gives every Indian company.
+
+- id: issuer.incorporation_date
+  label: Date of incorporation
+  category: issuer
+  unit: date
+  periods: point_in_time
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - history_and_corporate_structure
+  - general_information
+  doc_types:
+  - rhp
+  notes: The day the company was legally formed.
+
+- id: issuer.registered_office
+  label: Registered office address
+  category: issuer
+  unit: text
+  periods: point_in_time
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - general_information
+  doc_types:
+  - rhp
+  notes: The company's official legal address.
+
+- id: issuer.promoters
+  label: Promoters
+  category: issuer
+  unit: text
+  periods: point_in_time
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - our_promoters
+  doc_types:
+  - rhp
+  notes: The people or entities who founded and control the company.
+
+- id: issuer.industry
+  label: Industry / sector
+  category: issuer
+  unit: text
+  periods: point_in_time
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - our_business
+  - industry_overview
+  doc_types:
+  - rhp
+  notes: The business sector the company operates in.
+
+- id: issuer.business_description
+  label: Business description
+  category: issuer
+  unit: text
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - our_business
+  doc_types:
+  - rhp
+  notes: A short summary of what the company makes or sells.
+
+- id: issuer.listing_exchanges
+  label: Listing exchanges
+  category: issuer
+  unit: text
+  periods: point_in_time
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - the_offer
+  - general_information
+  doc_types:
+  - rhp
+  notes: The stock exchanges (BSE, NSE) where the shares will trade.
+
+- id: issuer.promoter_group_holding_pre_issue
+  label: Promoter and promoter group holding, pre-issue
+  category: issuer
+  unit: percent
+  periods: point_in_time
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - capital_structure
+  doc_types:
+  - rhp
+  notes: Share of the company owned by promoters before the IPO.
+
+- id: issuer.promoter_group_holding_post_issue
+  label: Promoter and promoter group holding, post-issue
+  category: issuer
+  unit: percent
+  periods: point_in_time
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - capital_structure
+  doc_types:
+  - rhp
+  notes: Share of the company owned by promoters after the IPO.
+
+- id: issuer.employee_count
+  label: Number of employees
+  category: issuer
+  unit: count
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - our_business
+  - our_management
+  doc_types:
+  - rhp
+  notes: Total headcount, a rough measure of company size.
+
+- id: issue.issue_type
+  label: Issue type
+  category: issue
+  unit: text
+  periods: point_in_time
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - the_offer
+  - introduction
+  doc_types:
+  - rhp
+  notes: Whether new shares, existing shares, or both are being sold (fresh issue / OFS).
+
+- id: issue.price_band_lower
+  label: Price band lower
+  category: issue
+  unit: INR_per_share
+  periods: point_in_time
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - the_offer
+  - introduction
+  doc_types:
+  - rhp
+  - exchange_filing
+  - price_band_ad
+  notes: The lowest price per share at which investors may bid.
+
+- id: issue.price_band_upper
+  label: Price band upper (cap)
+  category: issue
+  unit: INR_per_share
+  periods: point_in_time
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - the_offer
+  - introduction
+  doc_types:
+  - rhp
+  - exchange_filing
+  - price_band_ad
+  notes: The highest price per share at which investors may bid; used for the issue size.
+
+- id: issue.face_value
+  label: Face value per share
+  category: issue
+  unit: INR_per_share
+  periods: point_in_time
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - capital_structure
+  - the_offer
+  doc_types:
+  - rhp
+  notes: The nominal value printed on each share, not its market price.
+
+- id: issue.bid_lot
+  label: Bid lot (minimum shares per bid)
+  category: issue
+  unit: shares
+  periods: point_in_time
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - the_offer
+  - offer_structure
+  doc_types:
+  - rhp
+  - exchange_filing
+  - price_band_ad
+  notes: The smallest number of shares an investor can bid for.
+
+- id: issue.total_issue_shares
+  label: Total issue size (shares)
+  category: issue
+  unit: shares
+  periods: point_in_time
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - the_offer
+  - introduction
+  doc_types:
+  - rhp
+  notes: Total number of shares offered in the IPO.
+
+- id: issue.total_issue_size_at_upper
+  label: Total issue size at upper band
+  category: issue
+  unit: INR_crore
+  periods: point_in_time
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - the_offer
+  - introduction
+  doc_types:
+  - rhp
+  notes: Total money raised if all shares sell at the top of the price band.
+
+- id: issue.fresh_issue_size
+  label: Fresh issue size
+  category: issue
+  unit: INR_crore
+  periods: point_in_time
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - the_offer
+  - objects_of_the_offer
+  doc_types:
+  - rhp
+  notes: Money raised from brand-new shares, which goes to the company.
+
+- id: issue.fresh_issue_shares
+  label: Fresh issue size (shares)
+  category: issue
+  unit: shares
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - the_offer
+  doc_types:
+  - rhp
+  notes: Number of brand-new shares being issued.
+
+- id: issue.ofs_size
+  label: Offer for sale size
+  category: issue
+  unit: INR_crore
+  periods: point_in_time
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - the_offer
+  doc_types:
+  - rhp
+  notes: Money from existing shareholders selling their shares; goes to them, not the company.
+
+- id: issue.ofs_shares
+  label: Offer for sale size (shares)
+  category: issue
+  unit: shares
+  periods: point_in_time
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - the_offer
+  doc_types:
+  - rhp
+  notes: Number of existing shares being sold by current shareholders.
+
+- id: issue.selling_shareholders
+  label: Selling shareholders
+  category: issue
+  unit: text
+  periods: point_in_time
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - the_offer
+  - general_information
+  doc_types:
+  - rhp
+  notes: The existing shareholders selling shares in the offer for sale.
+
+- id: issue.employee_reservation
+  label: Employee reservation (shares)
+  category: issue
+  unit: shares
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - the_offer
+  - offer_structure
+  doc_types:
+  - rhp
+  notes: Number of shares set aside for employees to buy, if any.
+
+- id: issue.employee_discount
+  label: Employee discount per share
+  category: issue
+  unit: INR_per_share
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - the_offer
+  - offer_structure
+  doc_types:
+  - rhp
+  notes: Discount given to employees on the issue price, if any.
+
+- id: issue.qib_reservation_pct
+  label: QIB portion
+  category: issue
+  unit: percent
+  periods: point_in_time
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - offer_structure
+  - the_offer
+  doc_types:
+  - rhp
+  notes: Share of the issue for Qualified Institutional Buyers (large institutions like mutual funds).
+
+- id: issue.nii_reservation_pct
+  label: NII portion
+  category: issue
+  unit: percent
+  periods: point_in_time
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - offer_structure
+  - the_offer
+  doc_types:
+  - rhp
+  notes: Share of the issue for Non-Institutional Investors (wealthy individuals and firms).
+
+- id: issue.retail_reservation_pct
+  label: Retail portion
+  category: issue
+  unit: percent
+  periods: point_in_time
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - offer_structure
+  - the_offer
+  doc_types:
+  - rhp
+  notes: Share of the issue for small individual investors.
+
+- id: issue.bid_open_date
+  label: Bid/offer opening date
+  category: issue
+  unit: date
+  periods: point_in_time
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - the_offer
+  - introduction
+  doc_types:
+  - rhp
+  - exchange_filing
+  - price_band_ad
+  notes: The first day investors can apply.
+
+- id: issue.bid_close_date
+  label: Bid/offer closing date
+  category: issue
+  unit: date
+  periods: point_in_time
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - the_offer
+  - introduction
+  doc_types:
+  - rhp
+  - exchange_filing
+  - price_band_ad
+  notes: The last day investors can apply.
+
+- id: issue.anchor_bid_date
+  label: Anchor bidding date
+  category: issue
+  unit: date
+  periods: point_in_time
+  mandatory: critical
+  applies_to:
+  - mainboard
+  target_sections:
+  - the_offer
+  - offer_procedure
+  doc_types:
+  - rhp
+  - exchange_filing
+  - price_band_ad
+  notes: The day before opening when large institutions commit first.
+
+- id: issue.allotment_date
+  label: Allotment date
+  category: issue
+  unit: date
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - offer_procedure
+  - the_offer
+  doc_types:
+  - rhp
+  notes: The day shares are assigned to successful bidders.
+
+- id: issue.listing_date
+  label: Listing date
+  category: issue
+  unit: date
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - offer_procedure
+  - the_offer
+  doc_types:
+  - rhp
+  notes: The day the shares start trading on the exchange.
+
+- id: issue.brlms
+  label: Book running lead managers
+  category: issue
+  unit: text
+  periods: point_in_time
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - general_information
+  doc_types:
+  - rhp
+  notes: The investment banks running the IPO.
+
+- id: issue.registrar
+  label: Registrar to the offer
+  category: issue
+  unit: text
+  periods: point_in_time
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - general_information
+  doc_types:
+  - rhp
+  notes: The firm that handles applications, allotment and refunds.
+
+- id: issue.pre_issue_share_capital
+  label: Pre-issue paid-up share capital
+  category: issue
+  unit: shares
+  periods: point_in_time
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - capital_structure
+  doc_types:
+  - rhp
+  notes: Number of shares in existence before the IPO.
+
+- id: issue.post_issue_share_capital
+  label: Post-issue paid-up share capital
+  category: issue
+  unit: shares
+  periods: point_in_time
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - capital_structure
+  doc_types:
+  - rhp
+  notes: Number of shares in existence after the IPO.
+
+- id: issue.pre_issue_share_capital_value
+  label: Pre-issue share capital (value)
+  category: issue
+  unit: INR_crore
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - capital_structure
+  doc_types:
+  - rhp
+  notes: Face value of all shares before the IPO.
+
+- id: issue.post_issue_share_capital_value
+  label: Post-issue share capital (value)
+  category: issue
+  unit: INR_crore
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - capital_structure
+  doc_types:
+  - rhp
+  notes: Face value of all shares after the IPO.
+
+- id: issue.market_capitalisation_at_upper
+  label: Market capitalisation at upper band
+  category: issue
+  unit: INR_crore
+  periods: point_in_time
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - basis_for_offer_price
+  - capital_structure
+  doc_types:
+  - rhp
+  - exchange_filing
+  - price_band_ad
+  notes: Company's total value if every share is priced at the top of the band.
+
+- id: financial.revenue_from_operations
+  label: Revenue from operations
+  category: financial
+  unit: INR_crore
+  periods: annual_3_plus_stub
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - restated_financial_information
+  doc_types:
+  - rhp
+  notes: Sales from the core business over the period.
+
+- id: financial.total_income
+  label: Total income
+  category: financial
+  unit: INR_crore
+  periods: annual_3_plus_stub
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - restated_financial_information
+  doc_types:
+  - rhp
+  notes: Revenue plus other income such as interest.
+
+- id: financial.ebitda
+  label: EBITDA
+  category: financial
+  unit: INR_crore
+  periods: annual_3_plus_stub
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - restated_financial_information
+  - other_financial_information
+  - mdna
+  doc_types:
+  - rhp
+  notes: Operating profit before interest, tax, depreciation and amortisation.
+
+- id: financial.ebitda_margin
+  label: EBITDA margin
+  category: financial
+  unit: percent
+  periods: annual_3_plus_stub
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - other_financial_information
+  - mdna
+  doc_types:
+  - rhp
+  notes: EBITDA as a percentage of revenue; how much operating profit per rupee of sales.
+
+- id: financial.pat
+  label: Profit after tax
+  category: financial
+  unit: INR_crore
+  periods: annual_3_plus_stub
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - restated_financial_information
+  doc_types:
+  - rhp
+  notes: The profit left after all costs and tax.
+
+- id: financial.pat_margin
+  label: PAT margin
+  category: financial
+  unit: percent
+  periods: annual_3_plus_stub
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - other_financial_information
+  - mdna
+  doc_types:
+  - rhp
+  notes: Profit after tax as a percentage of revenue.
+
+- id: financial.total_expenses
+  label: Total expenses
+  category: financial
+  unit: INR_crore
+  periods: annual_3_plus_stub
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - restated_financial_information
+  doc_types:
+  - rhp
+  notes: All costs incurred in the period.
+
+- id: financial.finance_costs
+  label: Finance costs
+  category: financial
+  unit: INR_crore
+  periods: annual_3_plus_stub
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - restated_financial_information
+  doc_types:
+  - rhp
+  notes: Interest paid on borrowings.
+
+- id: financial.depreciation
+  label: Depreciation and amortisation
+  category: financial
+  unit: INR_crore
+  periods: annual_3_plus_stub
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - restated_financial_information
+  doc_types:
+  - rhp
+  notes: Yearly write-off of the cost of assets.
+
+- id: financial.net_worth
+  label: Net worth
+  category: financial
+  unit: INR_crore
+  periods: annual_3_plus_stub
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - restated_financial_information
+  - other_financial_information
+  doc_types:
+  - rhp
+  notes: 'Shareholders'' funds: what the company owns minus what it owes.'
+
+- id: financial.total_assets
+  label: Total assets
+  category: financial
+  unit: INR_crore
+  periods: annual_3_plus_stub
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - restated_financial_information
+  doc_types:
+  - rhp
+  notes: Everything the company owns.
+
+- id: financial.total_borrowings
+  label: Total borrowings
+  category: financial
+  unit: INR_crore
+  periods: annual_3_plus_stub
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - restated_financial_information
+  - financial_indebtedness
+  doc_types:
+  - rhp
+  notes: All debt owed to lenders.
+
+- id: financial.cash_and_equivalents
+  label: Cash and cash equivalents
+  category: financial
+  unit: INR_crore
+  periods: annual_3_plus_stub
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - restated_financial_information
+  doc_types:
+  - rhp
+  notes: Cash in hand and bank plus very liquid investments.
+
+- id: financial.cash_from_operations
+  label: Net cash from operating activities
+  category: financial
+  unit: INR_crore
+  periods: annual_3_plus_stub
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - restated_financial_information
+  doc_types:
+  - rhp
+  notes: Cash the core business actually generated.
+
+- id: financial.eps_basic
+  label: EPS basic
+  category: financial
+  unit: INR_per_share
+  periods: annual_3_plus_stub
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - restated_financial_information
+  - basis_for_offer_price
+  doc_types:
+  - rhp
+  notes: Profit per share, using shares currently outstanding.
+
+- id: financial.eps_diluted
+  label: EPS diluted
+  category: financial
+  unit: INR_per_share
+  periods: annual_3_plus_stub
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - restated_financial_information
+  - basis_for_offer_price
+  doc_types:
+  - rhp
+  notes: Profit per share if all convertible securities became shares.
+
+- id: financial.ronw
+  label: Return on net worth
+  category: financial
+  unit: percent
+  periods: annual_3_plus_stub
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - basis_for_offer_price
+  - other_financial_information
+  doc_types:
+  - rhp
+  notes: Profit as a percentage of shareholders' funds; how efficiently equity earns.
+
+- id: financial.nav_per_share
+  label: Net asset value per share
+  category: financial
+  unit: INR_per_share
+  periods: annual_3_plus_stub
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - basis_for_offer_price
+  - other_financial_information
+  doc_types:
+  - rhp
+  notes: Net worth divided by number of shares (book value per share).
+
+- id: financial.debt_equity
+  label: Debt to equity ratio
+  category: financial
+  unit: ratio
+  periods: annual_3_plus_stub
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - other_financial_information
+  - mdna
+  doc_types:
+  - rhp
+  notes: Borrowings relative to shareholders' funds; a gauge of leverage.
+
+- id: financial.contingent_liabilities
+  label: Contingent liabilities
+  category: financial
+  unit: INR_crore
+  periods: annual_3_plus_stub
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - restated_financial_information
+  - other_financial_information
+  doc_types:
+  - rhp
+  notes: Possible future payouts that depend on uncertain events.
+
+- id: financial.roce
+  label: Return on capital employed
+  category: financial
+  unit: percent
+  periods: annual_3_plus_stub
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - other_financial_information
+  - mdna
+  doc_types:
+  - rhp
+  notes: Operating profit relative to total capital used in the business.
+
+- id: financial.reserves_and_surplus
+  label: Reserves and surplus
+  category: financial
+  unit: INR_crore
+  periods: annual_3_plus_stub
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - restated_financial_information
+  doc_types:
+  - rhp
+  notes: Profits kept in the business over the years (other equity).
+
+- id: financial.trade_receivables
+  label: Trade receivables
+  category: financial
+  unit: INR_crore
+  periods: annual_3_plus_stub
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - restated_financial_information
+  doc_types:
+  - rhp
+  notes: Money customers owe the company for sales already made.
+
+- id: financial.inventories
+  label: Inventories
+  category: financial
+  unit: INR_crore
+  periods: annual_3_plus_stub
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - restated_financial_information
+  doc_types:
+  - rhp
+  notes: Value of raw materials and unsold goods held.
+
+- id: financial.capex
+  label: Capital expenditure (purchase of PP&E)
+  category: financial
+  unit: INR_crore
+  periods: annual_3_plus_stub
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - restated_financial_information
+  doc_types:
+  - rhp
+  notes: Cash spent buying property, plant and equipment, from the cash flow statement.
+
+- id: issue.minimum_subscription
+  label: Minimum subscription
+  category: issue
+  unit: percent
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - terms_of_the_offer
+  - the_offer
+  doc_types:
+  - rhp
+  notes: Minimum share of the issue that must be bought for the IPO to proceed.
+
+- id: issue.sme_market_maker
+  label: Market maker (SME)
+  category: issue
+  unit: text
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - sme
+  target_sections:
+  - general_information
+  - the_offer
+  doc_types:
+  - rhp
+  notes: Firm obliged to quote buy and sell prices for an SME-platform stock.
+
+- id: issue.ofs_split_by_seller
+  label: OFS split by selling shareholder
+  category: issue
+  unit: text
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - the_offer
+  doc_types:
+  - rhp
+  notes: How many shares each selling shareholder is offering.
+
+- id: valuation.industry_pe_highest
+  label: Industry P/E highest
+  category: valuation
+  unit: ratio
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - basis_for_offer_price
+  doc_types:
+  - rhp
+  notes: Highest price-to-earnings multiple among listed peers, if disclosed.
+
+- id: valuation.industry_pe_lowest
+  label: Industry P/E lowest
+  category: valuation
+  unit: ratio
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - basis_for_offer_price
+  doc_types:
+  - rhp
+  notes: Lowest price-to-earnings multiple among listed peers, if disclosed.
+
+- id: valuation.industry_pe_average
+  label: Industry P/E average
+  category: valuation
+  unit: ratio
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - basis_for_offer_price
+  doc_types:
+  - rhp
+  notes: Average price-to-earnings multiple among listed peers, if disclosed.
+
+- id: valuation.issuer_pe_basic_at_upper_band
+  label: Issuer P/E at upper band (basic EPS)
+  category: valuation
+  unit: ratio
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - basis_for_offer_price
+  doc_types:
+  - rhp
+  notes: Upper-band price divided by basic EPS (latest full year, as the RHP states it); years of profit you pay for.
+
+- id: valuation.issuer_pe_diluted_at_upper_band
+  label: Issuer P/E at upper band (diluted EPS)
+  category: valuation
+  unit: ratio
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - basis_for_offer_price
+  doc_types:
+  - rhp
+  notes: Upper-band price divided by diluted EPS (latest full year, as the RHP states it); years of profit you pay for.
+
+- id: valuation.issuer_pe_basic_at_lower_band
+  label: Issuer P/E at lower band (basic EPS)
+  category: valuation
+  unit: ratio
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - basis_for_offer_price
+  doc_types:
+  - rhp
+  notes: Lower-band price divided by basic EPS (latest full year, as the RHP states it); years of profit you pay for.
+
+- id: valuation.issuer_pe_diluted_at_lower_band
+  label: Issuer P/E at lower band (diluted EPS)
+  category: valuation
+  unit: ratio
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - basis_for_offer_price
+  doc_types:
+  - rhp
+  notes: Lower-band price divided by diluted EPS (latest full year, as the RHP states it); years of profit you pay for.
+
+- id: valuation.peer_names
+  label: Listed peer companies
+  category: valuation
+  unit: text
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - basis_for_offer_price
+  doc_types:
+  - rhp
+  notes: Comparable listed companies used for benchmarking, if any.
+
+- id: valuation.peer_pe_table_text
+  label: Peer P/E table (text)
+  category: valuation
+  unit: text
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - basis_for_offer_price
+  doc_types:
+  - rhp
+  notes: The peer comparison table as printed, kept as text for reference.
+
+- id: valuation.peer_ronw_table_text
+  label: Peer RoNW table (text)
+  category: valuation
+  unit: text
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - basis_for_offer_price
+  doc_types:
+  - rhp
+  notes: Peer return-on-net-worth figures as printed, kept as text.
+
+- id: valuation.price_to_nav
+  label: Price to NAV at upper band
+  category: valuation
+  unit: ratio
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - basis_for_offer_price
+  doc_types:
+  - rhp
+  notes: Upper-band price divided by book value per share.
+
+- id: valuation.pre_ipo_placements
+  label: Pre-IPO placements
+  category: valuation
+  unit: text
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - capital_structure
+  - basis_for_offer_price
+  doc_types:
+  - rhp
+  notes: Share sales to investors just before the IPO and their price, if any.
+
+- id: market.subscription_total
+  label: Total subscription (times)
+  category: market
+  unit: ratio
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections: []
+  doc_types:
+  - market_snapshot
+  notes: How many times the issue was oversubscribed overall.
+
+- id: market.subscription_qib
+  label: QIB subscription (times)
+  category: market
+  unit: ratio
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections: []
+  doc_types:
+  - market_snapshot
+  notes: Oversubscription by large institutions.
+
+- id: market.subscription_nii
+  label: NII subscription (times)
+  category: market
+  unit: ratio
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections: []
+  doc_types:
+  - market_snapshot
+  notes: Oversubscription by non-institutional investors.
+
+- id: market.subscription_retail
+  label: Retail subscription (times)
+  category: market
+  unit: ratio
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections: []
+  doc_types:
+  - market_snapshot
+  notes: Oversubscription by small individual investors.
+
+- id: market.gmp
+  label: Grey market premium
+  category: market
+  unit: INR_per_share
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections: []
+  doc_types:
+  - market_snapshot
+  notes: Unofficial pre-listing premium over issue price; indicative only.
+
+- id: market.listing_price
+  label: Listing price
+  category: market
+  unit: INR_per_share
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections: []
+  doc_types:
+  - market_snapshot
+  notes: Price at which the shares first traded.
+
+- id: market.listing_gain_pct
+  label: Listing gain
+  category: market
+  unit: percent
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections: []
+  doc_types:
+  - market_snapshot
+  notes: Listing price versus issue price, as a percentage.
+
+- id: risk.top_risk_factors
+  label: Top risk factors
+  category: risk
+  unit: text
+  periods: point_in_time
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - risk_factors
+  doc_types:
+  - rhp
+  notes: The main dangers to the business as the company itself discloses them.
+
+- id: risk.outstanding_litigation_count
+  label: Outstanding litigation (count)
+  category: risk
+  unit: count
+  periods: point_in_time
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - outstanding_litigation
+  doc_types:
+  - rhp
+  notes: Number of pending court or regulatory cases against the company and related parties.
+
+- id: risk.litigation_amount
+  label: Litigation amount involved
+  category: risk
+  unit: INR_crore
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - outstanding_litigation
+  doc_types:
+  - rhp
+  notes: Money at stake in pending cases, where quantified.
+
+- id: risk.top_customer_concentration
+  label: Top customer concentration
+  category: risk
+  unit: percent
+  periods: annual_3_plus_stub
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - risk_factors
+  - our_business
+  doc_types:
+  - rhp
+  notes: Share of revenue from the top 10 customers (the cut used for every period); high means dependence.
+
+- id: risk.related_party_transactions
+  label: Related party transactions
+  category: risk
+  unit: INR_crore
+  periods: annual_3_plus_stub
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - restated_financial_information
+  doc_types:
+  - rhp
+  notes: Dealings between the company and entities its insiders control.
+
+- id: objects.total_proceeds_utilisation
+  label: Net proceeds to be used
+  category: objects
+  unit: INR_crore
+  periods: point_in_time
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - objects_of_the_offer
+  doc_types:
+  - rhp
+  notes: Money from the fresh issue the company plans to spend, after issue costs.
+
+- id: objects.debt_repayment_amount
+  label: Amount for debt repayment
+  category: objects
+  unit: INR_crore
+  periods: point_in_time
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - objects_of_the_offer
+  doc_types:
+  - rhp
+  notes: Portion of proceeds used to pay down borrowings.
+
+- id: objects.capex_amount
+  label: Amount for capital expenditure
+  category: objects
+  unit: INR_crore
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - objects_of_the_offer
+  doc_types:
+  - rhp
+  notes: Portion of proceeds used to buy or build equipment and facilities.
+
+- id: objects.working_capital_amount
+  label: Amount for working capital
+  category: objects
+  unit: INR_crore
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - objects_of_the_offer
+  doc_types:
+  - rhp
+  notes: Portion of proceeds funding day-to-day operating needs.
+
+- id: objects.general_corporate_purposes
+  label: Amount for general corporate purposes
+  category: objects
+  unit: INR_crore
+  periods: point_in_time
+  mandatory: critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - objects_of_the_offer
+  doc_types:
+  - rhp
+  notes: Unspecified purposes, usually capped at 25% of proceeds.
+
+- id: objects.issue_expenses
+  label: Estimated issue expenses
+  category: objects
+  unit: INR_crore
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - objects_of_the_offer
+  doc_types:
+  - rhp
+  notes: Fees and costs of running the IPO.
+
+- id: anchor.anchor_portion_shares
+  label: Anchor portion (shares)
+  category: anchor
+  unit: shares
+  periods: point_in_time
+  mandatory: critical
+  applies_to:
+  - mainboard
+  target_sections:
+  - offer_structure
+  - the_offer
+  doc_types:
+  - rhp
+  - anchor_filing
+  notes: Shares reserved for anchor investors; large institutions that commit before the public opens.
+
+- id: anchor.anchor_price
+  label: Anchor allocation price
+  category: anchor
+  unit: INR_per_share
+  periods: point_in_time
+  mandatory: critical
+  applies_to:
+  - mainboard
+  target_sections: []
+  doc_types:
+  - exchange_filing
+  - anchor_filing
+  notes: Price per share paid by anchor investors.
+
+- id: anchor.anchor_amount
+  label: Anchor amount raised
+  category: anchor
+  unit: INR_crore
+  periods: point_in_time
+  mandatory: critical
+  applies_to:
+  - mainboard
+  target_sections: []
+  doc_types:
+  - exchange_filing
+  - anchor_filing
+  notes: Total money raised from anchor investors.
+
+- id: anchor.anchor_investor_count
+  label: Number of anchor investors
+  category: anchor
+  unit: count
+  periods: point_in_time
+  mandatory: critical
+  applies_to:
+  - mainboard
+  target_sections: []
+  doc_types:
+  - exchange_filing
+  - anchor_filing
+  notes: How many institutions were allotted in the anchor round.
+
+- id: anchor.anchor_mf_share
+  label: Mutual fund share of anchor
+  category: anchor
+  unit: percent
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  target_sections: []
+  doc_types:
+  - exchange_filing
+  - anchor_filing
+  notes: Share of anchor allotment taken by mutual funds (a quality signal).
+
+- id: anchor.lock_in_50pct_date
+  label: Anchor 50% lock-in end date
+  category: anchor
+  unit: date
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  target_sections: []
+  doc_types:
+  - exchange_filing
+  - anchor_filing
+  notes: Date half of anchor shares can first be sold (30 days after allotment).
+
+- id: anchor.lock_in_remaining_date
+  label: Anchor remaining lock-in end date
+  category: anchor
+  unit: date
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  target_sections: []
+  doc_types:
+  - exchange_filing
+  - anchor_filing
+  notes: Date the rest of anchor shares can be sold (90 days after allotment).
+
+- id: rating.rating
+  label: Credit rating
+  category: rating
+  unit: text
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - risk_factors
+  - other_financial_information
+  - financial_indebtedness
+  doc_types:
+  - rhp
+  - rating_rationale
+  notes: Letter grade of the company's creditworthiness.
+
+- id: rating.rating_agency
+  label: Rating agency
+  category: rating
+  unit: text
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - risk_factors
+  - other_financial_information
+  - financial_indebtedness
+  doc_types:
+  - rhp
+  - rating_rationale
+  notes: The agency that issued the rating.
+
+- id: rating.rating_outlook
+  label: Rating outlook
+  category: rating
+  unit: text
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - risk_factors
+  - other_financial_information
+  - financial_indebtedness
+  doc_types:
+  - rhp
+  - rating_rationale
+  notes: Whether the agency expects the rating to rise, stay or fall.

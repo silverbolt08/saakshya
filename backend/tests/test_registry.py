@@ -5,16 +5,16 @@ import pytest
 from pydantic import ValidationError
 from sqlalchemy import select
 
-from pramaan.db import utc_now
-from pramaan.domain import (
+from saakshya.db import utc_now
+from saakshya.domain import (
     Confidentiality,
     DocType,
     IssueProfile,
     LifecycleStage,
     ParseStatus,
 )
-from pramaan.ingest.registry import DocumentMeta, register_document, sha256_file
-from pramaan.models import AuditEvent, Case
+from saakshya.ingest.registry import DocumentMeta, register_document, sha256_file
+from saakshya.models import AuditEvent, Case
 
 REPO_CONFIG = Path(__file__).resolve().parents[2] / "config"
 

@@ -1,0 +1,135 @@
+from datetime import date, datetime
+
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Date,
+    DateTime,
+    Enum,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from saakshya.db import Base, utc_now
+from saakshya.domain import (
+    Confidentiality,
+    DocType,
+    IssueProfile,
+    LifecycleStage,
+    ParseStatus,
+    Role,
+)
+
+
+def _enum(e: type) -> Enum:
+    return Enum(e, native_enum=False, length=32, values_callable=lambda x: [m.value for m in x])
+
+
+class Case(Base):
+    __tablename__ = "cases"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    slug: Mapped[str] = mapped_column(String(100), unique=True)
+    issuer_name: Mapped[str] = mapped_column(String(200))
+    issue_profile: Mapped[IssueProfile] = mapped_column(_enum(IssueProfile))
+    lifecycle_stage: Mapped[LifecycleStage] = mapped_column(_enum(LifecycleStage))
+    as_of: Mapped[datetime] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+
+    documents: Mapped[list["Document"]] = relationship(back_populates="case")
+
+
+class Document(Base):
+    __tablename__ = "documents"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    case_id: Mapped[int] = mapped_column(ForeignKey("cases.id"), index=True)
+    doc_type: Mapped[DocType] = mapped_column(_enum(DocType))
+    file_name: Mapped[str] = mapped_column(String(500))
+    version_label: Mapped[str | None] = mapped_column(String(100))
+    doc_date: Mapped[date | None] = mapped_column(Date)
+    source_owner: Mapped[str] = mapped_column(String(200))
+    confidentiality: Mapped[Confidentiality] = mapped_column(_enum(Confidentiality))
+    sha256: Mapped[str] = mapped_column(String(64), index=True)
+    storage_path: Mapped[str] = mapped_column(String(1000))
+    ingested_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+    retrieved_at: Mapped[datetime | None] = mapped_column(DateTime)
+    source_url: Mapped[str | None] = mapped_column(String(2000))
+    hierarchy_rank: Mapped[int | None] = mapped_column(Integer)
+    page_count: Mapped[int | None] = mapped_column(Integer)
+    parse_status: Mapped[ParseStatus] = mapped_column(_enum(ParseStatus), default=ParseStatus.pending)
+    parse_error: Mapped[str | None] = mapped_column(Text)
+    duplicate_of: Mapped[int | None] = mapped_column(ForeignKey("documents.id"))
+    is_synthetic: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    case: Mapped[Case] = relationship(back_populates="documents")
+    pages: Mapped[list["Page"]] = relationship(
+        back_populates="document", order_by="Page.page_no"
+    )
+    sections: Mapped[list["SectionSpan"]] = relationship(back_populates="document")
+
+
+class Page(Base):
+    __tablename__ = "pages"
+    __table_args__ = (UniqueConstraint("document_id", "page_no"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id"))
+    page_no: Mapped[int] = mapped_column(Integer)
+    width_pt: Mapped[float] = mapped_column(Float)
+    height_pt: Mapped[float] = mapped_column(Float)
+    text: Mapped[str] = mapped_column(Text, default="")
+    words_json: Mapped[str] = mapped_column(Text, default="[]")
+    is_scanned: Mapped[bool] = mapped_column(Boolean, default=False)
+    ocr_confidence: Mapped[float | None] = mapped_column(Float)
+    printed_page_no: Mapped[int | None] = mapped_column(Integer)
+    image_path: Mapped[str] = mapped_column(String(1000), default="")
+
+    document: Mapped[Document] = relationship(back_populates="pages")
+
+
+class SectionSpan(Base):
+    __tablename__ = "section_spans"
+    __table_args__ = (CheckConstraint("method IN ('toc', 'header_scan')", name="ck_section_method"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id"), index=True)
+    section_key: Mapped[str] = mapped_column(String(100))
+    title_as_found: Mapped[str] = mapped_column(String(500))
+    start_page: Mapped[int] = mapped_column(Integer)
+    end_page: Mapped[int] = mapped_column(Integer)
+    method: Mapped[str] = mapped_column(String(20))  # "toc" | "header_scan"
+
+    document: Mapped[Document] = relationship(back_populates="sections")
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    username: Mapped[str] = mapped_column(String(100), unique=True)
+    display_name: Mapped[str] = mapped_column(String(200))
+    role: Mapped[Role] = mapped_column(_enum(Role))
+
+
+class AuditEvent(Base):
+    __tablename__ = "audit_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    case_id: Mapped[int | None] = mapped_column(ForeignKey("cases.id"), index=True)
+    actor: Mapped[str] = mapped_column(String(100))
+    action: Mapped[str] = mapped_column(String(100))
+    entity_type: Mapped[str] = mapped_column(String(100))
+    entity_id: Mapped[str] = mapped_column(String(100))
+    before_json: Mapped[str | None] = mapped_column(Text)
+    after_json: Mapped[str | None] = mapped_column(Text)
+    reason: Mapped[str | None] = mapped_column(Text)
+    version: Mapped[int | None] = mapped_column(Integer)
+    ts: Mapped[datetime] = mapped_column(DateTime, default=utc_now)  # naive UTC
+    prev_hash: Mapped[str] = mapped_column(String(64), unique=True)  # one successor per tail: forks rejected
+    hash: Mapped[str] = mapped_column(String(64))

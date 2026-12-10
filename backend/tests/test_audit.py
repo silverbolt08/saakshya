@@ -1,7 +1,7 @@
 from datetime import datetime
 
-from pramaan.audit import append_event, verify_chain
-from pramaan.db import to_naive_utc
+from saakshya.audit import append_event, verify_chain
+from saakshya.db import to_naive_utc
 
 
 def test_chain_links_events(session):
@@ -46,8 +46,8 @@ def test_to_naive_utc():
 
 
 def test_concurrent_append_retries_instead_of_forking(engine, monkeypatch):
-    from pramaan import audit
-    from pramaan.db import make_session_factory
+    from saakshya import audit
+    from saakshya.db import make_session_factory
 
     factory = make_session_factory(engine)
     real_tail = audit._tail_hash
@@ -74,8 +74,8 @@ def test_concurrent_append_retries_instead_of_forking(engine, monkeypatch):
 
 
 def test_append_event_as_first_statement_is_rolled_back(engine):
-    from pramaan.db import make_session_factory
-    from pramaan.models import AuditEvent
+    from saakshya.db import make_session_factory
+    from saakshya.models import AuditEvent
 
     factory = make_session_factory(engine)
     with factory() as s:
