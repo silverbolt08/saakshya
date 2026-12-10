@@ -425,3 +425,19 @@ def test_label_only_title_line_ends_the_table_unless_a_full_row_follows():
     assert row_values(words, r"total borrowings", find_period_columns(words, text)) == {
         "Q1FY2027": "1.00", "FY2026": "2.00", "FY2024": "4.00",
     }  # fmt: skip
+
+
+def test_label_only_line_needs_every_value_to_overlap_its_column():
+    # the last value overhangs its column (overlaps nothing): it is only "nearest" to FY2024, so
+    # the row does not prove the table continues past a label-only line
+    extra = [
+        (60, 220, "Segment information"),
+        (60, 234, "Total Borrowings"),
+        *[
+            (right(x1 + (30 if x1 == _COLS[-1] else 0), v), 234, v)
+            for x1, v in zip(_COLS, ["9.00", "8.00", "7.00", "6.00"], strict=True)
+        ],
+    ]
+    words, text = _stmt_page(_STACKED_HEADER, extra)
+    cols = find_period_columns(words, text)
+    assert row_values(words, r"total borrowings", cols) == {}

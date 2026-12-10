@@ -21,7 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from saakshya.catalog import FieldCatalog, FieldSpec
-from saakshya.domain import DocType, Unit
+from saakshya.domain import DocType, ParseStatus, Unit
 from saakshya.extract.prompts import SYSTEM_PROMPT, build_prompt, field_line
 from saakshya.extract.rules import _fmt
 from saakshya.extract.tables import unit_scale
@@ -363,8 +363,13 @@ def _unrecorded(session, case_id, chunk, periods, run_id, extractor) -> list[Fie
 
 def _case_document(session: Session, case_id: int, chunk: list[FieldSpec]) -> int | None:
     """A document to attach rows to when no page could be routed: the first parsed document of a
-    type the chunk reads, else the case's first document."""
-    docs = list(session.scalars(select(Document).where(Document.case_id == case_id).order_by(Document.id)))  # fmt: skip
+    type the chunk reads, else the case's first parsed, non-duplicate document."""
+    docs = list(session.scalars(
+        select(Document)
+        .where(Document.case_id == case_id, Document.parse_status == ParseStatus.parsed,
+               Document.duplicate_of.is_(None))
+        .order_by(Document.id)
+    ))  # fmt: skip
     wanted = {t for s in chunk for t in s.doc_types}
     for d in docs:
         if d.doc_type in wanted:

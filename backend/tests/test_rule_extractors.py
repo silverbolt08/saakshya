@@ -1,4 +1,5 @@
 import json
+import shutil
 from decimal import Decimal
 from pathlib import Path
 
@@ -366,11 +367,13 @@ def test_registry():
 _DB = ROOT / "storage" / "saakshya.db"
 
 
-def _real_session():
+def _real_session(tmp_path):
     if not _DB.is_file():
         pytest.skip("storage/ not seeded")
-    # Read-only use: extractors return unsaved candidates, so the candidate tables need not exist.
-    engine = make_engine(f"sqlite:///{_DB.as_posix()}")
+    # Work on a copy so the real DB is never opened (extractors return unsaved candidates).
+    copy = tmp_path / "tonbo.db"
+    shutil.copyfile(_DB, copy)
+    engine = make_engine(f"sqlite:///{copy.as_posix()}")
     s = make_session_factory(engine)()
     case_row = s.scalar(select(Case).where(Case.slug == "tonbo"))
     rhp = case_row and s.scalar(
@@ -387,10 +390,10 @@ def _real_session():
     return engine, s, case_row, rhp
 
 
-def test_real_tonbo_rule_candidates_match_gold():
+def test_real_tonbo_rule_candidates_match_gold(tmp_path):
     from saakshya.groundtruth import load_ground_truth
 
-    engine, s, case_row, rhp = _real_session()
+    engine, s, case_row, rhp = _real_session(tmp_path)
     try:
         gold = {
             (e.field_id, e.period): e

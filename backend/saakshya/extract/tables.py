@@ -509,15 +509,14 @@ def block_end(lines: list[Line], cols: list[Column], h: float) -> float:
         return [w for w in ln.words if x0 <= (w.x0 + w.x1) / 2 <= x1]
 
     def full(ln: Line) -> bool:
-        """Every column has a token nearest to it (a looser test than cell assignment: this
-        only asks whether the row spans the whole table)."""
+        """Every column has a token overlapping it (the test `_split` uses; looser than cell
+        assignment: this only asks whether the row spans the whole table)."""
         right = [w for w in ln.words if (w.x0 + w.x1) / 2 >= x0]  # values may overhang x1
         hit = set()
         for w in right:
             best = max(cols, key=lambda c: _overlap(w.x0, w.x1, c.x0, c.x1))
-            if _overlap(w.x0, w.x1, best.x0, best.x1) <= 0:
-                best = min(cols, key=lambda c: abs(c.center - (w.x0 + w.x1) / 2))
-            hit.add(best.period)
+            if _overlap(w.x0, w.x1, best.x0, best.x1) > 0:
+                hit.add(best.period)
         return all(c.period in hit for c in cols)
 
     prev = top

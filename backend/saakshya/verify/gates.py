@@ -248,6 +248,8 @@ def ocr_engines_agree(value: str, unit: Unit, scale: Scale, text_b: str) -> bool
     """Dual-reading check: the second OCR engine's text must also contain the value, with
     exactly the same exactness as gate 2 (no fuzzy matching of numbers).
 
+    Superseded in the pipeline by score.py's region-narrowed check; kept for direct use.
+
     Page-level check: a match anywhere in `text_b` passes, so a later verifier should narrow
     B's text to the quote's region. Callers must treat `Page.ocr_b_confidence is None` as
     "no engine-B reading" (n/a), not as disagreement."""

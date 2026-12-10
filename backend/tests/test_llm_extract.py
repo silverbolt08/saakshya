@@ -340,6 +340,17 @@ def test_no_routed_pages_still_yields_rows(session, case):
                for c in out)  # fmt: skip
 
 
+def test_fallback_document_is_parsed_and_not_a_duplicate(session, case):
+    bad = _doc(session, case, ["blank"])
+    bad.parse_status = ParseStatus.failed
+    dup = _doc(session, case, ["blank"])
+    dup.duplicate_of = bad.id
+    good = _doc(session, case, ["blank"])
+    session.commit()
+    out = _run(session, case, FakeProvider([{"items": []}]), [TOTAL])
+    assert out and {c.document_id for c in out} == {good.id}
+
+
 def test_no_document_at_all_returns_nothing(session, case):
     assert _run(session, case, FakeProvider([]), [TOTAL]) == []
 
