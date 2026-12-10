@@ -191,7 +191,23 @@ _COMPRISES_OFS = re.compile(
     rf"The Offer comprises:?\s*Offer for Sale{_FOOT}\s*(?:of\s+)?Up to {_NUM} Equity Shares",
     re.IGNORECASE,
 )
-_FRESH = re.compile(r"Fresh Issue", re.IGNORECASE)
+# A fresh issue with a share count anywhere in the document ("Fresh Issue of up to N Equity
+# Shares"); a cover-page "Fresh Issue size: Not applicable" is not one.
+_FRESH = re.compile(
+    rf"Fresh Issue{_FOOT}\s*(?:of\s+)?(?:up to\s+)?{_NUM} Equity Shares", re.IGNORECASE
+)
+_PER_SELLER = re.compile(
+    r"\bby\b(?!\s+(?:the|all\s+the|our)\s+Selling\s+Shareholders\b)", re.IGNORECASE
+)
+
+
+def _aggregate(flat: str, m: re.Match[str]) -> bool:
+    """False when the clause after the match names who sells or takes the shares ("... by
+    Ankit Kumar"): that is one shareholder's portion, not the Offer's total."""
+    tail = re.split(r"(?<!\d)[.;](?!\d)", flat[m.end() : m.end() + 160], maxsplit=1)[0]
+    return _PER_SELLER.search(tail) is None
+
+
 _FACE = re.compile(
     rf"Equity Shares (?:of|bearing|having) (?:a )?face value (?:of )?{_RUPEE}(\d+(?:\.\d+)?) each",
     re.IGNORECASE,
@@ -208,8 +224,9 @@ def the_offer(
 ) -> list[FieldCandidate]:
     """OFS shares, employee reservation, total offer shares and face value from THE OFFER
     (and OFFER STRUCTURE) pages. The total is read where it is stated ("The Offer is of up
-    to N"), or from "The Offer comprises: Offer for Sale ... N" when no Fresh Issue appears
-    on that page (a pure offer for sale)."""
+    to N"), or from "The Offer comprises: Offer for Sale ... N" when no page of the document
+    states a fresh issue of shares (a pure offer for sale). Per-shareholder sentences
+    ("... by <Selling Shareholder>") are not the Offer's totals."""
     if not _is_rhp(document):
         return []
     cat = catalog or _default_catalog()
@@ -217,6 +234,7 @@ def the_offer(
     if not pages:
         pages = _search_pages(session, document, "The Offer comprises Offer for Sale Equity Shares")
     out: list[FieldCandidate] = []
+    pure_ofs = not any(_FRESH.search(_flat(p.text)) for p in _pages(session, document, None))
 
     def add(fid: str, page: Page, value: str, quote: str) -> None:
         c = _make(case_id=case_id, document=document, spec=cat.get(fid), page=page, value=value,
@@ -229,8 +247,9 @@ def the_offer(
         for rx, fid in ((_OFS, "issue.ofs_shares"), (_EMP, "issue.employee_reservation"),
                         (_TOTAL, "issue.total_issue_shares")):  # fmt: skip
             for m in rx.finditer(flat):
-                add(fid, page, _fmt(_int(m[1])), m[0])
-        if not _FRESH.search(flat):
+                if _aggregate(flat, m):
+                    add(fid, page, _fmt(_int(m[1])), m[0])
+        if pure_ofs:
             for m in _COMPRISES_OFS.finditer(flat):
                 add("issue.total_issue_shares", page, _fmt(_int(m[1])), m[0])
         faces = list(_FACE.finditer(flat))

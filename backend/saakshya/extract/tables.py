@@ -33,6 +33,11 @@ _SPLIT_YEAR = re.compile(r"(?<![\d\-])((?:19|20)\d{2})\s*-\s*(\d{2}|\d{4})(?![\d
 _LONG_PERIOD = re.compile(r"\b(six|nine|6|9)\s*-?\s*months?\b|\bhalf[\s-]+year")
 _QUARTER = re.compile(r"\b(three|3)\s*-?\s*months?\b|\bquarter\b")
 _CAL_YEAR = re.compile(r"\byear\s+ended\b|\btwelve\s+months\b")
+_AS_AT = re.compile(r"\bas\s+(?:at|of|on)\b")
+# Columns that are not the issuer's reported (restated consolidated) figures.
+_NOT_REPORTED = re.compile(
+    r"\bpro\s?-?\s?forma\b|\bstandalone\b|\bprojected\b|\bestimated\b|\bunaudited\b"
+)
 
 # (month, day) of a quarter end -> (quarter, fiscal-year offset from the calendar year)
 _QUARTER_ENDS = {(6, 30): (1, 1), (9, 30): (2, 1), (12, 31): (3, 1), (3, 31): (4, 0)}
@@ -64,11 +69,16 @@ def _fy_from_pair(first: str, second: str | None) -> int | None:
 def period_label(header: str) -> str | None:
     """Map a column header to FY2026 / Q1FY2027 (Indian fiscal year ends March 31).
 
-    March 31 -> FY of that year; June 30 / September 30 / December 31 -> Q1 / Q2 / Q3 of the
-    next fiscal year; "three months ended March 31" -> Q4. Six- or nine-month periods,
-    calendar years, two different dates, or a bare year give None.
+    March 31 -> FY of that year. A quarter only when the header says "three months" or
+    "quarter": June 30 / September 30 / December 31 / March 31 -> Q1 / Q2 / Q3 / Q4 (of the
+    fiscal year that contains it). The one exception is "As at June 30, YYYY", the Q1 stub
+    balance-sheet date RHPs print beside "three months ended June 30". Bare stub dates,
+    "period ended", six- or nine-month periods, calendar years, two different dates, a bare
+    year, and pro forma / standalone / projected / estimated / unaudited columns give None.
     """
     h = normalise_text(header)
+    if _NOT_REPORTED.search(h):
+        return None
     dates: set[tuple[int, int, int]] = set()
     for m in _MDY.finditer(h):
         dates.add((int(m[3]), _month(m[1]) or 0, int(m[2])))
@@ -90,11 +100,13 @@ def period_label(header: str) -> str | None:
         fy = year + offset
         if fys and fys != {fy}:
             return None
-        if q == 4 and not _QUARTER.search(h):
+        if _QUARTER.search(h):
+            return f"Q{q}FY{fy}"
+        if q == 4:
             return f"FY{fy}"
-        if q != 4 and _CAL_YEAR.search(h):
-            return None  # "year ended December 31" is a calendar year
-        return f"Q{q}FY{fy}"
+        if q == 1 and _AS_AT.search(h) and not _CAL_YEAR.search(h):
+            return f"Q1FY{fy}"
+        return None
     if fys:
         return f"FY{next(iter(fys))}"
     return None
@@ -102,33 +114,47 @@ def period_label(header: str) -> str | None:
 
 # --- units -------------------------------------------------------------------------------
 
-_SCALE_WORDS = {
-    "million": "million", "millions": "million", "lakh": "lakh", "lakhs": "lakh",
-    "crore": "crore", "crores": "crore", "thousand": "thousand", "thousands": "thousand",
-}  # fmt: skip
 _CUR = r"(?:₹|rs\.?|inr)"
-_UNIT_STMT = re.compile(
-    rf"\(\s*(?:all\s+)?(?:amounts?\s+)?(?:are\s+)?(?:in\s+)?{_CUR}?\s*(?:in\s+)?"
-    r"(millions?|lakhs?|crores?|thousands?)\b[^()]{0,60}\)"
+_SCALE = r"(millions?|mn|lakhs?|lacs?|crores?|cr\.?|thousands?|'000)"
+
+
+def _scale_key(word: str) -> str:
+    w = word.rstrip(".")
+    if w in ("million", "millions", "mn"):
+        return "million"
+    if w.startswith(("lakh", "lac")):
+        return "lakh"
+    if w in ("crore", "crores", "cr"):
+        return "crore"
+    return "thousand"  # thousand(s), '000
+
+
+_PAREN = re.compile(r"\([^()]{0,100}\)")
+_HAS_CUR = re.compile(r"₹|(?<!\w)rs\b|(?<!\w)inr\b")
+# A whole parenthetical that states a unit: "(₹ in million)", "(in ₹ million, except ...)",
+# "(Amount in ₹ crores)", "(₹ '000)", "(in ₹)" (plain rupees), "(in lakhs)".
+_UNIT_PAREN = re.compile(
+    rf"\(\s*(?:all\s+)?(?:(?:amounts?|figures?)\s+)?(?:are\s+)?(?:in\s+)?(?:({_CUR})\s*)?"
+    rf"(?:in\s+)?(?:{_SCALE}(?![\w']))?\s*(?:[,;][^()]*)?\)"
 )
-_UNIT_PROSE = re.compile(
-    r"\b(?:amounts?\s+are\s+)?in\s+(millions?|lakhs?|crores?)\s+of\s+indian\s+rupees"
-)
-_UNIT_RUPEES = re.compile(rf"\(\s*(?:amounts?\s+)?in\s+{_CUR}\s*(?:,[^()]{{0,40}})?\)")
+_UNIT_PROSE = re.compile(rf"\b(?:amounts?\s+are\s+)?in\s+{_SCALE}\s+of\s+indian\s+rupees")
 
 
 def unit_scale(page_text: str) -> Scale | None:
-    """The scale a page's tables are stated in, from statements such as "(₹ in million)",
-    "(in ₹ million)", "(Rs. in lakhs)" or "(All amounts are in Million of Indian Rupees ...)";
-    "(in ₹, except share data)" is "none". Two different scales, or none stated, give None."""
+    """The scale a page's tables are stated in: "(₹ in million)", "(in ₹ mn)", "(Rs. in lacs)",
+    "(₹ in Cr.)", "(₹ '000)", "(All amounts are in Million of Indian Rupees ...)"; "(in ₹, ...)"
+    is "none". None when no unit is stated, when two different units are stated, or when a
+    parenthetical mentions the rupee but does not resolve to a unit."""
     t = normalise_text(page_text)
     found: set[str] = set()
-    for m in _UNIT_STMT.finditer(t):
-        found.add(_SCALE_WORDS[m[1]])
+    for p in _PAREN.finditer(t):
+        m = _UNIT_PAREN.fullmatch(p[0])
+        if m and (m[1] or m[2]):
+            found.add(_scale_key(m[2]) if m[2] else "none")
+        elif _HAS_CUR.search(p[0]):
+            return None
     for m in _UNIT_PROSE.finditer(t):
-        found.add(_SCALE_WORDS[m[1]])
-    if _UNIT_RUPEES.search(t):
-        found.add("none")
+        found.add(_scale_key(m[1]))
     if len(found) != 1:
         return None
     return found.pop()  # type: ignore[return-value]
@@ -138,13 +164,8 @@ def unit_scale(page_text: str) -> Scale | None:
 # footnote markers and formula references such as "(VII) = (V/VI)".
 _ROMAN = r"(?:[ivxlcdm]+|[a-z])"
 _TRAIL = [
-    (
-        re.compile(
-            rf"\(\s*(?:in\s+)?{_CUR}\s*(?:in\s+)?(millions?|lakhs?|crores?|thousands?)?\s*\)$"
-        ),
-        "cur",
-    ),
-    (re.compile(rf"{_CUR}\s*(?:in\s+)?(millions?|lakhs?|crores?|thousands?)$"), "cur"),
+    (re.compile(rf"\(\s*(?:in\s+)?{_CUR}\s*(?:in\s+)?{_SCALE}?\s*\)$"), "cur"),
+    (re.compile(rf"{_CUR}\s*(?:in\s+)?{_SCALE}$"), "cur"),
     (re.compile(r"%\s*\(\d{1,2}\)$"), "percent"),
     (re.compile(r"\(\s*%\s*\)$"), "percent"),
     (re.compile(r"(?<!\w)%$"), "percent"),
@@ -172,7 +193,7 @@ def clean_label(label: str) -> tuple[str, str | None]:
             if not m:
                 continue
             if kind == "cur":
-                units.add(_SCALE_WORDS[m[1]] if m[1] else "inr")
+                units.add(_scale_key(m[1]) if m[1] else "inr")
             elif kind:
                 units.add(kind)
             s = s[: m.start()].rstrip(" ,:;-–")
@@ -339,7 +360,9 @@ def _block_columns(
         free = [w for w in lines[li].words if id(w) not in used]
         for ph in _phrases(free, gap):
             text = " ".join(w.text for w in ph)
-            if _UNIT_STMT.search(normalise_text(text)):
+            if _UNIT_PAREN.fullmatch(normalise_text(text)) or _UNIT_PROSE.search(
+                normalise_text(text)
+            ):
                 continue
             p0, p1 = ph[0].x0, ph[-1].x1
             if p0 < base[0][0] - spacing:
@@ -429,10 +452,41 @@ def _label_text(words: list[WordBox]) -> str:
     return " ".join(w.text for w in words)
 
 
+_MARKER = re.compile(r"^(?:[*#^†‡]+|\(\s*(?:\d{1,2}|[a-z]{1,4})\s*\)[*#^]*)$", re.IGNORECASE)
+
+
+def _block_end(lines: list[Line], cols: list[Column], h: float) -> float:
+    """Where the table under a header block ends: at a vertical gap of more than 2.5 line
+    heights, or at a line with text inside the columns' span (a new header row such as
+    "Pre-Offer | As adjusted", or prose running across the table). Numbers, blanks ("-",
+    "NA"), footnote markers and unit statements do not end it."""
+    x0, x1 = min(c.x0 for c in cols), max(c.x1 for c in cols)
+    top = cols[0].y1
+    prev = top
+    for ln in lines:
+        if ln.y0 < top - 1:
+            continue
+        if ln.y1 <= top + 1:
+            continue  # part of the header block itself
+        if ln.y0 - prev > 2.5 * h:
+            return ln.y0
+        inside = [w for w in ln.words if x0 <= (w.x0 + w.x1) / 2 <= x1]
+        text = " ".join(w.text for w in inside)
+        unit_line = bool(inside) and _UNIT_PAREN.fullmatch(normalise_text(text)) is not None
+        if not unit_line:
+            for w in inside:
+                t = w.text
+                if t.lower() in _NIL or cell_number(t) is not None or _MARKER.match(t):
+                    continue
+                return ln.y0
+        prev = max(prev, ln.y1)
+    return float("inf")
+
+
 def find_rows(words: list[WordBox], label_regex: str, columns: list[Column]) -> list[Row]:
     """Every row whose label (trailing units, notes and formula refs removed, normalised)
     fully matches `label_regex`, with its number cells under the nearest header block
-    above it. A label may wrap onto a second line, and the numbers may sit on the line
+    above it, as long as the row is still inside that block's table (see `_block_end`). A label may wrap onto a second line, and the numbers may sit on the line
     just below a label that has none."""
     if not columns:
         return []
@@ -440,11 +494,15 @@ def find_rows(words: list[WordBox], label_regex: str, columns: list[Column]) -> 
     lines = group_lines(words)
     blocks = _blocks(columns)
     h = _height(words)
+    ends = [_block_end(lines, b, h) for b in blocks]
     out: list[Row] = []
 
     def block_for(ln: Line) -> list[Column] | None:
-        above = [b for b in blocks if b[0].y1 <= ln.y0 + 1]
-        return above[-1] if above else None
+        """The nearest header block above the line, if the line is still inside its table."""
+        above = [(b, e) for b, e in zip(blocks, ends, strict=True) if b[0].y1 <= ln.y0 + 1]
+        if not above or ln.y0 >= above[-1][1] - 0.5:
+            return None
+        return above[-1][0]
 
     def matches(text: str) -> tuple[bool, str | None]:
         core, unit = clean_label(text)

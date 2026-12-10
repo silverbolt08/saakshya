@@ -115,6 +115,31 @@ def test_the_offer_with_fresh_issue_does_not_derive_total(session, case):
     assert _by(cands)[("issue.ofs_shares", None)].value == "12174046"
 
 
+def test_the_offer_fresh_issue_elsewhere_in_the_document_blocks_the_derived_total(session, case):
+    elsewhere = _lines(
+        [
+            "OBJECTS OF THE OFFER",
+            "The Offer comprises a Fresh Issue of up to 1,000,000 Equity Shares",
+        ]
+    )
+    d = _doc(session, case, [_lines(_OFFER), elsewhere], [("the_offer", 1, 1)])
+    cands = the_offer(session, case.id, d, catalog=CATALOG)
+    assert "issue.total_issue_shares" not in {c.field_id for c in cands}
+    assert _by(cands)[("issue.ofs_shares", None)].value == "12174046"
+
+
+def test_the_offer_ignores_per_shareholder_sentences(session, case):
+    lines = [
+        "THE OFFER",
+        "Offer for Sale of up to 6,000,000 Equity Shares by Ankit Kumar, a Promoter Selling Shareholder",
+        "Employee Reservation Portion of up to 500 Equity Shares by our Employees",
+    ]
+    d = _doc(session, case, [_lines(lines)], [("the_offer", 1, 1)])
+    ids = {c.field_id for c in the_offer(session, case.id, d, catalog=CATALOG)}
+    assert "issue.ofs_shares" not in ids
+    assert "issue.employee_reservation" not in ids
+
+
 def test_the_offer_conflicting_face_values_emit_nothing(session, case):
     lines = [*_OFFER, "Up to [*] Equity Shares of face value of Rs. 10 each"]
     d = _doc(session, case, [_lines(lines)], [("the_offer", 1, 1)])
@@ -356,10 +381,14 @@ def test_real_tonbo_rule_candidates_match_gold():
             c for fn in RULE_EXTRACTORS.values() for c in fn(s, case_row.id, rhp, catalog=CATALOG)
         ]
         _check_evidence(s, cands)
-        matched, mismatched = set(), []
+        matched, mismatched, no_gold, against_status = set(), [], [], []
         for c in cands:
             g = gold.get((c.field_id, c.period))
-            if g is None or g.value is None:
+            if g is None:
+                no_gold.append((c.field_id, c.period, c.value, c.page_no))
+                continue
+            if g.expected_status != "found":  # not_applicable or missing in the gold set
+                against_status.append((c.field_id, c.period, c.value, c.page_no, g.expected_status))
                 continue
             spec = CATALOG.get(c.field_id)
             same = (
@@ -375,6 +404,9 @@ def test_real_tonbo_rule_candidates_match_gold():
             f"\nrule candidates: {len(cands)}; gold entries matched: {len(matched)}; mismatches: {mismatched}"
         )
         assert mismatched == []
+        assert against_status == []
+        # Every rule candidate must be checkable against the gold set (allowlist: empty).
+        assert no_gold == []
         assert len(matched) >= 80
     finally:
         s.close()

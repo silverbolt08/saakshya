@@ -19,10 +19,10 @@ from tests.fixtures.tables import make_page, right
         ("For the year ended March 31, 2024", "FY2024"),
         ("Three months ended June 30, 2026", "Q1FY2027"),
         ("For the three months ended June 30, 2025", "Q1FY2026"),
-        ("June 30, 2026", "Q1FY2027"),
+        ("Quarter ended June 30, 2026", "Q1FY2027"),
         ("As at June 30, 2026", "Q1FY2027"),
-        ("September 30, 2026", "Q2FY2027"),
-        ("December 31, 2025", "Q3FY2026"),
+        ("Three months ended September 30, 2026", "Q2FY2027"),
+        ("Three months ended December 31, 2025", "Q3FY2026"),
         ("Three months ended March 31, 2026", "Q4FY2026"),
         ("31 March 2026", "FY2026"),
         ("Fiscal 2026", "FY2026"),
@@ -39,6 +39,24 @@ from tests.fixtures.tables import make_page, right
         ("2026", None),
         ("Particulars", None),
         ("Date: September 26, 2026", None),
+        # a stub date is a quarter only when the header says so ("As at June 30" is the
+        # Q1 balance-sheet date RHPs print beside "three months ended June 30")
+        ("June 30, 2026", None),
+        ("Period ended June 30, 2026", None),
+        ("September 30, 2026", None),
+        ("December 31, 2025", None),
+        ("Period ended December 31, 2025", None),
+        ("Period ended September 30, 2026", None),
+        ("As at September 30, 2026", None),
+        ("As at December 31, 2025", None),
+        # not the issuer's reported figures
+        ("Pro forma March 31, 2026", None),
+        ("Proforma Fiscal 2026", None),
+        ("Pro-forma for the year ended March 31, 2026", None),
+        ("Standalone As at March 31, 2024", None),
+        ("Projected Fiscal 2027", None),
+        ("Estimated March 31, 2027", None),
+        ("Unaudited three months ended June 30, 2026", None),
         ("2025-27", None),
         ("March 31, 2026 and March 31, 2025", None),
         ("Fiscal 2026 Fiscal 2025", None),
@@ -63,7 +81,17 @@ def test_period_label(header, expected):
         ("(in ₹ thousands)", "thousand"),
         ("(in ₹, except share data)", "none"),
         ("(₹ in million)\nlater (₹ in million, except per share data)", "million"),
-        # conflicting or absent -> None
+        ("(₹ in Cr.)", "crore"),
+        ("(₹ in lacs)", "lakh"),
+        ("(Rs. in lac)", "lakh"),
+        ("(₹ '000)", "thousand"),
+        ("(₹ in ’000)", "thousand"),
+        ("(INR mn)", "million"),
+        ("(in ₹)", "none"),
+        # conflicting, unresolved or absent -> None
+        ("(₹ in million) ... (₹ in lacs)", None),
+        ("(₹ in million) and a fee of (₹ [●] million)", None),
+        ("(₹ in million) (in USD million)", "million"),
         ("(₹ in million) ... (₹ in lakhs)", None),
         ("revenue grew to ₹ 500 million in Fiscal 2026", None),
         ("no unit here", None),
@@ -230,3 +258,72 @@ def test_no_header_no_columns():
     words, text = make_page([(60, 100, "Total Income"), (300, 100, "3,699.39")])
     assert find_period_columns(words, text) == []
     assert row_values(words, r"total income", []) == {}
+
+
+def test_a_later_table_does_not_inherit_periods():
+    # FY table, a prose line, then a capitalisation table headed "Pre-Offer | As adjusted":
+    # its rows must not be read against the FY header above.
+    extra = [
+        (60, 240, "The following table sets forth our capitalisation as at June 30, 2026 on the basis"),
+        (300, 262, "Pre-Offer"), (370, 262, "As adjusted"),
+        (60, 280, "Total Borrowings"),
+        (right(420, "963.58"), 280, "963.58"), (right(490, "963.58"), 280, "963.58"),
+    ]  # fmt: skip
+    words, text = _stmt_page(_STACKED_HEADER, extra)
+    cols = find_period_columns(words, text)
+    assert row_values(words, r"total income", cols)["FY2026"] == "3,699.39"
+    assert row_values(words, r"total borrowings", cols) == {}
+
+
+def test_header_row_alone_ends_the_table():
+    extra = [
+        *_hdr(240, ["Pre-Offer", "As adjusted", "", ""]),
+        (60, 254, "Total Borrowings"),
+        (right(350, "963.58"), 254, "963.58"), (right(420, "963.58"), 254, "963.58"),
+    ]  # fmt: skip
+    words, text = _stmt_page(_STACKED_HEADER, extra)
+    assert row_values(words, r"total borrowings", find_period_columns(words, text)) == {}
+
+
+def test_a_large_vertical_gap_ends_the_table():
+    extra = [(60, 400, "Total Borrowings"), (right(350, "963.58"), 400, "963.58")]
+    words, text = _stmt_page(_STACKED_HEADER, extra)
+    assert row_values(words, r"total borrowings", find_period_columns(words, text)) == {}
+
+
+_FIVE = [330, 400, 470, 540, 610]
+
+
+def _five_col_page(stub_phrase_x: tuple[float, float]):
+    """Q1 2026 | Q1 2025 | FY2026 | FY2025 | FY2024: one "Three months ended June 30," phrase
+    over the first two bare years, one "Fiscal" over the last three."""
+    x0, x1 = stub_phrase_x
+    del x1  # the phrase is set at 9pt; x0 alone decides which year columns it overlaps
+    items = [
+        (60, 50, "SUMMARY"),
+        (60, 64, "(₹ in million)"),
+        (x0, 112, "Three months ended June 30,"),
+    ]
+    items += [(530, 112, "Fiscal")]
+    items += [
+        (right(x, y), 124, y)
+        for x, y in zip(_FIVE, ["2026", "2025", "2026", "2025", "2024"], strict=True)
+    ]
+    items += [(60, 144, "Total Income")]
+    vals = ["373.24", "301.00", "3,699.39", "4,743.90", "4,318.96"]
+    items += [(right(x, v), 144, v) for x, v in zip(_FIVE, vals, strict=True)]
+    return make_page(items, width=700)
+
+
+def test_stub_pair_layout_is_never_mislabelled():
+    expected = {"Q1FY2027": "373.24", "Q1FY2026": "301.00", "FY2026": "3,699.39",
+                "FY2025": "4,743.90", "FY2024": "4,318.96"}  # fmt: skip
+    # phrase spanning both stub years: every value in its own period
+    words, text = _five_col_page((300, 420))
+    got = row_values(words, r"total income", find_period_columns(words, text))
+    assert got == expected
+    # phrase over the first stub year only: the second "2025" would read as Fiscal 2025,
+    # clashing with the real FY2025 column, so the block is refused (or each value is right)
+    words, text = _five_col_page((250, 370))
+    got = row_values(words, r"total income", find_period_columns(words, text))
+    assert all(expected[p] == v for p, v in got.items())
