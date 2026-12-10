@@ -14,14 +14,17 @@ Product: **Saakshya** (साक्ष्य, "evidence"), tagline "Every number
 ## How to run (Windows; uv is not on PATH, so use `python -m uv`)
 ```
 cd backend
-python -m uv run pytest -q              # 208 passed, 1 skipped (Hindi OCR) as of 2026-12-10
+python -m uv run pytest -q              # 635 passed, 1 skipped (Hindi OCR) as of 2026-12-11
+python -m uv run saakshya extract tonbo --provider replay   # offline replay of the recorded qwen2.5:7b run (~7 s)
+python -m uv run saakshya eval extraction tonbo --include-unverified   # score vs gold (gold unverified)
 python -m uv run saakshya groundtruth check tonbo   # Phase 1 configs + gold set
 python -m uv run ruff check . ../scripts
 python -m uv run saakshya seed tonbo     # needs the public files (see Status)
 python -m uv run saakshya verify-audit --case tonbo
 python -m uv run saakshya serve          # FastAPI on :8000, /docs
 ```
-Tesseract 5.4 is installed with only eng and osd; `hin` is missing. LibreOffice is not installed. LLM: Ollama locally for dev and the Gemini API for submission, behind a provider switch (later plans).
+Tesseract 5.4: Program Files tessdata (not writable) has eng+osd; eng, osd and hin are in C:/Users/Acer/AppData/Local/saakshya/tessdata, used via `SAAKSHYA_TESSDATA_DIR` (set it when seeding). Second OCR engine: rapidocr-onnxruntime (pip). LibreOffice is not installed.
+LLM: Ollama 0.40 installed (`%LOCALAPPDATA%/Programs/Ollama/ollama.exe`, model qwen2.5:7b, ~60 s cold start, full live extract ≈ 28 min). Gemini via `GEMINI_API_KEY` in env or `backend/.env` (gitignored) — **not configured yet**. Providers: `--provider ollama|gemini|replay|none`; `--record` writes replay fixtures to data/replay/ (public docs only; private → data/replay_private, gitignored).
 
 ## Status (update at the end of every session)
 - **Plan 1 code is DONE and merged to `main`** (ddc2eea, 2026-12-09). Every task was reviewed, the final review passed, and the fix wave was applied.
@@ -35,7 +38,7 @@ Tesseract 5.4 is installed with only eng and osd; `hin` is missing. LibreOffice 
   - [ ] `public/nse_issue_information.pdf` and `public/nse_post_anchor_parameters.pdf`: from NSE, same problem.
   - [ ] `public/price_band_ad_financial_express.pdf` and `public/price_band_ad_jansatta.pdf`: from the newspapers' online print-edition archives, about 10–12 Oct 2026. Not on the company site.
   - [ ] `public/rating_rationale.pdf`: none found at CRISIL, ICRA, CARE or India Ratings. It is optional. The RHP itself (PDF p.75, risk factor 49) says Tonbo's bank facilities are rated BBB+/Stable (long term) and A2 (short term) by Crisil Ratings Limited; the Offer itself is unrated (p.108). Whether a bank-facility rating satisfies IP/EQ/4.2.1, and whether the rationale may be used under its licence, are judgement calls for a person.
-  - [ ] Install `hin.traineddata` into Tesseract's tessdata. Ask the user first, because it is a download.
+  - [x] `hin.traineddata` installed 2026-12-10 (user approved) into the user tessdata folder above.
   - [x] Trial section map on the real RHP (throwaway DB): `toc`, offset +5, **30/32 found**, which meets the "at least 25" target. Details are in ACQUISITION.md.
     - `mdna` was missed because the PDF's apostrophe extracts as U+FFFD. Plan 2 must normalise U+FFFD and curly punctuation.
     - `summary_of_offer_document` is genuinely absent from this RHP.
@@ -70,9 +73,14 @@ Tesseract 5.4 is installed with only eng and osd; `hin` is missing. LibreOffice 
   1. Hand-verify the gold set with `data/cases/tonbo/GROUND_TRUTH_NOTES.md`. Check the row and the period column by eye, because the check cannot. At least 75 entries must be verified.
   2. Sign off the policy rules, or leave them unsigned for the prototype.
   3. Fetch the anchor, NSE and price-band files in a browser. The price band, issue size, market cap and P/E fields stay out of the gold set until the price-band ad arrives.
-- **Next:** write the Phase 2 plan (Read and verify).
-  - Its first task fixes the parked residual: `build_section_map` holds a stale SQLite read snapshot while it computes. Commit after loading the pages, or retry on error 517. The same task normalises U+FFFD, which is what made the MD&A section get missed.
-  - Phase 2 needs a second OCR engine (spec §0 A4). Ask the user before downloading it.
+- **Phase 2 (Read and verify): CODE DONE 2026-12-11** on branch `saakshya-phase-2` (not merged; merge only when the user says so). Plan `docs/superpowers/plans/2026-12-10-saakshya-phase-2-read-and-verify.md`; ledger `.superpowers/sdd/2026-12-10-saakshya-phase-2-read-and-verify/progress.md`.
+  - **Built:** parse fixes (31/32 sections, mdna found); RapidOCR second engine; BM25 index over every page + `route_pages` → `RouteResult(pages, missing_sections)`; LLM layer `saakshya/llm` — always call `generate_for(provider, documents, …)` (fail-closed residency: only public docs to a non-local model); rule extractors + table geometry `saakshya/extract/{tables,rules}.py`; LLM extractor; gates 3–5 + scoring `saakshya/verify/{gates_345,score}.py`; gap hunt, quote re-anchoring, `saakshya extract`; `saakshya eval extraction`; `docs/bakeoff.md`.
+  - **Results (UNVERIFIED gold, n=148):** rules only 111 correct / 0 wrong; rules + qwen2.5:7b 118 correct, 0 usable-wrong, 8 review-wrong, 22 missed (docs/bakeoff.md, per run id). The first live run had 2 usable-wrong text values (label copied into the value) → fixed by a gate-3 text rule. After the final-review fix wave (date row check, stricter table end) the replay gives 116 correct, 0 usable-wrong, 8 review-wrong, 24 missed; 95 usable / 18 review / 75 missing. Lost recall: incorporation_date (quote 237 chars > 200 cap) and ROCE p.417 (values outside column spans) — easy Phase 3 wins.
+  - **Key rulings:** gate 5 counts agreement only from a different extractor AND a different (document, page); a model's row_label counts only if on the cited page and never binds pre/post; pre/post-issue fields need their own qualifier in the quote; Standalone columns accepted only beside Consolidated ones and tagged `basis="standalone"` (Phase 3: flag NON_COMPARABLE_PERIOD); text values compared to gold with `same_text_value` (punctuation-insensitive).
+  - **Phase 3 must know:** "latest run" = latest run_id with an `extraction.run_finished` audit event; FieldValue rows are rebuilt per run (key overrides by run/field/period, not id); the 7B model loops on ~1 in 6 calls and misreads scale; THE OFFER prompts change whenever catalog aliases change (re-record).
+- **User to-do (added):** put `GEMINI_API_KEY=...` in `backend/.env` to enable the Gemini bake-off row.
+  - **Final review (opus) open items for Phase 3:** (1) `FieldValue.basis` is NULL for consolidated columns without their own heading — NULL means unknown; build a case-level period→basis map before any cross-period growth check (first Phase 3 task); (2) admissibility is not applied: values from post-as_of snapshots can be usable; (3) gate 5 n/a = unconfirmed, not confirmed; (4) a field routed to a confidential doc makes Gemini runs abort (ResidencyError) — needs a local provider or per-group skip.
+- **Next:** ask the user to merge `saakshya-phase-2`; then write the Phase 3 plan (Compute and draft).
 
 ## Conventions (binding)
 - **Field and value formats:**
