@@ -1,8 +1,9 @@
 # Tonbo gold set: how to verify it by hand
 
 `ground_truth.yaml` is the answer key that every accuracy number for Saakshya is measured against.
-Its 131 entries were pre-filled by reading the RHP (`public/rhp.pdf`, dated 10-Oct-2026). Every
-quote passes the automatic checks (gates 1-2), but **none is verified yet**. Only entries you verify
+Its 148 entries were pre-filled by reading the RHP (`public/rhp.pdf`, dated 10-Oct-2026): 135 values
+found on a page, plus 13 entries that record a field as not applicable or not disclosed (section 6).
+Every quote passes the automatic checks (gates 1-2), but **none is verified yet**. Only entries you verify
 are scored, so a wrong entry is worse than a missing one: if you are not sure, leave it unverified
 and say so.
 
@@ -81,21 +82,43 @@ Every row must still say PASS. Tick the box in the checklist below as you go.
 - **Reserves and surplus** uses "Other Equity" from the balance sheet (p.332).
 - **Total borrowings FY2024** is left out: p.396 shows 956.26 (after an Ind AS adjustment) and
   p.397 shows 963.58 for the same date.
-- **Credit rating** (p.75, Risk Factors): Tonbo's bank facilities are rated BBB+/Stable (long term)
-  and A2 (short term) by Crisil Ratings Limited. Tonbo is **not** unrated.
+- **Credit rating** (p.75, Risk Factors, risk factor 49): Tonbo's bank facilities are rated
+  BBB+/Stable (long term) and A2 (short term) by Crisil Ratings Limited, so Tonbo is **not**
+  unrated (an earlier assumption said it was). This rating is of the company's bank loans. The
+  shares in the Offer have no rating: p.108 says none is required for an Offer for Sale. The gold
+  set records `rating.rating` = BBB+, `rating.rating_outlook` = Stable and `rating.rating_agency` =
+  Crisil Ratings Limited. The short-term A2 has no field.
+- **Top customer concentration** (p.29, Risk Factors) is the share of revenue from operations
+  that came from the **top 10** customers in each period (98.17 / 77.83 / 95.49 / 84.50 %). The
+  same table also has the largest, top-5 and top-20 rows. Make sure you read the "Top 10" row.
 - **Promoter holding pre-issue** (p.129) is 18.57% for "Promoters and Promoter Group" together;
   the promoters alone hold 17.43% (p.323).
 - **Allotment date** (p.478) is the "Finalisation of Basis of Allotment" date (on or about).
 
-## 6. Not in this file yet (pending documents)
+## 6. Entries with no value (`not_applicable` and `missing`)
+
+These entries have `value`, `page` and `quote` set to null and a `reason` instead. To verify one,
+open the page named in the reason and confirm that it says what the reason claims.
+
+- `not_applicable`: the field does not apply to this IPO. Tonbo's IPO is a **pure Offer for
+  Sale**: existing shareholders sell their shares, the company issues no new shares and receives
+  no money (p.139). So the fields about a fresh issue and about how proceeds are used (the
+  `objects.*` fields) do not apply. Minimum subscription is also stated as not applicable (p.481).
+- `missing`: the field applies, but the RHP never states it and no other document will. These are
+  the total litigation count and amount (pp.452-457 describe each case but give no total), and the
+  debt-to-equity ratio for FY2026, FY2025 and FY2024 (only the 30-Jun-2026 ratio is stated, on
+  p.449).
+
+The checklist in section 8 lists these entries with page "-".
+
+## 7. Not in this file yet (pending documents)
 
 These come from documents we do not have yet, so they have no entry:
 
 - Price band ad / exchange filing: `issue.price_band_lower`, `issue.price_band_upper`,
   `issue.bid_lot`, `issue.total_issue_size_at_upper`, `issue.ofs_size`,
   `issue.market_capitalisation_at_upper`, `issue.employee_discount`,
-  `valuation.issuer_pe_at_upper_band`, `valuation.issuer_pe_at_lower_band`,
-  `valuation.price_to_nav` (the RHP prints "[●]" for all of these).
+  the four `valuation.issuer_pe_*` fields, `valuation.price_to_nav` (the RHP prints "[●]" for all of these).
 - Anchor filing: `anchor.anchor_portion_shares`, `anchor.anchor_price`, `anchor.anchor_amount`,
   `anchor.anchor_investor_count`, `anchor.anchor_mf_share`, `anchor.lock_in_50pct_date`,
   `anchor.lock_in_remaining_date`.
@@ -104,7 +127,7 @@ These come from documents we do not have yet, so they have no entry:
   `market.subscription_nii`, `market.subscription_retail`, `market.gmp`, `market.listing_price`,
   `market.listing_gain_pct`.
 
-## 7. Checklist (ordered by PDF page)
+## 8. Checklist (ordered by PDF page)
 
 | Done | PDF page | Printed page | field_id | period | value | unit | scale |
 |---|---|---|---|---|---|---|---|
@@ -112,6 +135,10 @@ These come from documents we do not have yet, so they have no entry:
 | [ ] | 7 | 2 | issuer.promoters | - | Ankit Kumar, Arvind Kondangi Lakshmikumar ... | text | none |
 | [ ] | 10 | 5 | issue.brlms | - | JM Financial Limited and IIFL Capital Serv... | text | none |
 | [ ] | 15 | 10 | issuer.listing_exchanges | - | BSE and NSE | text | none |
+| [ ] | 29 | 24 | risk.top_customer_concentration | FY2024 | 84.50 | percent | none |
+| [ ] | 29 | 24 | risk.top_customer_concentration | FY2025 | 95.49 | percent | none |
+| [ ] | 29 | 24 | risk.top_customer_concentration | FY2026 | 77.83 | percent | none |
+| [ ] | 29 | 24 | risk.top_customer_concentration | Q1FY2027 | 98.17 | percent | none |
 | [ ] | 75 | 70 | rating.rating | - | BBB+ | text | none |
 | [ ] | 75 | 70 | rating.rating_agency | - | Crisil Ratings Limited | text | none |
 | [ ] | 75 | 70 | rating.rating_outlook | - | Stable | text | none |
@@ -239,3 +266,16 @@ These come from documents we do not have yet, so they have no entry:
 | [ ] | 483 | 478 | issue.qib_reservation_pct | - | 50 | percent | none |
 | [ ] | 483 | 478 | issue.retail_reservation_pct | - | 35 | percent | none |
 | [ ] | 483 | 478 | issue.total_issue_shares | - | 12174046 | shares | none |
+| [ ] | - | - | financial.debt_equity | FY2024 | (missing) | ratio | - |
+| [ ] | - | - | financial.debt_equity | FY2025 | (missing) | ratio | - |
+| [ ] | - | - | financial.debt_equity | FY2026 | (missing) | ratio | - |
+| [ ] | - | - | issue.fresh_issue_shares | - | (not_applicable) | shares | - |
+| [ ] | - | - | issue.fresh_issue_size | - | (not_applicable) | INR_crore | - |
+| [ ] | - | - | issue.minimum_subscription | - | (not_applicable) | percent | - |
+| [ ] | - | - | objects.capex_amount | - | (not_applicable) | INR_crore | - |
+| [ ] | - | - | objects.debt_repayment_amount | - | (not_applicable) | INR_crore | - |
+| [ ] | - | - | objects.general_corporate_purposes | - | (not_applicable) | INR_crore | - |
+| [ ] | - | - | objects.total_proceeds_utilisation | - | (not_applicable) | INR_crore | - |
+| [ ] | - | - | objects.working_capital_amount | - | (not_applicable) | INR_crore | - |
+| [ ] | - | - | risk.litigation_amount | - | (missing) | INR_crore | - |
+| [ ] | - | - | risk.outstanding_litigation_count | - | (missing) | count | - |

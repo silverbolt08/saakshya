@@ -1473,3 +1473,202 @@ entries:
   expected_status: found
   verified_by: null
   verified_at: null
+- field_id: risk.top_customer_concentration
+  value: '98.17'
+  unit: percent
+  period: Q1FY2027
+  doc_type: rhp
+  scale: none
+  page: 29
+  quote: Top 10 customers 353.48 98.17
+  expected_status: found
+  verified_by: null
+  verified_at: null
+- field_id: risk.top_customer_concentration
+  value: '77.83'
+  unit: percent
+  period: FY2026
+  doc_type: rhp
+  scale: none
+  page: 29
+  quote: Top 10 customers 353.48 98.17 2,822.25 77.83
+  expected_status: found
+  verified_by: null
+  verified_at: null
+- field_id: risk.top_customer_concentration
+  value: '95.49'
+  unit: percent
+  period: FY2025
+  doc_type: rhp
+  scale: none
+  page: 29
+  quote: Top 10 customers 353.48 98.17 2,822.25 77.83 4,479.25 95.49
+  expected_status: found
+  verified_by: null
+  verified_at: null
+- field_id: risk.top_customer_concentration
+  value: '84.50'
+  unit: percent
+  period: FY2024
+  doc_type: rhp
+  scale: none
+  page: 29
+  quote: Top 10 customers 353.48 98.17 2,822.25 77.83 4,479.25 95.49 3,618.10 84.50
+  expected_status: found
+  verified_by: null
+  verified_at: null
+- field_id: objects.total_proceeds_utilisation
+  value: null
+  unit: INR_crore
+  period: null
+  doc_type: rhp
+  page: null
+  quote: null
+  expected_status: not_applicable
+  reason: 'Pure Offer for Sale: the company receives no proceeds from the Offer (RHP p.139, Objects of
+    the Offer)'
+  verified_by: null
+  verified_at: null
+- field_id: objects.debt_repayment_amount
+  value: null
+  unit: INR_crore
+  period: null
+  doc_type: rhp
+  page: null
+  quote: null
+  expected_status: not_applicable
+  reason: 'Pure Offer for Sale: the company receives no proceeds from the Offer (RHP p.139, Objects of
+    the Offer)'
+  verified_by: null
+  verified_at: null
+- field_id: objects.capex_amount
+  value: null
+  unit: INR_crore
+  period: null
+  doc_type: rhp
+  page: null
+  quote: null
+  expected_status: not_applicable
+  reason: 'Pure Offer for Sale: the company receives no proceeds from the Offer (RHP p.139, Objects of
+    the Offer)'
+  verified_by: null
+  verified_at: null
+- field_id: objects.working_capital_amount
+  value: null
+  unit: INR_crore
+  period: null
+  doc_type: rhp
+  page: null
+  quote: null
+  expected_status: not_applicable
+  reason: 'Pure Offer for Sale: the company receives no proceeds from the Offer (RHP p.139, Objects of
+    the Offer)'
+  verified_by: null
+  verified_at: null
+- field_id: objects.general_corporate_purposes
+  value: null
+  unit: INR_crore
+  period: null
+  doc_type: rhp
+  page: null
+  quote: null
+  expected_status: not_applicable
+  reason: 'Pure Offer for Sale: the company receives no proceeds from the Offer (RHP p.139, Objects of
+    the Offer)'
+  verified_by: null
+  verified_at: null
+- field_id: issue.fresh_issue_size
+  value: null
+  unit: INR_crore
+  period: null
+  doc_type: rhp
+  page: null
+  quote: null
+  expected_status: not_applicable
+  reason: 'Pure Offer for Sale: no fresh issue; the cover table gives Fresh Issue Size as ''Not applicable''
+    (RHP p.1) and THE OFFER lists only the Offer for Sale (p.89)'
+  verified_by: null
+  verified_at: null
+- field_id: issue.fresh_issue_shares
+  value: null
+  unit: shares
+  period: null
+  doc_type: rhp
+  page: null
+  quote: null
+  expected_status: not_applicable
+  reason: 'Pure Offer for Sale: no fresh issue; the cover table gives Fresh Issue Size as ''Not applicable''
+    (RHP p.1) and THE OFFER lists only the Offer for Sale (p.89)'
+  verified_by: null
+  verified_at: null
+- field_id: issue.minimum_subscription
+  value: null
+  unit: percent
+  period: null
+  doc_type: rhp
+  page: null
+  quote: null
+  expected_status: not_applicable
+  reason: 'RHP p.481 (Terms of the Offer): ''The requirement of minimum subscription is not applicable
+    to the Offer in accordance with the SEBI ICDR Regulations'' (pure Offer for Sale)'
+  verified_by: null
+  verified_at: null
+- field_id: risk.outstanding_litigation_count
+  value: null
+  unit: count
+  period: null
+  doc_type: rhp
+  page: null
+  quote: null
+  expected_status: missing
+  reason: RHP pp.452-457 describe each matter but state no total count; only tax proceedings are tabulated
+    (p.456)
+  verified_by: null
+  verified_at: null
+- field_id: risk.litigation_amount
+  value: null
+  unit: INR_crore
+  period: null
+  doc_type: rhp
+  page: null
+  quote: null
+  expected_status: missing
+  reason: RHP pp.452-457 state no total amount involved; only tax proceedings carry an aggregate (p.456)
+  verified_by: null
+  verified_at: null
+- field_id: financial.debt_equity
+  value: null
+  unit: ratio
+  period: FY2026
+  doc_type: rhp
+  page: null
+  quote: null
+  expected_status: missing
+  reason: RHP states total borrowings / total equity only as at June 30, 2026 (p.449, Capitalisation Statement);
+    note 44 (p.397) gives net-debt gearing, a different ratio
+  verified_by: null
+  verified_at: null
+- field_id: financial.debt_equity
+  value: null
+  unit: ratio
+  period: FY2025
+  doc_type: rhp
+  page: null
+  quote: null
+  expected_status: missing
+  reason: RHP states total borrowings / total equity only as at June 30, 2026 (p.449, Capitalisation Statement);
+    note 44 (p.397) gives net-debt gearing, a different ratio
+  verified_by: null
+  verified_at: null
+- field_id: financial.debt_equity
+  value: null
+  unit: ratio
+  period: FY2024
+  doc_type: rhp
+  page: null
+  quote: null
+  expected_status: missing
+  reason: RHP states total borrowings / total equity only as at June 30, 2026 (p.449, Capitalisation Statement);
+    note 44 (p.397) gives net-debt gearing, a different ratio
+  verified_by: null
+  verified_at: null
