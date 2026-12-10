@@ -38,6 +38,19 @@ REQUIRED = {
 _LABEL_RE = re.compile(r"\(([^)]*)\)")
 
 
+_SYNONYMS = {"ltd": "limited", "pvt": "private"}
+
+
+def _tokens(name: str) -> list[str]:
+    words = re.sub(r"[^0-9a-z]+", " ", str(name).casefold()).split()
+    return [_SYNONYMS.get(w, w) for w in words]
+
+
+def _contains(tokens: list[str], part: list[str]) -> bool:
+    n = len(part)
+    return n > 0 and any(tokens[i : i + n] == part for i in range(len(tokens) - n + 1))
+
+
 def _dec(v) -> Decimal | None:
     """A cell as a Decimal; blank, a formula without a cached value, or text gives None."""
     if v is None or isinstance(v, bool):
@@ -121,20 +134,28 @@ def read_cme(path: Path | str, *, issuer_label: str, bank_industry: str) -> CmeI
             f"CME summary, Holdings rows {ind[0][0]}-{ind[-1][0]} (industry {bank_industry})"
         )
 
-    held = [
-        (n, _dec(r.get("Cost (INR crore)")))
-        for n, r in holdings
-        if label and str(r.get("Issuer") or "").strip().casefold() == label
-    ]
+    label_tokens = _tokens(issuer_label)
+    held: list[tuple[int, Decimal | None]] = []
+    possible: list[str] = []
+    for n, r in holdings:
+        toks = _tokens(r.get("Issuer") or "")
+        if label_tokens and toks == label_tokens:
+            held.append((n, _dec(r.get("Cost (INR crore)"))))
+        elif _contains(toks, label_tokens[:2]):
+            possible.append(str(r.get("Issuer")).strip())
     # The existing holding is known only when the Limits sheet has a utilisation figure for this
-    # issuer: no Holdings row plus a Limits row showing zero confirms "no holding".
+    # issuer: no Holdings row plus a Limits row showing zero confirms "no holding". A Holdings
+    # row that merely resembles the issuer leaves it unconfirmed for a person to look at.
     confirmed = (
         issuer_row is not None
         and util.get("issuer_utilised") is not None
         and all(c is not None for _, c in held)
+        and not possible
     )
     existing = sum((c for _, c in held if c is not None), Decimal(0)) if confirmed else None
-    if confirmed:
+    if possible:
+        sources["issuer_existing_holding"] = f"possible issuer holding: {', '.join(possible)}"
+    elif confirmed:
         sources["issuer_existing_holding"] = (
             f"CME summary, Holdings rows {held[0][0]}-{held[-1][0]}"
             if held

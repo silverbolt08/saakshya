@@ -207,7 +207,9 @@ def _rating_rule(rule: PolicyRule, fmap, case_cfg, as_of: datetime) -> RuleResul
         except ValueError:
             mr.append("rating date not parseable")
         else:
-            if age > 365:
+            if age < 0:
+                mr.append("rating date after as_of")
+            elif age > 365:
                 mr.append("rating rationale older than 12 months on the IC date")
     elif df is not None and df.status != "MISSING":
         mr.append(_fact_problem(df, "rating.rating_date") or "rating date not usable")
@@ -324,6 +326,8 @@ def _metric_rule(
         cme is None or not cme.confirmed.get("issuer_existing_holding")
     ):
         mr.append("existing holding of the Bank in this issuer not confirmed in the CME statement")
+        if cme is not None and "possible" in cme.sources.get("issuer_existing_holding", ""):
+            mr.append(cme.sources["issuer_existing_holding"])
     if (
         cme is not None
         and rule.id in cme.limits

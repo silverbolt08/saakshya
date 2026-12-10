@@ -99,3 +99,52 @@ def test_issuer_match_is_whole_label_and_duplicate_clause_rejected(tmp_path):
 
     with pytest.raises(ValueError, match="more than once"):
         _read(_edited(tmp_path, edit))
+
+
+def _with_holding(tmp_path, issuer, cost=3):
+    def edit(wb):
+        wb["Holdings"].append([issuer, "Group Z", "Consumer", "Equity", None, 1, cost])
+
+    return _edited(tmp_path, edit)
+
+
+def test_issuer_name_variants_sum_and_lookalikes_are_unconfirmed(tmp_path):
+    c = _read(_with_holding(tmp_path, "Tonbo Imaging India Limited"), "Tonbo Imaging India Ltd")
+    assert c.confirmed["issuer_existing_holding"] is False  # no Limits row for this label
+    c = read_cme(
+        _with_holding(tmp_path, "TONBO imaging india, Limited"),
+        issuer_label="Tonbo", bank_industry=DEFENCE,
+    )  # fmt: skip
+    assert c.issuer_existing_holding is None
+    assert "possible issuer holding" in c.sources["issuer_existing_holding"]
+    assert c.confirmed["issuer_existing_holding"] is False
+
+
+def test_equal_after_normalisation_is_summed(tmp_path):
+    def edit(wb):
+        wb["Holdings"].append(
+            ["Tonbo Imaging India Limited", "G", "Consumer", "Equity", None, 1, 3]
+        )
+        wb["Limits"]["A5"] = "Single issuer (Tonbo Imaging India Ltd)"
+
+    c = _read(_edited(tmp_path, edit), "Tonbo Imaging India Ltd")
+    assert c.confirmed["issuer_existing_holding"] is True
+    assert c.issuer_existing_holding == Decimal(3)
+
+
+def test_lookalike_issuer_unconfirmed_and_unrelated_is_zero(tmp_path):
+    def edit(wb):
+        wb["Holdings"].append(["Tonbo Imaging Holdings", "G", "Consumer", "Equity", None, 1, 3])
+        wb["Limits"]["A5"] = "Single issuer (Tonbo Imaging India Ltd)"
+
+    c = _read(_edited(tmp_path, edit), "Tonbo Imaging India Ltd")
+    assert c.confirmed["issuer_existing_holding"] is False
+    assert c.issuer_existing_holding is None
+    assert c.sources["issuer_existing_holding"] == "possible issuer holding: Tonbo Imaging Holdings"
+    assert "issuer_existing_holding" not in cme_values(c)
+
+    def edit2(wb):
+        wb["Holdings"].append(["Acme Corp", "G", "Consumer", "Equity", None, 1, 3])
+
+    c = _read(_edited(tmp_path, edit2))
+    assert c.confirmed["issuer_existing_holding"] is True and c.issuer_existing_holding == 0

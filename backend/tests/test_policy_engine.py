@@ -336,3 +336,18 @@ def test_profit_duplicate_gap_and_basis():
         [fact("financial.pat", "FY2024", "68.543", basis=None)], drop={("financial.pat", "FY2024")}
     )
     assert by(run(unknown))["IP/EQ/4.2.3"].status == "MANUAL_REVIEW"
+
+
+def test_rating_date_after_as_of_reviews():
+    st, why = rating_status({("rating.rating_date", None): "2026-12-01"})
+    assert st == "MANUAL_REVIEW" and "rating date after as_of" in why
+
+
+def test_possible_issuer_holding_reason_surfaces():
+    cme = replace(
+        CME, issuer_existing_holding=None, confirmed={"issuer_existing_holding": False},
+        sources={"issuer_existing_holding": "possible issuer holding: Tonbo Imaging Holdings"},
+    )  # fmt: skip
+    r = by(run(cme=cme))["IP/EQ/4.2.5"]
+    assert r.status == "MANUAL_REVIEW"
+    assert "possible issuer holding: Tonbo Imaging Holdings" in r.reasons
