@@ -183,3 +183,5 @@ def test_ocr_engines_agree_is_exact():
 
     assert ocr_engines_agree("852.18", Unit.INR_crore, "crore", "Total 852.18 crore")
     assert not ocr_engines_agree("852.18", Unit.INR_crore, "crore", "Total 852.13 crore")
+    assert not ocr_engines_agree("852.18", Unit.INR_crore, "crore", "1852.18 crore")
+    assert ocr_engines_agree("852.18", Unit.INR_crore, "crore", "Total 852.18 crore")

@@ -151,3 +151,17 @@ def test_dual_ocr_fills_b_on_scanned_pages_only(session, settings, case, tmp_pat
     assert all(p.text == FakeOcr.text and p.ocr_b_text == "engine B text" for p in scanned)
     assert all(p.ocr_b_confidence == 77.0 for p in scanned)
     assert all(p.ocr_b_text == "" and p.ocr_b_confidence is None for p in text_pages)
+
+
+def test_ocr_b_failure_does_not_fail_document(session, settings, case, tmp_path):
+    pdf = make_mixed_pdf(tmp_path / "f.pdf", [("Typed text page " * 6, False), ("Scanned words", True)])
+    doc = _register(session, settings, case, pdf)
+
+    def boom(_p):
+        raise RuntimeError("engine B unavailable")
+
+    pages = parse_document(session, settings, doc, ocr=lambda p: FakeOcr(), ocr_b=boom)
+    assert len(pages) == 2
+    scanned = pages[1]
+    assert scanned.text == FakeOcr.text
+    assert scanned.ocr_b_text == "" and scanned.ocr_b_confidence is None

@@ -1,4 +1,5 @@
 import json
+import logging
 from collections.abc import Callable
 from pathlib import Path
 
@@ -12,6 +13,8 @@ from saakshya.models import Document, Page
 from saakshya.parse.ocr import OcrResult
 from saakshya.parse.types import WordBox
 from saakshya.settings import Settings
+
+logger = logging.getLogger(__name__)
 
 RENDER_DPI = 150
 SCANNED_TEXT_THRESHOLD = 40
@@ -116,8 +119,14 @@ def _extract(
                 words = _scale_words(result.words, 72 / RENDER_DPI)
                 confidence = result.mean_confidence
                 if ocr_b is not None:
-                    result_b = ocr_b(image_path)
-                    text_b, confidence_b = result_b.text, result_b.mean_confidence
+                    try:
+                        result_b = ocr_b(image_path)
+                        text_b, confidence_b = result_b.text, result_b.mean_confidence
+                    except Exception:  # engine B is advisory; never fail the document
+                        logger.warning(
+                            "OCR engine B failed on document %s page %s",
+                            doc_id, page_no, exc_info=True,
+                        )
             pages.append(
                 Page(
                     document_id=doc_id,
