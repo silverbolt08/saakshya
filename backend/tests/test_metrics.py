@@ -368,3 +368,20 @@ def test_ronw_neither_method_marks_both_review():
         m = r[(mid, "FY2026")]
         assert m.status == "REVIEW"
         assert "neither RoNW method reproduces the prospectus" in m.reason
+
+
+def test_chosen_method_mismatch_in_a_period_is_review():
+    facts = [
+        *RONW,
+        fact("financial.pat", "FY2025", "60"),
+        fact("financial.net_worth", "FY2024", "400"),
+        fact("financial.ronw", "FY2025", "20.2"),
+        fact("financial.ronw", "Q1FY2027", "-3.25"),
+    ]
+    r = run(facts)
+    bad = r[("ronw_average", "FY2025")]
+    assert bad.status == "REVIEW" and bad.display == "13.48"
+    assert "differs from prospectus financial.ronw 20.2" in bad.reason
+    assert r[("ronw_average", "FY2026")].status == "OK"
+    assert r[("ronw_closing", "FY2025")].status == "OK"
+    assert r[("ronw_closing", "FY2025")].reason is None

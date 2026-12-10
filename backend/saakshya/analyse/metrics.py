@@ -440,7 +440,11 @@ def _apply_method_pairs(specs, results: list[MetricResult], facts: list[Fact]):
                                reason="; ".join(x for x in (r.reason, why) if x)))  # fmt: skip
         elif r.cross_check is not None and method in ("average", "closing"):
             note = f"prospectus uses the {method} method"
-            out.append(replace(r, cross_check=replace(r.cross_check, note=note)))
+            r = replace(r, cross_check=replace(r.cross_check, note=note))
+            if r.metric_id.endswith(method) and not r.cross_check.matches and r.status in _USABLE:
+                why = f"differs from prospectus {r.cross_check.field_id} {r.cross_check.extracted}"
+                r = replace(r, status="REVIEW", reason="; ".join(x for x in (r.reason, why) if x))
+            out.append(r)
         else:
             out.append(r)
     return out
