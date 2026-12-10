@@ -32,7 +32,7 @@ def test_gate2_million_to_crore():
     assert value_in_quote("852.183", Unit.INR_crore, q, "million")
     assert not value_in_quote("852.18", Unit.INR_crore, q, "million")
     assert not value_in_quote("852.183", Unit.INR_crore, q, "none")
-    assert not value_in_quote("852.18", Unit.INR_crore, "852.13")
+    assert not value_in_quote("852.13", Unit.INR_crore, q, "million")
 
 
 def test_gate2_percent_and_shares():
@@ -87,3 +87,48 @@ def test_gate1_ocr_word_typo_ok_digit_typo_fails():
     assert not quote_on_page(typo_word, page, ocr=False)
     assert quote_on_page(typo_word.replace("invesl", "invest"), page, ocr=True)
     assert not quote_on_page(quote.replace("50", "58"), page, ocr=True)
+
+
+def test_gate1_digit_boundaries():
+    assert not quote_on_page("5 crore", "invest 15 crore")
+    assert quote_on_page("5 crore", "invest 5 crore")
+    assert quote_on_page("5 crore", "invest 15 crore and 5 crore more")
+    assert not quote_on_page("Total 8,521.83", "Total 8,521.834")
+    assert not quote_on_page("Total 8,521.83", "Total 8,521.83,5")
+    assert quote_on_page("Total 8,521.83", "Total 8,521.83. Next")
+
+
+def test_gate1_hyphenation():
+    assert quote_on_page("investment plan", "the inves-\ntment plan")
+
+
+def test_dash_variants_are_minus():
+    for d in ("\u2013", "\u2014", "\u2212", "-"):
+        assert parse_numbers(f"{d}5.5") == [Decimal("-5.5")]
+    assert not value_in_quote("5.5", Unit.percent, "\u20135.5")
+    assert value_in_quote("-5.5", Unit.percent, "\u20135.5")
+
+
+def test_spurious_signs():
+    assert parse_numbers("Revenue - 5") == [Decimal(5)]
+    assert parse_numbers("2023 - 24") == [Decimal(2023), Decimal(24)]
+    assert parse_numbers("FY 2023-24") == [Decimal(2023), Decimal(24)]
+    assert parse_numbers("(1)") == []
+    assert parse_numbers("note (12) here") == []
+    assert parse_numbers("(123)") == [Decimal(-123)]
+    assert parse_numbers("(1,234)") == [Decimal(-1234)]
+    assert parse_numbers("(123.45)") == [Decimal("-123.45")]
+    assert parse_numbers("(5 shares)") == [Decimal(5)]
+
+
+def test_leading_dot_and_dotted_dates():
+    assert parse_numbers(".5") == []
+    assert Decimal("15.1") not in parse_numbers("15.10.2026")
+    assert Decimal(15) not in parse_numbers("15.10.2026")
+    assert not value_in_quote("15.1", Unit.INR_crore, "15.10.2026")
+    assert parse_numbers("ends 83.") == [Decimal(83)]
+
+
+def test_glued_letters_and_bad_grouping():
+    assert parse_numbers("Q1FY2027 FY2026") == []
+    assert parse_numbers("1,2345") == []

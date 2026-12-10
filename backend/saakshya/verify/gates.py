@@ -52,22 +52,34 @@ def normalise_text(s: str) -> str:
 # --- numbers -----------------------------------------------------------------------------
 
 # Western grouping is tried first so 12,174,046 is not split as Indian "12,17" + ...
+# A number must not be glued to a letter/digit/dot/comma before it, nor continue with
+# ".d" / ",d" / a digit after it (that rejects 1,2345 and dotted dates like 15.10.2026).
 _NUM_RE = re.compile(
-    r"(?P<open>\()?\s*"
-    r"(?P<neg>(?<!\w)[-−])?\s*"
-    r"(?:₹|Rs\.?|INR)?\s*"
+    r"(?:(?P<open>\()\s*)?"
+    r"(?P<neg>(?<!\w)-)?"
+    r"(?:(?:\u20b9|Rs\.?|INR)\s*)?"
+    r"(?<![\w.,])"
     r"(?P<num>\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})*,\d{3}|\d+)"
     r"(?P<frac>\.\d+)?"
-    r"(?P<close>\))?"
+    r"(?!\d|[.,]\d)"
+    r"(?:\s*(?P<close>\)))?"
 )
+_DASHES = str.maketrans({"\u2013": "-", "\u2014": "-", "\u2212": "-"})
 
 
 def parse_numbers(text: str) -> list[Decimal]:
-    """All numbers in text, as exact Decimals (Indian or western grouping, -x, (x), rupee prefix)."""
+    """All numbers in text, as exact Decimals (Indian or western grouping, -x, (x), rupee prefix).
+
+    A minus must touch the digits ("Revenue - 5" is +5). A bracketed number is negative, except a
+    bare 1-2 digit integer like "(1)", which is a footnote marker and yields nothing.
+    """
     out: list[Decimal] = []
-    for m in _NUM_RE.finditer(text):
+    for m in _NUM_RE.finditer(text.translate(_DASHES)):
+        bracketed = bool(m["open"] and m["close"])
+        if bracketed and not m["frac"] and "," not in m["num"] and len(m["num"]) <= 2:
+            continue
         n = Decimal(m["num"].replace(",", "") + (m["frac"] or ""))
-        if m["neg"] or (m["open"] and m["close"]):
+        if m["neg"] or bracketed:
             n = -n
         out.append(n)
     return out
@@ -92,15 +104,34 @@ def _numeric_token_on_page(tok: str, page: str) -> bool:
     return re.search(rf"(?<!\d){re.escape(tok)}(?!\d)", page) is not None
 
 
+def _found_exact(q: str, p: str) -> bool:
+    """q occurs in p without being cut out of a longer number."""
+    start = p.find(q)
+    while start != -1:
+        end = start + len(q)
+        before = p[start - 1] if start else ""
+        after = p[end : end + 2]
+        glued = before.isdigit() or (
+            bool(after) and (after[0].isdigit() or (after[0] in ".," and after[1:].isdigit()))
+        )
+        if not glued:
+            return True
+        start = p.find(q, start + 1)
+    return False
+
+
 def quote_on_page(quote: str, page_text: str, *, ocr: bool = False) -> bool:
-    """Gate 1. Exact after normalisation; on OCR pages words are matched loosely (>= 90% in
-    order) but every token containing a digit must still appear exactly."""
+    """Gate 1. Exact after normalisation (also trying the page with line-end hyphenation joined);
+    on OCR pages words are matched loosely (>= 90% in order) but every token containing a digit
+    must still appear exactly."""
     q = normalise_text(quote)
     p = normalise_text(page_text)
     if not q:
         return False
     if not ocr:
-        return q in p
+        if _found_exact(q, p):
+            return True
+        return _found_exact(q, normalise_text(re.sub(r"-\s*\n\s*", "", page_text)))
     numeric: list[str] = []
     words: list[str] = []
     for tok in q.split():

@@ -72,7 +72,9 @@ class GroundTruthEntry(BaseModel):
         elif self.page is not None or self.quote is not None:
             raise ValueError(f"{self.field_id}: missing entries must have no page/quote")
         if (self.verified_by is None) != (self.verified_at is None):
-            raise ValueError(f"{self.field_id}: verified_by and verified_at must be set together")
+            raise ValueError(
+                f"{self.field_id}: verified_by and verified_at must be set together"
+            )
         return self
 
 

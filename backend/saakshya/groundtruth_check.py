@@ -68,6 +68,11 @@ def _resolve_doc(
 
 
 def run_check(case_dir: Path, config_dir: Path) -> CheckReport:
+    """Run gates 1-2 on every gold entry.
+
+    Scanned pages without a text layer FAIL_GATE1 ("needs OCR") in this phase; no OCR is run.
+    A critical field counts as covered only if it has an entry whose row is not a FAIL.
+    """
     case_dir = Path(case_dir)
     catalog = load_field_catalog(
         Path(config_dir) / "field_catalog.yaml", Path(config_dir) / "rhp_sections.yaml"
@@ -114,6 +119,6 @@ def run_check(case_dir: Path, config_dir: Path) -> CheckReport:
 
     profile = IssueProfile(manifest["issue_profile"])
     critical = [s.id for s in catalog.for_profile(profile) if s.mandatory == "critical"]
-    covered = {e.field_id for e in gt.entries}
+    covered = {r.field_id for r in report.rows if r.status not in _FAILS}
     report.coverage = sum(1 for i in critical if i in covered) / len(critical) if critical else 0.0
     return report
