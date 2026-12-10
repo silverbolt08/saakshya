@@ -1,0 +1,7 @@
+stale_after_hours: 24
+changeable_categories: [market]
+stage_doc_types:
+  pre_anchor:   [rhp, price_band_ad, rating_rationale, exchange_filing, investment_policy, cme_summary]
+  post_anchor:  [rhp, price_band_ad, rating_rationale, exchange_filing, investment_policy, cme_summary, anchor_filing]
+  bidding:      [rhp, price_band_ad, rating_rationale, exchange_filing, investment_policy, cme_summary, anchor_filing, market_snapshot]
+  post_listing: [rhp, price_band_ad, rating_rationale, exchange_filing, investment_policy, cme_summary, anchor_filing, market_snapshot]
