@@ -57,8 +57,7 @@ def normalise_text(s: str) -> str:
 _NUM_RE = re.compile(
     r"(?:(?P<open>\()\s*)?"
     r"(?P<neg>(?<!\w)-)?"
-    r"(?:(?:\u20b9|Rs\.?|INR)\s*)?"
-    r"(?<![\w.,])"
+    r"(?:(?<![\w.,])(?:\u20b9|Rs\.?|INR)\s*|(?<![\w.,]))"
     r"(?P<num>\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})*,\d{3}|\d+)"
     r"(?P<frac>\.\d+)?"
     r"(?!\d|[.,]\d)"

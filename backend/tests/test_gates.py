@@ -132,3 +132,12 @@ def test_leading_dot_and_dotted_dates():
 def test_glued_letters_and_bad_grouping():
     assert parse_numbers("Q1FY2027 FY2026") == []
     assert parse_numbers("1,2345") == []
+
+
+def test_currency_prefix_without_space():
+    assert parse_numbers("Rs.700") == [Decimal(700)]
+    assert parse_numbers("Rs.1,000") == [Decimal(1000)]
+    assert parse_numbers("INR 5 and \u20b95") == [Decimal(5), Decimal(5)]
+    assert parse_numbers("(Rs.700)") == [Decimal(-700)]
+    assert parse_numbers("15.10.2026") == []
+    assert parse_numbers(".5") == []
