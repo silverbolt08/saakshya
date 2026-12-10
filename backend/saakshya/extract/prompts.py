@@ -22,7 +22,11 @@ empty strings. Do not guess, infer or use outside knowledge. A value that must b
 from other numbers is "not_found".
 6. Use the restated consolidated figures unless the field says otherwise. Answer once for \
 every field and period you are asked about, using the exact field_id and period names given.
-7. A date is copied as written (for example "October 12, 2026")."""
+7. A date is copied as written (for example "October 12, 2026").
+8. A page marker may say "table unit: million" (or lakh, crore, thousand, none): that is the \
+unit the page's tables are stated in. Use it as the scale for amounts. A unit stated in the \
+row or column itself overrides the page's table unit. Never apply a table unit to per-share, \
+percent, ratio or count rows: their scale is "none"."""
 
 _UNIT_HELP = {
     "INR_crore": "an amount of money",

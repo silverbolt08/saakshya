@@ -116,19 +116,29 @@ def test_not_found_and_omitted_items(session, case, offer_doc):
     assert by[OFS_SIZE].status == "not_found" and "no answer" in by[OFS_SIZE].error
 
 
-def test_out_of_range_page_stored_as_is(session, case, offer_doc):
+def test_cited_page_not_sent_is_an_error(session, case, offer_doc):
     fake = FakeProvider([{"items": [
-        _item(TOTAL, document_id=offer_doc.id, page=999, value_as_written="12,174,046",
+        _item(TOTAL, document_id=offer_doc.id, page=9999, value_as_written="12,174,046",
               verbatim_quote="12,174,046 Equity Shares")]}])  # fmt: skip
     (c,) = _run(session, case, fake, [TOTAL])
-    assert c.status == "found" and c.page_no == 999
+    assert c.status == "error" and c.value is None and c.page_no is None
+    assert c.document_id == offer_doc.id and "cited page not among pages sent" in c.error
 
 
-def test_unknown_document_id_falls_back_to_group_document(session, case, offer_doc):
+def test_page_of_a_routed_but_unsent_page_is_an_error(session, case, offer_doc):
     fake = FakeProvider([{"items": [
-        _item(TOTAL, document_id=4242, value_as_written="5", verbatim_quote="5 shares")]}])
+        _item(TOTAL, document_id=offer_doc.id, page=2, value_as_written="5",
+              verbatim_quote="5 shares")]}])  # page 2 exists but is outside the_offer
     (c,) = _run(session, case, fake, [TOTAL])
-    assert c.document_id == offer_doc.id
+    assert c.status == "error" and c.page_no is None
+
+
+def test_cited_document_not_sent_is_an_error_not_a_fallback(session, case, offer_doc):
+    fake = FakeProvider([{"items": [
+        _item(TOTAL, document_id=99, page=1, value_as_written="5", verbatim_quote="5 shares")]}])
+    (c,) = _run(session, case, fake, [TOTAL])
+    assert c.status == "error" and c.value is None and c.document_id == offer_doc.id
+    assert "99" in c.error and "not among documents sent" in c.error
 
 
 @pytest.mark.parametrize("written", ["twelve", "12,174,046 and 13", "", "n/a"])
@@ -186,7 +196,7 @@ def test_prompt_has_page_markers_and_fits_budget(session, case):
     fake.capabilities = Capabilities(local=True, max_input_tokens=1200, json_schema=True)
     _run(session, case, fake, [TOTAL])
     system, prompt, schema = fake.calls[0]
-    assert len(system) + len(prompt) + len(json.dumps(schema)) <= 1200 * 4
+    assert len(system) + len(prompt) + len(json.dumps(schema)) <= 1200 * 2.5
     assert f"[DOCUMENT {d.id} PAGE 6]" in prompt  # the BM25-relevant page survived trimming
     assert "[DOCUMENT" in prompt and prompt.count("[DOCUMENT") < 8
     assert prompt.index("PAGE 6]") > 0
@@ -229,10 +239,10 @@ def test_annual_field_requests_every_period_and_rejects_bad_period(session, case
     ]}])  # fmt: skip
     out = _run(session, case, fake, [REV])
     by = {c.period: c for c in out}
-    assert set(by) == {"Q1FY2027", "FY2026", "FY2025", "FY2024", "FY1999"}
+    assert set(by) == {"Q1FY2027", "FY2026", "FY2025", "FY2024", None}
     assert by["FY2026"].status == "found" and by["FY2026"].value == "200"
     assert by["FY2025"].status == "not_found"
-    assert by["FY1999"].status == "error" and "not requested" in by["FY1999"].error
+    assert by[None].status == "error" and "FY1999" in by[None].error
 
 
 def test_per_share_and_percent_are_never_scaled(session, case, offer_doc):
@@ -269,3 +279,83 @@ def test_large_groups_are_split_into_calls(session, case):
     out = _run(session, case, fake, fids)
     assert len(fake.calls) > 1
     assert len(out) == len(fids) * 4 and {c.document_id for c in out} == {d.id}
+
+
+BAD = [["x"], {"a": 1}, 7, True]
+
+
+@pytest.mark.parametrize("key", ["field_id", "period", "status", "value_as_written", "scale",
+                                 "document_id", "page", "verbatim_quote", "row_label"])  # fmt: skip
+@pytest.mark.parametrize("bad", BAD)
+def test_malformed_item_values_never_crash(session, case, offer_doc, key, bad):
+    item = _item(TOTAL, document_id=offer_doc.id, page=1, value_as_written="12,174,046",
+                 verbatim_quote="12,174,046 Equity Shares")  # fmt: skip
+    item[key] = bad
+    out = _run(session, case, FakeProvider([{"items": [item]}]), [TOTAL])
+    assert [c.field_id for c in out] == [TOTAL]  # one row for the one requested (field, period)
+    assert out[0].status in ("error", "not_found")
+    assert out[0].value is None or out[0].status == "found"
+
+
+def test_unusable_items_are_skipped(session, case, offer_doc):
+    out = _run(session, case, FakeProvider([{"items": [{"field_id": ["a"]}, {}, {"field_id": 3}]}]),
+               [TOTAL])  # fmt: skip
+    assert [c.status for c in out] == ["not_found"]
+
+
+def test_status_must_be_exactly_found(session, case, offer_doc):
+    for status in ("Found", "ok", ""):
+        fake = FakeProvider([{"items": [_item(TOTAL, status=status, document_id=offer_doc.id,
+                              page=1, value_as_written="5", verbatim_quote="5 shares")]}])  # fmt: skip
+        (c,) = _run(session, case, fake, [TOTAL])
+        assert c.status == "error" and c.value is None
+
+
+def test_trimmed_pages_are_recorded_on_not_found(session, case):
+    pages = [f"Page {i} filler " + "word " * 300 for i in range(1, 9)]
+    pages[5] += " total issue shares 12,174,046"
+    _doc(session, case, pages, spans=[("the_offer", 1, 8)])
+    fake = FakeProvider([{"items": [_item(TOTAL, status="not_found")]}])
+    fake.capabilities = Capabilities(local=True, max_input_tokens=1200, json_schema=True)
+    out = _run(session, case, fake, [TOTAL, OFS_SIZE])
+    assert len(out) == 2 and all(c.status == "not_found" for c in out)
+    for c in out:
+        assert re.search(r"\d of 8 routed pages sent; value may be on an unsent page", c.error)
+    assert "no answer" in next(c for c in out if c.field_id == OFS_SIZE).error
+
+
+def test_no_trim_note_when_everything_was_sent(session, case, offer_doc):
+    fake = FakeProvider([{"items": [_item(TOTAL, status="not_found")]}])
+    (c,) = _run(session, case, fake, [TOTAL])
+    assert c.error is None
+
+
+def test_no_routed_pages_still_yields_rows(session, case):
+    d = _doc(session, case, ["blank"])  # a document, but no page mentions any query word
+    fake = FakeProvider([{"items": []}])
+    out = _run(session, case, fake, [TOTAL, REV])
+    assert fake.calls == []
+    assert {c.field_id for c in out} == {TOTAL, REV} and len(out) == 1 + 4
+    assert all(c.status == "error" and c.document_id == d.id and "no pages" in c.error
+               for c in out)  # fmt: skip
+
+
+def test_no_document_at_all_returns_nothing(session, case):
+    assert _run(session, case, FakeProvider([]), [TOTAL]) == []
+
+
+def test_marker_carries_confident_table_unit(session, case):
+    d = _doc(session, case, ["(\u20b9 in million)\nRevenue from operations 1,000", "No unit here 5"],
+             spans=[("restated_financial_information", 1, 2)])  # fmt: skip
+    fake = FakeProvider([{"items": []}])
+    _run(session, case, fake, [REV])
+    prompt, system = fake.calls[0][1], fake.calls[0][0]
+    assert f"[DOCUMENT {d.id} PAGE 1 | table unit: million]" in prompt
+    assert f"[DOCUMENT {d.id} PAGE 2]" in prompt
+    assert "overrides" in system and "per-share" in system
+
+
+def test_items_per_call_is_six():
+    from saakshya.extract.llm_extract import MAX_ITEMS_PER_CALL
+
+    assert MAX_ITEMS_PER_CALL == 6

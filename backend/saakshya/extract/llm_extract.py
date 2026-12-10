@@ -11,6 +11,7 @@ the rule extractors also use.
 from __future__ import annotations
 
 import json
+import logging
 import re
 from collections.abc import Iterable
 from datetime import date
@@ -23,13 +24,16 @@ from saakshya.catalog import FieldCatalog, FieldSpec
 from saakshya.domain import DocType, Unit
 from saakshya.extract.prompts import SYSTEM_PROMPT, build_prompt, field_line
 from saakshya.extract.rules import _fmt
+from saakshya.extract.tables import unit_scale
 from saakshya.index.page_index import PageIndex, PageRef, route_pages
 from saakshya.llm import LLMError, LLMProvider, ReplayMiss, generate_for
 from saakshya.models import Case, Document, FieldCandidate, Page
 from saakshya.verify.gates import SCALE_FACTOR, normalise_text, parse_numbers, to_canonical
 
+CHARS_PER_TOKEN = 2.5  # conservative: Indian number-heavy pages tokenise at 2.5-3 chars/token
+log = logging.getLogger(__name__)
 SCALES = ["none", "thousand", "lakh", "million", "crore"]
-MAX_ITEMS_PER_CALL = 12  # (field, period) answers per call; keeps the answer inside the model's output
+MAX_ITEMS_PER_CALL = 6  # (field, period) answers per call; keeps the answer inside the model's output
 _NO_SCALE_UNITS = {Unit.INR_per_share, Unit.percent, Unit.ratio, Unit.count}
 _NUMERIC_UNITS = {Unit.INR_crore, Unit.INR_per_share, Unit.shares, Unit.percent, Unit.ratio, Unit.count}
 _QUARTER_ENDS = [(6, 30, 1), (9, 30, 2), (12, 31, 3)]  # (month, day, quarter of the current FY)
@@ -124,7 +128,9 @@ def _page_block(doc_id: int, page: Page, limit: int | None = None) -> str:
     text = (page.text or "").strip()
     if limit is not None:
         text = text[: max(limit, 0)]
-    return f"[DOCUMENT {doc_id} PAGE {page.page_no}]\n{text}\n\n"
+    unit = unit_scale(page.text or "")
+    hint = f" | table unit: {unit}" if unit is not None else ""
+    return f"[DOCUMENT {doc_id} PAGE {page.page_no}{hint}]\n{text}\n\n"
 
 
 def _select_pages(
@@ -133,12 +139,12 @@ def _select_pages(
     refs: list[PageRef],
     query: str,
     budget_chars: int,
-) -> list[tuple[Document, Page]]:
-    """The routed pages that fit the budget. If all fit they all go, in document order; else
-    the best BM25 matches for the group's labels and aliases among them, until full."""
+) -> tuple[list[tuple[Document, Page]], int]:
+    """(pages to send, number of routed pages). If all routed pages fit they all go, in document
+    order; else the best BM25 matches for the group's labels and aliases among them, until full."""
     refs = sorted(set(refs), key=lambda r: (r.document_id, r.page_no))
     if not refs:
-        return []
+        return [], 0
     docs = {d.id: d for d in session.scalars(select(Document).where(Document.id.in_({r.document_id for r in refs})))}  # fmt: skip
     pages: dict[PageRef, Page] = {}
     for did in docs:
@@ -159,10 +165,7 @@ def _select_pages(
         if not chosen and ranked:  # one page alone is too big: cut it rather than send nothing
             chosen = [ranked[0]]
     chosen.sort(key=lambda r: (r.document_id, r.page_no))
-    out = []
-    for r in chosen:
-        out.append((docs[r.document_id], pages[r]))
-    return out
+    return [(docs[r.document_id], pages[r]) for r in chosen], len(refs)
 
 
 def _normalise_date(written: str) -> str:
@@ -182,6 +185,30 @@ def _normalise_date(written: str) -> str:
     return " ".join(written.split())
 
 
+def _is_int(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _str_or_none(v) -> bool:
+    return v is None or isinstance(v, str)
+
+
+def _shape_error(it: dict) -> str | None:
+    """Why an item is malformed (wrong JSON types), or None. Checked before any lookup."""
+    for key, ok in (
+        ("status", isinstance(it.get("status"), str)),
+        ("value_as_written", _str_or_none(it.get("value_as_written"))),
+        ("scale", isinstance(it.get("scale"), str)),
+        ("document_id", _is_int(it.get("document_id"))),
+        ("page", it.get("page") is None or _is_int(it.get("page"))),
+        ("verbatim_quote", _str_or_none(it.get("verbatim_quote"))),
+        ("row_label", _str_or_none(it.get("row_label"))),
+    ):
+        if not ok:
+            return f"malformed {key}: {it.get(key)!r}"[:200]
+    return None
+
+
 def _candidate(
     spec: FieldSpec,
     period: str | None,
@@ -190,7 +217,7 @@ def _candidate(
     run_id: str,
     fallback_doc: int,
     item: dict | None,
-    sent_docs: frozenset[int] = frozenset(),
+    sent: frozenset[tuple[int, int]] = frozenset(),
     *,
     error: str | None = None,
     status: str | None = None,
@@ -201,18 +228,29 @@ def _candidate(
     }  # fmt: skip
     if item is None:  # nothing usable came back for this (field, period)
         return FieldCandidate(**base, status=status or "error", error=error)
-    doc_id = item.get("document_id")
-    if doc_id in sent_docs and not isinstance(doc_id, bool):
-        base["document_id"] = doc_id  # only a document the model was actually shown
-    page = item.get("page")
-    page_no = page if isinstance(page, int) and not isinstance(page, bool) else None
+    bad = _shape_error(item)
+    if bad is not None:
+        return FieldCandidate(**base, status="error", error=bad)
+    if item["status"] == "not_found":
+        return FieldCandidate(**base, status="not_found", error=error)
+    if item["status"] != "found":
+        return FieldCandidate(**base, status="error", error=f"unknown status {item['status']!r}"[:200])
     quote = " ".join(str(item.get("verbatim_quote") or "").split()) or None
     row_label = " ".join(str(item.get("row_label") or "").split()) or None
-    if item.get("status") == "not_found":
-        return FieldCandidate(**base, status="not_found", error=error)
+    doc_id, page_no = item["document_id"], item.get("page")
+    common = {**base, "quote": quote, "row_label": row_label}
+    if doc_id not in {d for d, _ in sent}:
+        return FieldCandidate(
+            **common, status="error", error=f"cited document {doc_id} not among documents sent"
+        )
+    if (doc_id, page_no) not in sent:
+        return FieldCandidate(
+            **{**common, "document_id": doc_id}, status="error",
+            error="cited page not among pages sent",
+        )  # fmt: skip
+    common.update(document_id=doc_id, page_no=page_no)
     written = str(item.get("value_as_written") or "")
-    scale = item.get("scale")
-    common = dict(**base, page_no=page_no, quote=quote, row_label=row_label)
+    scale = item["scale"]
     if spec.unit in _NUMERIC_UNITS:
         if scale not in SCALE_FACTOR:
             return FieldCandidate(**common, status="error", error=f"unknown scale {scale!r}")
@@ -237,7 +275,7 @@ def _candidate(
     return FieldCandidate(**common, value=value, status="found")
 
 
-def _ask(provider, docs, prompt, schema, wanted: set[tuple[str, str]]):
+def _ask(provider, docs, prompt, schema):
     """One call, retried once on bad JSON or a wrong shape. Returns (items, error)."""
     err = ""
     for _ in range(2):
@@ -299,6 +337,17 @@ def extract_with_llm(
     return out
 
 
+def _case_document(session: Session, case_id: int, chunk: list[FieldSpec]) -> int | None:
+    """A document to attach rows to when no page could be routed: the first parsed document of a
+    type the chunk reads, else the case's first document."""
+    docs = list(session.scalars(select(Document).where(Document.case_id == case_id).order_by(Document.id)))  # fmt: skip
+    wanted = {t for s in chunk for t in s.doc_types}
+    for d in docs:
+        if d.doc_type in wanted:
+            return d.id
+    return docs[0].id if docs else None
+
+
 def _run_chunk(session, case_id, provider, index, key, chunk, periods, run_id, extractor, override):
     expected = {(s.id, p): s for s in chunk for p in _expected_periods(s, periods)}
     schema = _schema(chunk, periods)
@@ -314,48 +363,65 @@ def _run_chunk(session, case_id, provider, index, key, chunk, periods, run_id, e
             types = {t for s in chunk for t in s.doc_types}
             refs = [h.ref for h in index.search(query, doc_types=types, k=8)]
     fixed = len(SYSTEM_PROMPT) + len(json.dumps(schema)) + len(build_prompt(lines, ""))
-    budget = provider.capabilities.max_input_tokens * 4 - fixed
-    chosen = _select_pages(session, index, refs, query, budget)
+    budget = int(provider.capabilities.max_input_tokens * CHARS_PER_TOKEN) - fixed
+    chosen, n_routed = _select_pages(session, index, refs, query, budget)
     if not chosen:
-        return []  # no document to cite: nothing can be stored for these fields
+        doc_id = _case_document(session, case_id, chunk)
+        if doc_id is None:
+            log.warning("no document in case %s for group %s: %d fields skipped", case_id, key, len(chunk))  # fmt: skip
+            return []
+        msg = f"no pages to read: none routed for group {key!r}"
+        return [_candidate(s, p, extractor, case_id, run_id, doc_id, None, error=msg)
+                for (_, p), s in expected.items()]  # fmt: skip
     if sum(len(_page_block(d.id, p)) for d, p in chosen) > budget:  # a single over-long page
         d, p = chosen[0]
         chosen = [(d, p)]
-        pages_text = _page_block(d.id, p, budget - len(f"[DOCUMENT {d.id} PAGE {p.page_no}]\n\n\n"))
+        pages_text = _page_block(d.id, p, budget - len(_page_block(d.id, p, 0)))
     else:
         pages_text = "".join(_page_block(d.id, p) for d, p in chosen)
     docs = list({d.id: d for d, _ in chosen}.values())
     first_doc = docs[0].id
-    sent = frozenset(d.id for d in docs)
-    items, err = _ask(provider, docs, build_prompt(lines, pages_text), schema, set(expected))
-    results: list[FieldCandidate] = []
+    sent = frozenset((d.id, p.page_no) for d, p in chosen)
+    note = (
+        f"{len(chosen)} of {n_routed} routed pages sent; value may be on an unsent page"
+        if len(chosen) < n_routed
+        else None
+    )
+    items, err = _ask(provider, docs, build_prompt(lines, pages_text), schema)
     if items is None:
         return [
             _candidate(s, p, extractor, case_id, run_id, first_doc, None, error=err)
             for (_, p), s in expected.items()
         ]
+    results: list[FieldCandidate] = []
     seen: set[tuple[str, str | None]] = set()
+
+    def add(spec, period, it=None, **kw):
+        results.append(_candidate(spec, period, extractor, case_id, run_id, first_doc, it, sent, **kw))  # fmt: skip
+
     for it in items:
         fid = it.get("field_id")
-        per = it.get("period")
-        spec = next((s for s in chunk if s.id == fid), None)
+        spec = next((s for s in chunk if isinstance(fid, str) and s.id == fid), None)
         if spec is None:
+            continue  # unusable: not a requested field id
+        per = it.get("period")
+        if per == "none":
+            per = None
+        if per is not None and not isinstance(per, str):
+            per = ("bad", repr(per)[:60])
+        if isinstance(per, tuple) or (spec.id, per) not in expected:
+            bad = per[1] if isinstance(per, tuple) else per
+            err_text = f"period {bad!r} was not requested for {spec.id}"
+            if (spec.id, None) in expected and (spec.id, None) not in seen:
+                seen.add((spec.id, None))  # a point-in-time field answered with a bad period
+            add(spec, None, None, error=err_text)
             continue
-        period = None if per in (None, "none", "") else per
-        if (fid, period) not in expected:
-            if (fid, period) not in seen:
-                seen.add((fid, period))
-                results.append(_candidate(spec, period, extractor, case_id, run_id, first_doc,
-                                          None, error=f"period {per!r} was not requested for {fid}"))  # fmt: skip
+        if (spec.id, per) in seen:
             continue
-        if (fid, period) in seen:
-            continue
-        seen.add((fid, period))
-        results.append(
-            _candidate(spec, period, extractor, case_id, run_id, first_doc, it, sent)
-        )
+        seen.add((spec.id, per))
+        add(spec, per, it, error=note if isinstance(it.get("status"), str) and it["status"] == "not_found" else None)  # fmt: skip
     for (fid, period), spec in expected.items():
         if (fid, period) not in seen:
-            results.append(_candidate(spec, period, extractor, case_id, run_id, first_doc, None,
-                                      status="not_found", error="no answer returned by the model"))  # fmt: skip
+            text = "no answer returned by the model" + (f"; {note}" if note else "")
+            add(spec, period, None, status="not_found", error=text)
     return results

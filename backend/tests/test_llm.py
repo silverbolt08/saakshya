@@ -363,3 +363,8 @@ def test_ollama_error_message_only_type_name(settings, monkeypatch):
     with pytest.raises(LLMError) as ei:
         OllamaProvider(settings).generate_json("s", "p", SCHEMA)
     assert "secret-host" not in str(ei.value) and "ConnectionError" in str(ei.value)
+
+
+def test_ollama_input_plus_output_fits_the_context_window():
+    # the extractor budgets 2.5 chars per token, so declared input + answer cap must fit num_ctx
+    assert oll_mod.MAX_INPUT_TOKENS + oll_mod.NUM_PREDICT <= oll_mod.NUM_CTX
