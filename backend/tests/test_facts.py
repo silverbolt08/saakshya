@@ -92,7 +92,7 @@ def test_inadmissible_candidate_does_not_confirm_gate5(db):
 
     groups = score_candidates(session, case.id, "run1", SMALL, document_ids={rhp.id})
     g5 = next(r for r in groups[(REV, "FY2026")][0].results if r.gate == 5)
-    assert g5.result == "n/a" and str(snap.id) not in g5.detail.replace("p.", "")
+    assert (g5.result, g5.detail) == ("n/a", "no other candidate")
     assert len(groups[(REV, "FY2026")]) == 1
 
     # converse: the snapshot is admissible (bidding stage, retrieved before as_of)
@@ -148,6 +148,8 @@ def test_basis_filled_in_resolve(db):
     _add(session, case, rhp, FIN, "FY2026", "3.636", "Finance Costs 36.36")
     facts = _facts(session, case)
     assert facts[(REV, "FY2026")].basis_source == "column"
+    fin = facts[(FIN, "FY2026")]
+    assert (fin.basis, fin.basis_source) == ("consolidated", "case_map")
 
 
 def test_changeable_fact_flags_stale(db):
@@ -182,3 +184,57 @@ def test_fact_rows_are_append_only(session):
         with pytest.raises(Exception, match="append-only"):
             session.execute(text(stmt))
         session.rollback()
+
+
+def _rival_doc(session, case):
+    """An exchange filing whose page reads FY2026 revenue as 3,700.00 (not 3,626.48)."""
+    d = _doc(session, case, DocType.exchange_filing, "filing.pdf")
+    pg = session.scalars(select(Page).where(Page.document_id == d.id)).one()
+    pg.text = PL.text.replace("3,626.48", "3,700.00")
+    pg.words_json = PL.words_json.replace("3,626.48", "3,700.00")
+    return d
+
+
+def test_failed_gate5_is_review_with_value_never_conflict(db):
+    session, case, rhp, _snap = db
+    rule = _add(session, case, rhp, REV, "FY2026", "362.648", QUOTE)
+    rival = _rival_doc(session, case)
+    _add(session, case, rival, REV, "FY2026", "370.0", "Revenue from Operations 360.08 3,700.00",
+         extractor="llm:ollama:q")  # fmt: skip
+    f = _facts(session, case)[(REV, "FY2026")]
+    assert f.status == "REVIEW" and f.value == "362.648" and f.candidate_id == rule.id
+    assert any(r.startswith("gate 5") for r in f.reasons)
+    assert len(f.alternatives) == 1
+
+
+def _basis_fact(session, case, rhp, *tags):
+    for i, tag in enumerate(tags):
+        _add(session, case, rhp, REV, "FY2026", "362.648", QUOTE, basis=tag,
+             extractor="rule:restated_summary" if i == 0 else f"llm:ollama:q{i}")  # fmt: skip
+    return _facts(session, case)[(REV, "FY2026")]
+
+
+def test_basis_chosen_tag_wins(db):
+    session, case, rhp, _snap = db
+    f = _basis_fact(session, case, rhp, "consolidated")
+    assert (f.basis, f.basis_source) == ("consolidated", "column")
+    assert "mixed basis among candidates" not in f.reasons
+
+
+def test_basis_standalone_tag_elsewhere_in_group_applies(db):
+    session, case, rhp, _snap = db
+    f = _basis_fact(session, case, rhp, None, "standalone")
+    assert (f.basis, f.basis_source) == ("standalone", "column")
+
+
+def test_basis_no_tags_is_none(db):
+    session, case, rhp, _snap = db
+    f = _basis_fact(session, case, rhp, None)
+    assert (f.basis, f.basis_source) == (None, None)
+
+
+def test_basis_chosen_consolidated_beats_standalone_but_is_flagged(db):
+    session, case, rhp, _snap = db
+    f = _basis_fact(session, case, rhp, "consolidated", "standalone")
+    assert (f.basis, f.basis_source) == ("consolidated", "column")
+    assert "mixed basis among candidates" in f.reasons

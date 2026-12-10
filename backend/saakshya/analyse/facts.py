@@ -5,9 +5,9 @@ re-scored on exactly those candidates, so a document that may not be used (a sna
 after `as_of`) cannot confirm gate 5 either. Phase 2's `FieldValue` rows are not touched.
 
 Status: OK (5 gates), REVIEW (4 gates, or an exception-grade value kept for a person to look
-at, never used as OK), CONFLICT (an independent eligible candidate holds a different value;
-the chosen value is kept for review), MISSING (nothing evidenced, nothing excluded) and
+at, never used as OK; this includes a chosen value whose gate 5 failed), MISSING (nothing evidenced, nothing excluded) and
 INADMISSIBLE (nothing evidenced from admissible documents, but an excluded document had a value).
+CONFLICT is reserved: it is a status with no value, detected in Task 3, and never emitted here.
 """
 
 from __future__ import annotations
@@ -126,12 +126,16 @@ def _fact(spec, period, best: Scored, group: list[Scored], docs, case, rules) ->
     status: FactStatus = _STATUS[classify(best.results)]  # type: ignore[assignment]
     gate5 = next((r for r in best.results if r.gate == 5), None)
     if gate5 is not None and gate5.result == "fail":
-        status = "CONFLICT"
         reasons.append(f"gate 5: {gate5.detail}")
-    elif status == "REVIEW":
+    if status == "REVIEW":
         reasons.append(f"{best.passed} of 5 gates passed")
-    standalone = any(s.evidenced and s.candidate.basis == "standalone" for s in group)
-    basis = "standalone" if standalone else c.basis
+    tags = {s.candidate.basis for s in group if s.evidenced and s.candidate.basis}
+    if c.basis:
+        basis = c.basis
+        if "standalone" in tags and c.basis != "standalone":
+            reasons.append("mixed basis among candidates")
+    else:
+        basis = "standalone" if "standalone" in tags else None
     stale = False
     if spec.category in rules.changeable_categories:
         stale, why = is_stale(doc.retrieved_at, case.as_of, rules)

@@ -64,3 +64,23 @@ def test_stale_after_24h():
 
 def test_unknown_retrieval_is_stale():
     assert is_stale(None, AS_OF, RULES) == (True, "retrieval time unknown")
+
+
+def test_duplicate_and_unparsed_documents_are_inadmissible():
+    d = _doc()
+    d.duplicate_of = 7
+    ok, reason = document_admissible(d, _case(), RULES)
+    assert not ok and reason == "duplicate of document 7"
+    d = _doc()
+    d.parse_status = ParseStatus.failed
+    assert document_admissible(d, _case(), RULES) == (False, "not parsed")
+
+
+def test_every_lifecycle_stage_is_required(tmp_path):
+    import pytest
+
+    p = tmp_path / "a.yaml"
+    p.write_text("stale_after_hours: 24\nchangeable_categories: [market]\n"
+                 "stage_doc_types:\n  pre_anchor: [rhp]\n", encoding="utf-8")  # fmt: skip
+    with pytest.raises(ValueError, match="post_anchor"):
+        load_admissibility(p)

@@ -14,7 +14,7 @@ from pathlib import Path
 
 import yaml
 
-from saakshya.domain import DocType, LifecycleStage
+from saakshya.domain import DocType, LifecycleStage, ParseStatus
 from saakshya.models import Case, Document
 
 
@@ -27,6 +27,9 @@ class AdmissibilityRules:
 
 def load_admissibility(path: Path) -> AdmissibilityRules:
     raw = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    missing = {s.value for s in LifecycleStage} - set(raw["stage_doc_types"])
+    if missing:
+        raise ValueError(f"admissibility config lacks lifecycle stages: {sorted(missing)}")
     return AdmissibilityRules(
         stage_doc_types={
             LifecycleStage(stage): {DocType(t) for t in types}
@@ -42,6 +45,10 @@ def document_admissible(
 ) -> tuple[bool, str | None]:
     """(ok, reason): reason is None when admissible."""
     reasons: list[str] = []
+    if doc.duplicate_of is not None:
+        reasons.append(f"duplicate of document {doc.duplicate_of}")
+    if doc.parse_status != ParseStatus.parsed:
+        reasons.append("not parsed")
     if doc.retrieved_at is not None and doc.retrieved_at > case.as_of:
         reasons.append(
             f"retrieved after as_of ({doc.retrieved_at:%Y-%m-%d %H:%M} > "
