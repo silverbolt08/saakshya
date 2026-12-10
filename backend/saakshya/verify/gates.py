@@ -73,7 +73,12 @@ def parse_numbers(text: str) -> list[Decimal]:
     bare 1-2 digit integer like "(1)", which is a footnote marker and yields nothing.
     """
     out: list[Decimal] = []
-    for m in _NUM_RE.finditer(text.translate(_DASHES)):
+    text = text.translate(_DASHES)
+    for m in _NUM_RE.finditer(text):
+        if m["open"] and not m["close"] and ")" not in text[m.end() :]:
+            continue  # "(3,000.10" cut before its bracket closes: sign is ambiguous
+        if m["close"] and not m["open"] and "(" not in text[: m.start()]:
+            continue  # "3,000.10)" cut after its bracket opened: sign is ambiguous
         bracketed = bool(m["open"] and m["close"])
         if bracketed and not m["frac"] and "," not in m["num"] and len(m["num"]) <= 2:
             continue
@@ -97,23 +102,47 @@ def to_canonical(n: Decimal, scale: Scale, unit: Unit) -> Decimal:
 # --- gate 1 ------------------------------------------------------------------------------
 
 _EDGE_PUNCT = ".,;:()[]\"'"
+_HYPHEN_BREAK = re.compile(r"(?<=[A-Za-z])-[ \t]*\n\s*(?=[a-z])")
+
+
+_OPENERS = "(-\u2013\u2014\u2212"
+
+
+def _cut(q: str, p: str, start: int, *, brackets: bool) -> bool:
+    """True if q found at p[start:start+len(q)] is cut out of a longer number (or a bracketed or
+    signed one): preceded by a digit, by ".d" / ",d", or (with `brackets`) by an opening bracket
+    or minus; or followed by a digit, ".d", ",d" or (with `brackets`) a closing bracket."""
+    end = start + len(q)
+    before = p[start - 1] if start else ""
+    before2 = p[start - 2] if start > 1 else ""
+    after = p[end : end + 2]
+    if before.isdigit():
+        return True
+    if q[0].isdigit():
+        if before in ".," and before2.isdigit():
+            return True
+        if brackets and before and before in _OPENERS:
+            return True
+    if q[-1].isdigit() and after:
+        if after[0].isdigit() or (after[0] in ".," and after[1:].isdigit()):
+            return True
+        if brackets and after[0] == ")":
+            return True
+    return False
 
 
 def _numeric_token_on_page(tok: str, page: str) -> bool:
-    return re.search(rf"(?<!\d){re.escape(tok)}(?!\d)", page) is not None
+    for m in re.finditer(re.escape(tok), page):
+        if not _cut(tok, page, m.start(), brackets=False):
+            return True
+    return False
 
 
 def _found_exact(q: str, p: str) -> bool:
     """q occurs in p without being cut out of a longer number."""
     start = p.find(q)
     while start != -1:
-        end = start + len(q)
-        before = p[start - 1] if start else ""
-        after = p[end : end + 2]
-        glued = before.isdigit() or (
-            bool(after) and (after[0].isdigit() or (after[0] in ".," and after[1:].isdigit()))
-        )
-        if not glued:
+        if not _cut(q, p, start, brackets=True):
             return True
         start = p.find(q, start + 1)
     return False
@@ -130,7 +159,7 @@ def quote_on_page(quote: str, page_text: str, *, ocr: bool = False) -> bool:
     if not ocr:
         if _found_exact(q, p):
             return True
-        return _found_exact(q, normalise_text(re.sub(r"-\s*\n\s*", "", page_text)))
+        return _found_exact(q, normalise_text(_HYPHEN_BREAK.sub("", page_text)))
     numeric: list[str] = []
     words: list[str] = []
     for tok in q.split():
@@ -189,6 +218,21 @@ def _date_in_quote(value: str, quote: str) -> bool:
     return False
 
 
+def _text_in_quote(value: str, quote: str) -> bool:
+    """Normalised value at token boundaries (not glued to a word char, + or -) inside the quote.
+    A value of 1-2 characters (a rating such as "A") must also match case exactly."""
+    v = normalise_text(value)
+    if not v:
+        return False
+    flags = 0
+    if len(v) <= 2:
+        v = " ".join(unicodedata.normalize("NFKC", value).translate(_TRANSLATE).split())
+        q = " ".join(unicodedata.normalize("NFKC", quote).translate(_TRANSLATE).split())
+    else:
+        q = normalise_text(quote)
+    return re.search(rf"(?<![\w+\-]){re.escape(v)}(?![\w+\-])", q, flags) is not None
+
+
 def value_in_quote(value: str, unit: Unit, quote: str, scale: Scale = "none") -> bool:
     """Gate 2. Numeric: value equals some number in the quote after scaling, exactly.
     Date: day, month and year all present. Text: normalised substring."""
@@ -197,4 +241,4 @@ def value_in_quote(value: str, unit: Unit, quote: str, scale: Scale = "none") ->
         return any(to_canonical(n, scale, unit) == target for n in parse_numbers(quote))
     if unit is Unit.date:
         return _date_in_quote(value, quote)
-    return normalise_text(value) in normalise_text(quote)
+    return _text_in_quote(value, quote)

@@ -141,3 +141,38 @@ def test_currency_prefix_without_space():
     assert parse_numbers("(Rs.700)") == [Decimal(-700)]
     assert parse_numbers("15.10.2026") == []
     assert parse_numbers(".5") == []
+
+
+def test_gate1_cut_numbers_rejected():
+    assert not quote_on_page("5 per cent", "margin 2.5 per cent")
+    assert not quote_on_page("500.25 crore", "total 1,500.25 crore")
+    assert not quote_on_page("3,000.10) million", "loss (3,000.10) million")
+    assert not quote_on_page("5 crore", "loss -5 crore")
+    assert not quote_on_page("loss 3,000.10", "loss 3,000.10) million")
+    assert quote_on_page("(3,000.10) million", "loss (3,000.10) million")
+    assert quote_on_page("5 per cent", "margin 5 per cent")
+
+
+def test_parse_numbers_unbalanced_brackets_ambiguous():
+    assert parse_numbers("3,000.10)") == []
+    assert parse_numbers("(3,000.10") == []
+    assert parse_numbers("(3,000.10)") == [Decimal("-3000.10")]
+
+
+def test_gate2_text_token_boundaries():
+    assert not value_in_quote("BBB", Unit.text, "BBB+/Stable")
+    assert value_in_quote("BBB+", Unit.text, "rating of BBB+/Stable")
+    assert not value_in_quote("A", Unit.text, "a long term rating")
+    assert value_in_quote("A", Unit.text, "rated A (stable)")
+    assert value_in_quote("Crisil Ratings Limited", Unit.text, "by Crisil Ratings Limited. A x")
+
+
+def test_hyphen_retry_keeps_table_dashes():
+    assert not quote_on_page("Revenue 12.5", "Revenue\n-\n12.5")
+    assert quote_on_page("investment plan", "the inves-\ntment plan")
+
+
+def test_ocr_numeric_tokens_whole():
+    assert not quote_on_page("total 500.25 crore", "total 1,500.25 crore", ocr=True)
+    assert not quote_on_page("margin 5 per cent", "margin 2.5 per cent", ocr=True)
+    assert quote_on_page("total 500.25 crore", "total 500.25 crore", ocr=True)
