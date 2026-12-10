@@ -242,3 +242,9 @@ def value_in_quote(value: str, unit: Unit, quote: str, scale: Scale = "none") ->
     if unit is Unit.date:
         return _date_in_quote(value, quote)
     return _text_in_quote(value, quote)
+
+
+def ocr_engines_agree(value: str, unit: Unit, scale: Scale, text_b: str) -> bool:
+    """Dual-reading check: the second OCR engine's text must also contain the value, with
+    exactly the same exactness as gate 2 (no fuzzy matching of numbers)."""
+    return value_in_quote(value, unit, text_b, scale)

@@ -10,6 +10,7 @@ from saakshya.audit import append_event
 from saakshya.domain import DocType, ParseStatus
 from saakshya.models import Document
 from saakshya.parse.ocr import ocr_image
+from saakshya.parse.ocr_rapid import rapid_ocr_image
 from saakshya.parse.pdf import parse_document
 from saakshya.parse.sections import build_section_map
 from saakshya.settings import Settings
@@ -98,7 +99,7 @@ def _run(session: Session, settings: Settings, document_id: int) -> None:
         return
     session.commit()  # parse_document requires a clean session
     try:
-        parse_document(session, settings, doc, ocr=ocr_image)
+        parse_document(session, settings, doc, ocr=ocr_image, ocr_b=rapid_ocr_image)
     except Exception as exc:
         logger.exception("Ingest job failed for document %s (parse)", document_id)
         _record_failure(session, document_id, "parse_failed", exc)

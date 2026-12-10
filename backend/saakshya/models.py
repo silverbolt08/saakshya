@@ -87,6 +87,8 @@ class Page(Base):
     words_json: Mapped[str] = mapped_column(Text, default="[]")
     is_scanned: Mapped[bool] = mapped_column(Boolean, default=False)
     ocr_confidence: Mapped[float | None] = mapped_column(Float)
+    ocr_b_text: Mapped[str] = mapped_column(Text, default="")
+    ocr_b_confidence: Mapped[float | None] = mapped_column(Float)
     printed_page_no: Mapped[int | None] = mapped_column(Integer)
     image_path: Mapped[str] = mapped_column(String(1000), default="")
 

@@ -36,6 +36,7 @@ def parse_document(
     settings: Settings,
     document: Document,
     ocr: Callable[[Path], OcrResult] | None = None,
+    ocr_b: Callable[[Path], OcrResult] | None = None,
 ) -> list[Page]:
     """Parse a PDF into Page rows; never raises for parse failures.
 
@@ -47,7 +48,7 @@ def parse_document(
     doc_id, storage_path = document.id, document.storage_path
     session.commit()  # end any read transaction before the slow, DB-free extraction
     try:
-        pages, page_count = _extract(settings, doc_id, storage_path, ocr)
+        pages, page_count = _extract(settings, doc_id, storage_path, ocr, ocr_b)
         session.execute(delete(Page).where(Page.document_id == doc_id))
         session.add_all(pages)
         document.page_count = page_count
@@ -87,6 +88,7 @@ def _extract(
     doc_id: int,
     storage_path: str,
     ocr: Callable[[Path], OcrResult] | None,
+    ocr_b: Callable[[Path], OcrResult] | None = None,
 ) -> tuple[list[Page], int]:
     """Render, read and OCR every page into transient Page rows. No database access."""
     img_dir = settings.storage_dir / "pages" / str(doc_id)
@@ -107,11 +109,15 @@ def _extract(
             src.get_pixmap(dpi=RENDER_DPI).save(str(image_path))
             is_scanned = len(text.strip()) < SCANNED_TEXT_THRESHOLD
             confidence: float | None = None
+            text_b, confidence_b = "", None
             if is_scanned and ocr is not None:
                 result = ocr(image_path)
                 text = result.text
                 words = _scale_words(result.words, 72 / RENDER_DPI)
                 confidence = result.mean_confidence
+                if ocr_b is not None:
+                    result_b = ocr_b(image_path)
+                    text_b, confidence_b = result_b.text, result_b.mean_confidence
             pages.append(
                 Page(
                     document_id=doc_id,
@@ -122,6 +128,8 @@ def _extract(
                     words_json=json.dumps([w.model_dump() for w in words]),
                     is_scanned=is_scanned,
                     ocr_confidence=confidence,
+                    ocr_b_text=text_b,
+                    ocr_b_confidence=confidence_b,
                     image_path=settings.storage_rel(image_path),
                 )
             )
