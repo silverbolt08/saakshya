@@ -76,7 +76,16 @@ from saakshya.extract.tables import (
 )
 from saakshya.models import FieldCandidate, Page
 from saakshya.parse.types import WordBox
-from saakshya.verify.gates import normalise_text, parse_numbers, quote_on_page, to_canonical
+from saakshya.verify.gates import (
+    _DMY_NAME,
+    _DMY_NUM,
+    _MDY_NAME,
+    _month_from_word,
+    normalise_text,
+    parse_numbers,
+    quote_on_page,
+    to_canonical,
+)
 
 Result = Literal["pass", "fail", "n/a"]
 LONG_QUOTE = 400  # characters: a longer quote is a paragraph, which cannot locate a row
@@ -639,6 +648,66 @@ def _dirty_text_value(
     return None
 
 
+def _dates_in(norm: str) -> list[tuple[int, int, tuple[int, int, int]]]:
+    """(start, end, (year, month, day)) of each calendar date in a normalised quote, in order;
+    a date matched by two patterns counts once."""
+    found: list[tuple[int, int, tuple[int, int, int]]] = []
+    for rx, order in ((_DMY_NAME, "dmy"), (_MDY_NAME, "mdy"), (_DMY_NUM, "num")):
+        for m in rx.finditer(norm):
+            if order == "dmy":
+                key = (int(m[3]), _month_from_word(m[2]), int(m[1]))
+            elif order == "mdy":
+                key = (int(m[3]), _month_from_word(m[1]), int(m[2]))
+            else:
+                key = (int(m[3]), int(m[2]), int(m[1]))
+            if key[1] is not None:
+                found.append((m.start(), m.end(), key))  # type: ignore[arg-type]
+    found.sort()
+    out: list[tuple[int, int, tuple[int, int, int]]] = []
+    for f in found:
+        if not out or f[0] >= out[-1][1]:
+            out.append(f)
+    return out
+
+
+def _without_other_senses_same_length(t: str, patterns: list[str]) -> str:
+    for x in getattr(patterns, "excludes", ()):
+        t = re.sub(rf"(?<!\w)(?:{x})(?!\w)", lambda m: " " * len(m[0]), t)
+    return t
+
+
+def _date_row_check(candidate: FieldCandidate, patterns: list[str]) -> tuple[Result, str]:
+    """A date value needs the same row discipline as a text value: a short quote that names the
+    field (or a row label verified on the page), and the value's date must be the quote's only
+    date or the first one after the field's last mention."""
+    quote = candidate.quote or ""
+    if len(quote) > TEXT_QUOTE_MAX:
+        return "fail", f"{len(quote)}-character quote for a date field"
+    if not (_names_field(quote, patterns) or _names_field(candidate.row_label, patterns)):
+        return "fail", "neither the quote nor the row label names the field"
+    norm = _without_other_senses_same_length(normalise_text(quote), patterns)
+    dates = _dates_in(norm)
+    try:
+        y, mth, d = (int(x) for x in (candidate.value or "").split("-"))
+    except ValueError:
+        return "fail", f"value {candidate.value!r} is not an ISO date"
+    value = (y, mth, d)
+    if not any(k == value for _, _, k in dates):
+        return "fail", "the value's date is not in the quote"
+    if len({k for _, _, k in dates}) == 1:
+        return "pass", "the quote holds only this date and names the field"
+    last = -1
+    for p in patterns:
+        for m in re.finditer(rf"(?<!\w)(?:{p})(?!\w)", norm):
+            last = max(last, m.end())
+    if last < 0:
+        return "fail", "several dates in the quote and the field's label is not among them"
+    after = [k for st, _, k in dates if st >= last]
+    if after and after[0] == value:
+        return "pass", "the value is the first date after the field's label"
+    return "fail", "the value is not the first date after the field's label"
+
+
 def gate3(candidate: FieldCandidate, page: Page | None, spec: FieldSpec) -> GateResult:
     """Right row, right period column, right unit (see the module docstring)."""
     if page is None:
@@ -666,6 +735,9 @@ def gate3(candidate: FieldCandidate, page: Page | None, spec: FieldSpec) -> Gate
                 checks.append(
                     ("row", "fail", "neither the quote nor the row label names the field")
                 )
+        elif spec.unit is Unit.date:
+            res, why = _date_row_check(candidate, patterns)
+            checks.append(("row", res, why))
         else:
             checks.append(("row", "n/a", f"{spec.unit.value} field"))
         if periodic and candidate.period is not None:

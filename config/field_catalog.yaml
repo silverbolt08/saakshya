@@ -39,6 +39,10 @@ fields:
 
 - id: issuer.incorporation_date
   label: Date of incorporation
+  aliases:
+  - Originally incorporated
+  - Incorporated on
+  - Incorporated as
   category: issuer
   unit: date
   periods: point_in_time
@@ -499,6 +503,9 @@ fields:
 
 - id: issue.bid_open_date
   label: Bid/offer opening date
+  aliases:
+  - Bid/Offer Opens On
+  - Bid/Offer Opening Date
   category: issue
   unit: date
   periods: point_in_time
@@ -517,6 +524,9 @@ fields:
 
 - id: issue.bid_close_date
   label: Bid/offer closing date
+  aliases:
+  - Bid/Offer Closes On
+  - Bid/Offer Closing Date
   category: issue
   unit: date
   periods: point_in_time
@@ -535,6 +545,8 @@ fields:
 
 - id: issue.anchor_bid_date
   label: Anchor bidding date
+  aliases:
+  - Anchor Investor Bidding Date
   category: issue
   unit: date
   periods: point_in_time
@@ -552,6 +564,8 @@ fields:
 
 - id: issue.allotment_date
   label: Allotment date
+  aliases:
+  - Basis of Allotment
   category: issue
   unit: date
   periods: point_in_time
@@ -568,6 +582,8 @@ fields:
 
 - id: issue.listing_date
   label: Listing date
+  aliases:
+  - Commencement of trading
   category: issue
   unit: date
   periods: point_in_time
@@ -1718,6 +1734,8 @@ fields:
 
 - id: anchor.lock_in_50pct_date
   label: Anchor 50% lock-in end date
+  aliases:
+  - 50% lock-in
   category: anchor
   unit: date
   periods: point_in_time
@@ -1732,6 +1750,8 @@ fields:
 
 - id: anchor.lock_in_remaining_date
   label: Anchor remaining lock-in end date
+  aliases:
+  - Remaining lock-in
   category: anchor
   unit: date
   periods: point_in_time

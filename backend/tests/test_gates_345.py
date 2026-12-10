@@ -240,13 +240,74 @@ def test_gate3_point_in_time_amount_checks_the_page_unit():
     assert gate3(cand(spec.id, None, "1145642", "million", quote=q), page, spec).result == "fail"
 
 
-@pytest.mark.parametrize("field_id", ["issue.bid_open_date", "issue.issue_type"])
-def test_gate3_text_and_date_fields_are_not_applicable(field_id):
-    spec = CATALOG.get(field_id)
-    page = _page(_lines(["BID/OFFER OPENS ON Wednesday, October 15, 2026", "Offer for Sale"]))
-    value = "2026-10-15" if spec.unit is Unit.date else "Offer for Sale"
-    c = cand(field_id, None, value, quote="Offer for Sale")
+def test_gate3_text_field_without_llm_extractor_is_not_applicable():
+    spec = CATALOG.get("issue.issue_type")
+    page = _page(_lines(["Offer for Sale"]))
+    c = cand(spec.id, None, "Offer for Sale", quote="Offer for Sale")
     assert gate3(c, page, spec).result == "n/a"
+
+
+def _date_gate(field_id, value, quote, extractor="llm:x", row_label=None):
+    spec = CATALOG.get(field_id)
+    page = _page(_lines([quote]))
+    c = cand(field_id, None, value, quote=quote, extractor=extractor, row_label=row_label)
+    return gate3(c, page, spec)
+
+
+def test_gate3_date_name_change_certificate_is_not_the_incorporation_date():
+    q = "pursuant to a certificate of incorporation dated August 14, 2008 issued by the RoC"
+    assert _date_gate("issuer.incorporation_date", "2008-08-14", q).result == "fail"
+
+
+def test_gate3_date_correct_incorporation_quote_passes():
+    q = "Our Company was originally incorporated as Tonbo Pvt Ltd on December 18, 2003 at Delhi"
+    assert _date_gate("issuer.incorporation_date", "2003-12-18", q).result == "pass"
+
+
+@pytest.mark.parametrize(
+    ("field_id", "value", "quote"),
+    [
+        ("issue.bid_open_date", "2026-10-15", "BID/ OFFER OPENS ON(1) Thursday, October 15, 2026"),
+        ("issue.bid_close_date", "2026-10-19", "BID/ OFFER CLOSES ON(2)(3) Monday, October 19, 2026"),
+        ("issue.anchor_bid_date", "2026-10-14",
+         ("The Anchor Investor Bidding Date will be one Working Day prior to the Bid/Offer "
+          "Opening Date, i.e., Wednesday, October 14, 2026.")),
+        ("issue.allotment_date", "2026-10-21",
+         ("Finalisation of Basis of Allotment with the Designated Stock Exchange On or about "
+          "Wednesday, October 21, 2026")),
+        ("issue.listing_date", "2026-10-23",
+         ("Commencement of trading of the Equity Shares on the Stock Exchanges On or about "
+          "Friday, October 23, 2026")),
+    ],
+)  # fmt: skip
+def test_gate3_real_offer_date_quotes_pass_for_rule_and_llm(field_id, value, quote):
+    for ex in ("rule:offer_dates", "llm:x"):
+        assert _date_gate(field_id, value, quote, ex).result == "pass", (field_id, ex)
+
+
+def test_gate3_date_value_must_follow_the_label_when_the_quote_has_two_dates():
+    q = "Remaining lock-in: 50% until November 19, 2026, the rest until January 18, 2027"
+    r = _date_gate("anchor.lock_in_remaining_date", "2027-01-18", q)
+    assert r.result == "fail"
+    q2 = "50% until November 19, 2026; remaining lock-in ends on January 18, 2027"
+    assert _date_gate("anchor.lock_in_remaining_date", "2027-01-18", q2).result == "pass"
+
+
+def test_gate3_date_long_quote_or_unnamed_field_fails():
+    spec = "issue.bid_open_date"
+    assert _date_gate(spec, "2026-10-15", "Opens on October 15, 2026").result == "fail"
+    long_q = "Bid/Offer Opens On October 15, 2026 " + "x " * 120
+    assert _date_gate(spec, "2026-10-15", long_q).result == "fail"
+
+
+def test_gate3_date_row_label_on_the_page_names_the_field():
+    q = "Thursday, October 15, 2026"
+    page = _page(_lines(["Bid/Offer Opens On", q]))
+    spec = CATALOG.get("issue.bid_open_date")
+    c = cand(spec.id, None, "2026-10-15", quote=q, extractor="llm:x", row_label="Bid/Offer Opens On")
+    assert gate3(c, page, spec).result == "pass"
+    c2 = cand(spec.id, None, "2026-10-15", quote=q, extractor="llm:x", row_label="Bid/Offer Opens On")
+    assert gate3(c2, _page(_lines([q])), spec).result == "fail"
 
 
 def test_gate3_percent_field_skips_the_unit_check():
