@@ -1,0 +1,220 @@
+from dataclasses import replace
+from datetime import UTC, date, datetime
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from saakshya.analyse.cme import CmeInputs, cme_values
+from saakshya.analyse.facts import Fact
+from saakshya.analyse.metrics import load_metrics
+from saakshya.analyse.policy import (
+    CaseAnalysisConfig,
+    analyse_policy,
+    load_case_config,
+)
+from saakshya.catalog import load_field_catalog
+from saakshya.policy.rules import load_policy_rules
+
+ROOT = Path(__file__).resolve().parents[2]
+CONFIG = ROOT / "config"
+CASE = ROOT / "data" / "cases" / "tonbo"
+CATALOG = load_field_catalog(CONFIG / "field_catalog.yaml", CONFIG / "rhp_sections.yaml")
+SPECS = load_metrics(CONFIG / "metrics.yaml", CATALOG)
+RULES = load_policy_rules(CONFIG / "policy_rules.yaml", CASE, CONFIG)
+PERIODS = ["Q1FY2027", "FY2026", "FY2025", "FY2024"]
+AS_OF = datetime(2026, 10, 14, 12, tzinfo=UTC)
+CFG = CaseAnalysisConfig(
+    cme_issuer_label="Tonbo",
+    bank_industry="Defence & Aerospace Electronics",
+    industry_mapping_confirmed_by="Risk Management (synthetic)",
+    rating_licence_cleared=False,
+)
+CME = CmeInputs(
+    as_on=date(2026, 9, 30),
+    issuer_existing_holding=Decimal(0),
+    issuer_utilised=Decimal(0),
+    industry_exposure_existing=Decimal(38),
+    annual_ipo_utilised=Decimal(212),
+    equity_cme_utilised=Decimal(742),
+    limits={"IP/EQ/4.4.2": Decimal(300), "IP/EQ/4.4.3": Decimal(1000), "IP/EQ/4.4.1": Decimal(25)},
+    confirmed={"issuer_existing_holding": True},
+)
+
+
+def fact(fid, period, value, status="OK"):
+    unit = CATALOG.get(fid).unit
+    if status in ("MISSING", "CONFLICT", "INADMISSIBLE"):
+        return Fact(fid, period, status, None, unit)
+    return Fact(fid, period, status, str(value), unit, document_id=1, page_no=10)
+
+
+def base_facts(over=None):
+    fs = {
+        ("issue.price_band_upper", None): "500",
+        ("issue.post_issue_share_capital", None): "50000000",
+        ("issuer.promoter_group_holding_post_issue", None): "60",
+        ("rating.rating", None): "BBB+",
+        ("rating.rating_outlook", None): "Stable",
+        ("rating.rating_agency", None): "Crisil",
+        ("financial.pat", "FY2026"): "80",
+        ("financial.pat", "FY2025"): "70",
+        ("financial.pat", "FY2024"): "68.543",
+        ("financial.pat", "Q1FY2027"): "-17.737",
+    }
+    fs.update(over or {})
+    return [
+        fact(k[0], k[1], v)
+        if not isinstance(v, str) or not v.startswith("!")
+        else fact(k[0], k[1], None, v[1:])
+        for k, v in fs.items()
+    ]
+
+
+def run(facts=None, bid="10", cme=CME, cfg=CFG, rules=RULES, as_of=AS_OF):
+    return analyse_policy(
+        rules, SPECS, facts if facts is not None else base_facts(), PERIODS, cme,
+        None if bid is None else Decimal(bid), cfg, as_of,
+    )  # fmt: skip
+
+
+def by(rep):
+    return {r.rule_id: r for r in rep.results}
+
+
+def test_demo_bid_15_fails_4_3_1():
+    r = by(run(bid="15"))["IP/EQ/4.3.1"]
+    assert r.status == "FAIL"
+    assert "38 + bid 15" in " ".join(r.reasons)
+    assert r.near_limit is False
+
+
+def test_demo_bid_10_passes_with_near_limit():
+    r = by(run(bid="10"))["IP/EQ/4.3.1"]
+    assert r.status == "PASS" and r.near_limit is True
+    assert r.measure_display == "48.00" and r.threshold == "50"
+
+
+def test_missing_input_manual_review():
+    facts = base_facts({("issue.price_band_upper", None): "!MISSING"})
+    rep = run(facts)
+    r = by(rep)
+    for rid in ("IP/EQ/4.2.2", "IP/EQ/4.2.5"):
+        assert r[rid].status == "MANUAL_REVIEW"
+        assert "issue.price_band_upper" in " ".join(r[rid].reasons)
+    assert rep.conclusion == "BLOCKED"
+
+
+def test_conflict_input_manual_review():
+    facts = base_facts({("issue.price_band_upper", None): "!CONFLICT"})
+    rep = run(facts)
+    r = by(rep)["IP/EQ/4.2.2"]
+    assert r.status == "MANUAL_REVIEW" and "conflict" in " ".join(r.reasons)
+    assert rep.conclusion == "BLOCKED"
+
+
+def test_review_input_manual_review():
+    facts = [
+        replace(f, status="REVIEW") if f.field_id == "issue.price_band_upper" else f
+        for f in base_facts()
+    ]
+    assert by(run(facts))["IP/EQ/4.2.2"].status == "MANUAL_REVIEW"
+
+
+def test_profitability_three_fy_pass_and_interim_loss_flag():
+    rep = run()
+    assert by(rep)["IP/EQ/4.2.3"].status == "PASS"
+    assert "Q1FY2027" in rep.interim_loss and "-17.74" in rep.interim_loss
+
+
+def test_profitability_loss_year_fails_and_short_history_reviews():
+    r = by(run(base_facts({("financial.pat", "FY2025"): "-1"})))["IP/EQ/4.2.3"]
+    assert r.status == "FAIL"
+    facts = [f for f in base_facts() if (f.field_id, f.period) != ("financial.pat", "FY2024")]
+    assert by(run(facts))["IP/EQ/4.2.3"].status == "MANUAL_REVIEW"
+
+
+def test_rating_licence_not_cleared_manual_review():
+    r = by(run())["IP/EQ/4.2.1"]
+    assert r.status == "MANUAL_REVIEW"
+    assert "rating licence not cleared" in r.reasons
+
+
+@pytest.mark.parametrize(
+    ("grade", "outlook", "want"),
+    [("BBB-", "Stable", "PASS"), ("BB+", "Stable", "FAIL"), ("BBB+", "Negative", "FAIL"),
+     ("AA+", "Stable", "PASS"), ("Crisil BBB+/Stable", "Stable", "PASS")],
+)  # fmt: skip
+def test_rating_scale(grade, outlook, want):
+    cfg = CFG.model_copy(update={"rating_licence_cleared": True})
+    facts = base_facts({("rating.rating", None): grade, ("rating.rating_outlook", None): outlook})
+    assert by(run(facts, cfg=cfg))["IP/EQ/4.2.1"].status == want
+
+
+def test_rating_missing_or_unparseable_reviews():
+    cfg = CFG.model_copy(update={"rating_licence_cleared": True})
+    r = by(run(base_facts({("rating.rating", None): "!MISSING"}), cfg=cfg))["IP/EQ/4.2.1"]
+    assert r.status == "MANUAL_REVIEW" and "no rating" in r.reasons
+    r = by(run(base_facts({("rating.rating", None): "unrated"}), cfg=cfg))["IP/EQ/4.2.1"]
+    assert "rating not parseable" in r.reasons
+    r = by(run(base_facts({("rating.rating", None): "A downgrade"}), cfg=cfg))["IP/EQ/4.2.1"]
+    assert "rating not parseable" in r.reasons
+
+
+def test_stop_loss_conditional():
+    r = by(run())["IP/EQ/5.1.1"]
+    assert r.status == "CONDITIONAL"
+    assert r.measure_display == "475.00"  # 500 * (1 - 5/100)
+
+
+def test_unconfirmed_industry_mapping():
+    cfg = CFG.model_copy(update={"industry_mapping_confirmed_by": None})
+    assert by(run(cfg=cfg))["IP/EQ/4.3.1"].status == "MANUAL_REVIEW"
+
+
+def test_cme_limit_mismatch():
+    cme = replace(CME, limits={**CME.limits, "IP/EQ/4.4.2": Decimal(250)})
+    r = by(run(cme=cme))["IP/EQ/4.4.2"]
+    assert r.status == "MANUAL_REVIEW"
+    assert "CME limit differs from policy" in " ".join(r.reasons)
+
+
+def test_unconfirmed_issuer_holding_blocks_4_2_5():
+    cme = replace(CME, issuer_existing_holding=None, confirmed={"issuer_existing_holding": False})
+    r = by(run(cme=cme))["IP/EQ/4.2.5"]
+    assert r.status == "MANUAL_REVIEW"
+    assert "not confirmed" in " ".join(r.reasons)
+    assert "issuer_existing_holding" not in cme_values(cme)
+
+
+def test_effective_date_after_as_of_blocks_all():
+    rep = run(as_of=datetime(2026, 3, 1, tzinfo=UTC))
+    assert {r.status for r in rep.results} == {"MANUAL_REVIEW"}
+    assert rep.conclusion == "BLOCKED"
+
+
+def test_no_bid_blocks_bid_dependent_rules():
+    r = by(run(bid=None))
+    assert r["IP/EQ/4.3.1"].status == "MANUAL_REVIEW"
+    assert r["IP/EQ/4.2.4"].status == "PASS"
+
+
+def test_conclusion_values():
+    cleared = CFG.model_copy(update={"rating_licence_cleared": True})
+    ok = run(bid="10", cfg=cleared)
+    assert ok.conclusion == "CLEAR" and ok.provisional is True
+    assert {r.status for r in ok.results} <= {"PASS", "CONDITIONAL"}
+    breach = run(bid="15", cfg=cleared)
+    assert breach.conclusion == "BREACH"
+    assert any("IP/EQ/4.3.1 FAIL" in x for x in breach.reasons)
+    blocked = run(bid="15")  # licence not cleared -> 4.2.1 MANUAL_REVIEW, plus the FAIL
+    assert blocked.conclusion == "BLOCKED"
+    assert any("IP/EQ/4.3.1 FAIL" in x for x in blocked.reasons)
+    signed = RULES.model_copy(update={"signed_off_by": "R", "signed_off_at": date(2026, 4, 1)})
+    assert run(bid="10", cfg=cleared, rules=signed).provisional is False
+
+
+def test_load_case_config():
+    c = load_case_config(CASE / "analysis.yaml")
+    assert c.cme_issuer_label == "Tonbo" and c.rating_licence_cleared is False
+    assert c.industry_mapping_confirmed_by

@@ -13,6 +13,7 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from saakshya.analyse.metrics import load_metrics
 from saakshya.catalog import load_field_catalog
 from saakshya.domain import Unit
 from saakshya.verify.gates import normalise_text
@@ -34,6 +35,7 @@ class PolicyRule(BaseModel):
     clause_text: str
     inputs: list[str] = Field(min_length=1)
     comparator: Comparator
+    measure: str | None = None  # a catalog field id, or metric.<id>; the value the rule tests
     threshold: str | None = None  # decimal string, or a rating such as "BBB-"
     unit: Unit
     manual_review_when: list[str] = Field(default_factory=list)
@@ -98,8 +100,18 @@ def load_policy_rules(
     catalog_ids = load_field_catalog(
         config_dir / "field_catalog.yaml", config_dir / "rhp_sections.yaml"
     ).ids()
+    metric_ids = {
+        m.id for m in load_metrics(config_dir / "metrics.yaml", load_field_catalog(
+            config_dir / "field_catalog.yaml", config_dir / "rhp_sections.yaml"))
+    }
     problems: list[str] = []
     for r in rs.rules:
+        if r.measure is not None:
+            if r.measure.startswith("metric."):
+                if r.measure[len("metric."):] not in metric_ids:
+                    problems.append(f"{r.id}: unknown measure {r.measure!r}")
+            elif r.measure not in catalog_ids:
+                problems.append(f"{r.id}: unknown measure {r.measure!r}")
         clause = normalise_text(r.clause_text.replace("**", ""))
         if clause not in bodies:
             problems.append(

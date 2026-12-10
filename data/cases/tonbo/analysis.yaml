@@ -1,0 +1,6 @@
+# Analysis settings for this case. The CME data is fictional; the confirmation below is a
+# fictional stand-in for Risk Management's sign-off so the prototype can show the 4.3.1 test.
+cme_issuer_label: "Tonbo"
+bank_industry: "Defence & Aerospace Electronics"
+industry_mapping_confirmed_by: "Risk Management (synthetic)"
+rating_licence_cleared: false

@@ -23,6 +23,7 @@ rules:
       rating on watch, or with a Negative or Developing outlook, does not satisfy this clause.
     inputs: [rating.rating, rating.rating_outlook, rating.rating_agency]
     comparator: rating_at_least
+    measure: rating.rating
     threshold: "BBB-"
     unit: text
     manual_review_when:
@@ -45,6 +46,7 @@ rules:
       offer documents, and the working must be shown in the note.
     inputs: [issue.price_band_upper, issue.post_issue_share_capital]
     comparator: ">="
+    measure: metric.market_cap_at_upper
     threshold: "2000"
     unit: INR_crore
 
@@ -57,6 +59,7 @@ rules:
       PAT is exactly zero does not satisfy this clause.
     inputs: [financial.pat]
     comparator: all_positive
+    measure: financial.pat
     unit: INR_crore
     manual_review_when: ["fewer than three complete restated financial years available"]
     judgement_call: >-
@@ -72,6 +75,7 @@ rules:
       The post-issue free float must be at least 10% of the post-issue paid-up equity capital.
     inputs: [metric.free_float_pct]
     comparator: ">="
+    measure: metric.free_float_pct
     threshold: "10"
     unit: percent
 
@@ -86,6 +90,7 @@ rules:
       - proposal.bid_amount
       - issue.market_capitalisation_at_upper
     comparator: "<"
+    measure: metric.bank_holding_pct
     threshold: "1"
     unit: percent
     manual_review_when:
@@ -102,6 +107,7 @@ rules:
       Risk Management Department to the Bank's internal industry taxonomy.
     inputs: [cme.industry_exposure_existing, proposal.bid_amount]
     comparator: "<="
+    measure: metric.industry_exposure_after_bid
     threshold: "50"
     unit: INR_crore
     manual_review_when:
@@ -120,6 +126,7 @@ rules:
       The Bank's aggregate IPO investment in any single issuer must not exceed ₹25 crore.
     inputs: [cme.issuer_utilised, proposal.bid_amount]
     comparator: "<="
+    measure: metric.issuer_exposure_after_bid
     threshold: "25"
     unit: INR_crore
 
@@ -132,6 +139,7 @@ rules:
       financial year, and an investment is counted in the year of allotment.
     inputs: [cme.annual_ipo_utilised, proposal.bid_amount]
     comparator: "<="
+    measure: metric.annual_ipo_after_bid
     threshold: "300"
     unit: INR_crore
 
@@ -144,6 +152,7 @@ rules:
       as reported by the Risk Management Department, after adding the proposed investment.
     inputs: [cme.equity_cme_utilised, proposal.bid_amount]
     comparator: "<="
+    measure: metric.equity_cme_after_bid
     threshold: "1000"
     unit: INR_crore
 
@@ -158,6 +167,7 @@ rules:
       exit or to hold.
     inputs: [metric.stop_loss_level]
     comparator: monitor
+    measure: metric.stop_loss_level
     threshold: "5"
     unit: percent
     conditional_when:
