@@ -87,7 +87,37 @@ def _spec(sections, doc_types):
 
 def test_route_pages(session, case, docs):
     rhp, pol = docs
-    assert route_pages(session, case.id, _spec(["risk", "capital"], ["rhp"])) == [
-        PageRef(rhp.id, 3), PageRef(rhp.id, 4)]
-    assert route_pages(session, case.id, _spec([], ["investment_policy"])) == [
-        PageRef(pol.id, 1), PageRef(pol.id, 2)]
+    r = route_pages(session, case.id, _spec(["risk", "capital"], ["rhp"]))
+    assert r.pages == [PageRef(rhp.id, 3), PageRef(rhp.id, 4)] and r.missing_sections == []
+    r = route_pages(session, case.id, _spec([], ["investment_policy"]))
+    assert r.pages == [PageRef(pol.id, 1), PageRef(pol.id, 2)]
+
+
+def test_route_pages_reports_missing_sections(session, case, docs):
+    rhp, _ = docs
+    r = route_pages(session, case.id, _spec(["nope"], ["rhp"]))
+    assert r.pages == [] and r.missing_sections == ["nope"]
+    r = route_pages(session, case.id, _spec(["risk", "nope"], ["rhp"]))
+    assert r.pages == [PageRef(rhp.id, 3)] and r.missing_sections == ["nope"]
+
+
+def test_devanagari_tokens():
+    from saakshya.index.page_index import tokenise
+
+    assert tokenise("मूल्य आईपीओ") == ["मूल्य", "आईपीओ"]
+
+
+def test_stopword_only_overlap_not_returned(session, case):
+    d = _doc(session, case, DocType.rhp, ["of the and", "quantum"])
+    session.commit()
+    idx = PageIndex.build(session, case.id)
+    assert idx.search("of quantum")[0].ref == PageRef(d.id, 2)
+    assert [h.ref for h in idx.search("of")] == []
+
+
+def test_number_stripping_only_for_grouping():
+    from saakshya.index.page_index import tokenise
+
+    assert "23" not in tokenise("2,3")
+    assert "12174046" in tokenise("12,174,046")
+    assert "12174046" in tokenise("1,21,74,046")

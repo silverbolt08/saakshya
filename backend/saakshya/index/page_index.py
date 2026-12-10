@@ -18,13 +18,22 @@ from saakshya.domain import DocType, ParseStatus
 from saakshya.models import Document, Page, SectionSpan
 from saakshya.verify.gates import normalise_text
 
-_TOKEN_RE = re.compile(r"\w+(?:[,.]\w+)*")
+_W = "\\w\u0900-\u097f"  # \w misses Devanagari combining marks
+_TOKEN_RE = re.compile(rf"[{_W}]+(?:[,.][{_W}]+)*")
+_GROUPED_NUM_RE = re.compile(r"^\d{1,3}(,\d{2,3})+(\.\d+)?$")
+_STOPWORDS = frozenset(["of", "the", "and", "in", "to", "for", "a", "an", "on", "by", "as", "at", "is", "or", "with"])
 
 
 @dataclass(frozen=True)
 class PageRef:
     document_id: int
     page_no: int
+
+
+@dataclass(frozen=True)
+class RouteResult:
+    pages: list[PageRef]
+    missing_sections: list[str]
 
 
 @dataclass(frozen=True)
@@ -39,7 +48,7 @@ def tokenise(text: str) -> list[str]:
     out: list[str] = []
     for tok in _TOKEN_RE.findall(normalise_text(text)):
         out.append(tok)
-        if "," in tok:
+        if _GROUPED_NUM_RE.match(tok):
             out.append(tok.replace(",", ""))
     return out
 
@@ -94,7 +103,9 @@ class PageIndex:
         pages: set[PageRef] | None = None,
         k: int = 8,
     ) -> list[PageHit]:
-        q = tokenise(query)
+        """Rank pages by BM25. Scores are relative, not thresholds. English stopwords are
+        dropped from the query only; a page must share at least one remaining token."""
+        q = [t for t in tokenise(query) if t not in _STOPWORDS]
         if self._bm25 is None or not q:
             return []
         scores = self._bm25.get_scores(q)
@@ -113,11 +124,15 @@ class PageIndex:
         return hits[:k]
 
 
-def route_pages(session: Session, case_id: int, spec: FieldSpec) -> list[PageRef]:
+def route_pages(session: Session, case_id: int, spec: FieldSpec) -> RouteResult:
     """Pages a field should be read from: inside the spans of its target sections, for
-    documents of its doc types. Empty target sections means every page of those documents."""
+    documents of its doc types. Empty target sections means every page of those documents.
+    `missing_sections` lists target sections with no span in any matching document; an
+    extractor must fall back to `PageIndex.search` over the field's doc types when `pages`
+    is empty."""
     wanted = set(spec.doc_types)
     out: list[PageRef] = []
+    found: set[str] = set()
     for doc in _indexable_docs(session, case_id):
         if doc.doc_type not in wanted:
             continue
@@ -135,6 +150,8 @@ def route_pages(session: Session, case_id: int, spec: FieldSpec) -> list[PageRef
         )
         nos_set: set[int] = set()
         for s in spans:
+            found.add(s.section_key)
             nos_set.update(range(s.start_page, s.end_page + 1))
         out.extend(PageRef(doc.id, n) for n in sorted(nos_set))
-    return out
+    missing = [k for k in spec.target_sections if k not in found]
+    return RouteResult(out, missing)
