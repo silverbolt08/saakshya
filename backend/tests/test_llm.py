@@ -2,6 +2,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from pydantic import SecretStr
 
 from saakshya.domain import Confidentiality
 from saakshya.llm import (
@@ -12,6 +13,7 @@ from saakshya.llm import (
     ReplayMiss,
     ReplayProvider,
     ResidencyError,
+    generate_for,
     guard,
     make_provider,
 )
@@ -42,7 +44,7 @@ def test_replay_record_then_replay(tmp_path):
     assert stored["provider"] == "fake" and stored["local"] is True
     assert "key" not in json.dumps(stored).lower().replace("provider", "")
 
-    rep = ReplayProvider(None, tmp_path, "replay")
+    rep = ReplayProvider(FakeProvider([]), tmp_path, "replay")
     assert rep.generate_json("s", "p", SCHEMA) == {"x": 7}
     with pytest.raises(ReplayMiss):
         rep.generate_json("s", "other prompt", SCHEMA)
@@ -54,21 +56,10 @@ def test_replay_mode_replay_never_calls_inner(tmp_path):
     assert ReplayProvider(boom, tmp_path, "replay").generate_json("s", "p", SCHEMA) == {"x": 1}
 
 
-def test_replay_reads_name_and_local_from_file(tmp_path):
-    from saakshya.llm.base import Capabilities
-
-    caps = Capabilities(local=False, max_input_tokens=1000, json_schema=True)
-    inner = SimpleNamespace(name="gemini", model="m", capabilities=caps)
-    inner.generate_json = lambda s, p, sc: {"x": 3}
-    ReplayProvider(inner, tmp_path, "record").generate_json("s", "p", SCHEMA)
-    rep = ReplayProvider(None, tmp_path, "replay")
-    rep.generate_json("s", "p", SCHEMA)
-    assert rep.name == "gemini" and rep.capabilities.local is False
 
 
-def test_replay_miss_in_record_mode_without_inner():
-    with pytest.raises(ValueError):
-        ReplayProvider(None, "x", "record")
+
+
 
 
 def _confidential_doc(level):
@@ -80,7 +71,7 @@ def test_residency_blocks_cloud_for_confidential_without_building_client(monkeyp
         pytest.fail("client constructed")
 
     monkeypatch.setattr(gem_mod.genai, "Client", fail)
-    s = settings.model_copy(update={"gemini_api_key": "x"})
+    s = settings.model_copy(update={"gemini_api_key": SecretStr("x")})
     p = GeminiProvider(s)
     for level in (Confidentiality.internal, Confidentiality.confidential):
         with pytest.raises(ResidencyError):
@@ -108,8 +99,6 @@ def test_gemini_call_shape(settings, monkeypatch):
         return SimpleNamespace(models=Models())
 
     monkeypatch.setattr(gem_mod.genai, "Client", client)
-    from pydantic import SecretStr
-
     s = settings.model_copy(update={"gemini_api_key": SecretStr("sekret")})
     p = GeminiProvider(s)
     assert p.generate_json("sys", "prompt", SCHEMA) == {"x": 5}
@@ -118,6 +107,7 @@ def test_gemini_call_shape(settings, monkeypatch):
     cfg = seen["config"]
     assert cfg["response_mime_type"] == "application/json"
     assert cfg["response_json_schema"] == SCHEMA and cfg["temperature"] == 0
+    assert cfg["seed"] == 0
     assert cfg["system_instruction"] == "sys"
     assert p.capabilities.local is False
     assert "sekret" not in repr(p) and "sekret" not in repr(s)
@@ -129,10 +119,10 @@ def test_gemini_errors_wrapped_and_key_not_leaked(settings, monkeypatch):
             raise RuntimeError("boom key=sekret")
 
     monkeypatch.setattr(gem_mod.genai, "Client", lambda **k: SimpleNamespace(models=Models()))
-    s = settings.model_copy(update={"gemini_api_key": "sekret"})
+    s = settings.model_copy(update={"gemini_api_key": SecretStr("sk-test-SECRET")})
     with pytest.raises(LLMError) as ei:
         GeminiProvider(s).generate_json("s", "p", SCHEMA)
-    assert "sekret" not in str(ei.value)
+    assert "sk-test-SECRET" not in str(ei.value) and "sk-test-SECRET" not in repr(ei.value)
 
 
 def test_gemini_non_json_raises(settings, monkeypatch):
@@ -141,9 +131,10 @@ def test_gemini_non_json_raises(settings, monkeypatch):
             return SimpleNamespace(text="not json")
 
     monkeypatch.setattr(gem_mod.genai, "Client", lambda **k: SimpleNamespace(models=Models()))
-    s = settings.model_copy(update={"gemini_api_key": "k"})
-    with pytest.raises(LLMError):
+    s = settings.model_copy(update={"gemini_api_key": SecretStr("sk-test-SECRET")})
+    with pytest.raises(LLMError) as ei:
         GeminiProvider(s).generate_json("s", "p", SCHEMA)
+    assert "sk-test-SECRET" not in str(ei.value) and "sk-test-SECRET" not in repr(ei.value)
 
 
 def test_ollama_call_shape(settings, monkeypatch):
@@ -201,3 +192,156 @@ def test_make_provider(settings, tmp_path):
     s = settings.model_copy(update={"replay_mode": "record", "replay_dir": tmp_path})
     p = make_provider(s, "fake")
     assert isinstance(p, ReplayProvider) and p.name == "fake"
+
+
+def _docs(level):
+    return [SimpleNamespace(confidentiality=level)]
+
+
+@pytest.mark.parametrize("level", [Confidentiality.internal, Confidentiality.confidential, None, "weird"])
+def test_generate_for_blocks_cloud_for_anything_not_public(settings, monkeypatch, level):
+    monkeypatch.setattr(gem_mod.genai, "Client", lambda **k: pytest.fail("constructed"))
+    p = GeminiProvider(settings.model_copy(update={"gemini_api_key": SecretStr("k")}))
+    with pytest.raises(ResidencyError):
+        generate_for(p, _docs(level), "s", "p", SCHEMA)
+    with pytest.raises(ResidencyError):
+        guard(p, _docs(level)[0])
+
+
+def test_generate_for_allows_local_and_public(settings, monkeypatch):
+    class Client:
+        def __init__(self, **kw):
+            pass
+
+        def chat(self, **kw):
+            return SimpleNamespace(message=SimpleNamespace(content='{"x": 1}'))
+
+    monkeypatch.setattr(oll_mod.ollama, "Client", Client)
+    d = _docs(Confidentiality.confidential)
+    assert generate_for(OllamaProvider(settings), d, "s", "p", SCHEMA) == {"x": 1}
+    assert generate_for(FakeProvider([{"x": 2}]), d, "s", "p", SCHEMA) == {"x": 2}
+
+    class Models:
+        def generate_content(self, **kw):
+            return SimpleNamespace(text='{"x": 3}')
+
+    monkeypatch.setattr(gem_mod.genai, "Client", lambda **k: SimpleNamespace(models=Models()))
+    g = GeminiProvider(settings.model_copy(update={"gemini_api_key": SecretStr("k")}))
+    assert generate_for(g, _docs(Confidentiality.public), "s", "p", SCHEMA) == {"x": 3}
+
+
+def test_generate_for_passes_sensitive_flag():
+    seen = []
+
+    class P:
+        name, model = "p", "m"
+        capabilities = FakeProvider([]).capabilities
+
+        def generate_json(self, system, prompt, schema, *, sensitive=False):
+            seen.append(sensitive)
+            return {}
+
+    generate_for(P(), _docs(Confidentiality.public), "s", "p", SCHEMA)
+    generate_for(P(), _docs(Confidentiality.internal), "s", "p", SCHEMA)
+    generate_for(P(), [], "s", "p", SCHEMA)
+    assert seen == [False, True, False]
+
+
+def test_replay_atomic_write_leaves_no_temp(tmp_path):
+    ReplayProvider(FakeProvider([{"x": 1}]), tmp_path, "record").generate_json("s", "p", SCHEMA)
+    names = [f.name for f in (tmp_path / "fake").iterdir()]
+    assert len(names) == 1 and names[0].endswith(".json") and ".tmp" not in names[0]
+
+
+def test_replay_corrupt_file_is_a_miss(tmp_path):
+    ReplayProvider(FakeProvider([{"x": 1}]), tmp_path, "record").generate_json("s", "p", SCHEMA)
+    f = next((tmp_path / "fake").glob("*.json"))
+    f.write_text("{trunc", encoding="utf-8")
+    with pytest.raises(ReplayMiss, match=f.name):
+        ReplayProvider(FakeProvider([]), tmp_path, "replay").generate_json("s", "p", SCHEMA)
+    out = ReplayProvider(FakeProvider([{"x": 5}]), tmp_path, "record").generate_json(
+        "s", "p", SCHEMA
+    )
+    assert out == {"x": 5}
+    assert json.loads(f.read_text(encoding="utf-8"))["response"] == {"x": 5}
+
+
+def test_replay_sensitive_goes_to_private_dir(tmp_path):
+    pub = tmp_path / "data" / "replay"
+    rec = ReplayProvider(FakeProvider([{"x": 1}]), pub, "record")
+    rec.generate_json("s", "p", SCHEMA, sensitive=True)
+    assert not pub.exists() or not list(pub.rglob("*.json"))
+    assert len(list((tmp_path / "data" / "replay_private" / "fake").glob("*.json"))) == 1
+    rep = ReplayProvider(FakeProvider([]), pub, "replay")
+    assert rep.generate_json("s", "p", SCHEMA, sensitive=True) == {"x": 1}
+    with pytest.raises(ReplayMiss):
+        rep.generate_json("s", "p", SCHEMA)  # not in the public dir
+
+
+def test_gitignore_has_replay_private():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    assert "data/replay_private/" in (root / ".gitignore").read_text(encoding="utf-8")
+
+
+def test_make_provider_replay_uses_replay_source_without_network(settings, tmp_path, monkeypatch):
+    s = settings.model_copy(update={"replay_dir": tmp_path, "replay_mode": "record"})
+
+    class Client:
+        def __init__(self, **kw):
+            pass
+
+        def chat(self, **kw):
+            return SimpleNamespace(message=SimpleNamespace(content='{"x": 4}'))
+
+    monkeypatch.setattr(oll_mod.ollama, "Client", Client)
+    make_provider(s, "ollama").generate_json("s", "p", SCHEMA)
+
+    def boom(**kw):
+        pytest.fail("network client built")
+
+    monkeypatch.setattr(oll_mod.ollama, "Client", boom)
+    r = make_provider(s.model_copy(update={"replay_mode": "off"}), "replay")
+    assert isinstance(r, ReplayProvider) and r.name == "ollama"
+    assert r.generate_json("s", "p", SCHEMA) == {"x": 4}
+
+
+def test_replay_capabilities_fixed_gemini_still_blocks(settings, tmp_path, monkeypatch):
+    monkeypatch.setattr(gem_mod.genai, "Client", lambda **k: pytest.fail("constructed"))
+    s = settings.model_copy(update={"replay_dir": tmp_path, "replay_source": "gemini"})
+    assert s.gemini_api_key is None  # replay needs no key
+    r = make_provider(s, "replay")
+    assert r.name == "gemini" and r.capabilities.local is False
+    with pytest.raises(ResidencyError):
+        generate_for(r, _docs(Confidentiality.confidential), "s", "p", SCHEMA)
+
+
+def test_replay_other_model_is_a_miss(settings, tmp_path, monkeypatch):
+    class Client:
+        def __init__(self, **kw):
+            pass
+
+        def chat(self, **kw):
+            return SimpleNamespace(message=SimpleNamespace(content='{"x": 4}'))
+
+    monkeypatch.setattr(oll_mod.ollama, "Client", Client)
+    s = settings.model_copy(update={"replay_dir": tmp_path, "replay_mode": "record"})
+    make_provider(s, "ollama").generate_json("s", "p", SCHEMA)
+    other = s.model_copy(update={"replay_mode": "off", "ollama_model": "other:1b"})
+    with pytest.raises(ReplayMiss):
+        make_provider(other, "replay").generate_json("s", "p", SCHEMA)
+
+
+def test_ollama_error_message_only_type_name(settings, monkeypatch):
+    class Bad:
+        def __init__(self, **kw):
+            pass
+
+        def chat(self, **kw):
+            raise ConnectionError("http://secret-host:1234 refused")
+
+    monkeypatch.setattr(oll_mod.ollama, "Client", Bad)
+    with pytest.raises(LLMError) as ei:
+        OllamaProvider(settings).generate_json("s", "p", SCHEMA)
+    assert "secret-host" not in str(ei.value) and "ConnectionError" in str(ei.value)

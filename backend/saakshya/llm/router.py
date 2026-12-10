@@ -7,6 +7,9 @@ from saakshya.llm.replay import ReplayProvider
 
 def make_provider(settings, name: str | None = None) -> LLMProvider:
     chosen = name or settings.llm_provider
+    replay_only = chosen == "replay"
+    if replay_only:
+        chosen = settings.replay_source
     if chosen == "ollama":
         inner: LLMProvider = OllamaProvider(settings)
     elif chosen == "gemini":
@@ -15,6 +18,8 @@ def make_provider(settings, name: str | None = None) -> LLMProvider:
         inner = FakeProvider([])
     else:
         raise ValueError(f"unknown LLM provider {chosen!r}")
+    if replay_only:
+        return ReplayProvider(inner, settings.replay_dir, "replay")
     if settings.replay_mode != "off":
         return ReplayProvider(inner, settings.replay_dir, settings.replay_mode)
     return inner

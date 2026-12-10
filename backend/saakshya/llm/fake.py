@@ -13,7 +13,9 @@ class FakeProvider:
         self.calls: list[tuple[str, str, dict]] = []
         self.capabilities = Capabilities(local=local, max_input_tokens=1_000_000, json_schema=True)
 
-    def generate_json(self, system: str, prompt: str, schema: dict) -> dict:
+    def generate_json(
+        self, system: str, prompt: str, schema: dict, *, sensitive: bool = False
+    ) -> dict:
         self.calls.append((system, prompt, schema))
         if callable(self._responses):
             return self._responses(system, prompt, schema)

@@ -1,5 +1,10 @@
+import json
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
+
+if TYPE_CHECKING:
+    from saakshya.models import Document
 
 
 class LLMError(Exception):
@@ -26,12 +31,12 @@ class LLMProvider(Protocol):
     model: str
     capabilities: Capabilities
 
-    def generate_json(self, system: str, prompt: str, schema: dict) -> dict: ...
+    def generate_json(
+        self, system: str, prompt: str, schema: dict, *, sensitive: bool = False
+    ) -> dict: ...
 
 
 def parse_json_object(text: str | None) -> dict:
-    import json
-
     try:
         out = json.loads(text or "")
     except (TypeError, ValueError) as exc:
@@ -42,14 +47,34 @@ def parse_json_object(text: str | None) -> dict:
 
 
 def guard(provider: LLMProvider, document) -> None:
-    """Residency: internal/confidential documents may only go to a local model."""
+    """Residency, fail closed: only a public document may go to a non-local model.
+
+    Anything else (internal, confidential, None, an unknown value) is refused.
+    """
     from saakshya.domain import Confidentiality
 
-    if document.confidentiality in {
-        Confidentiality.internal,
-        Confidentiality.confidential,
-    } and not provider.capabilities.local:
+    if document.confidentiality != Confidentiality.public and not provider.capabilities.local:
         raise ResidencyError(
-            f"{document.confidentiality} document may not be sent to non-local provider "
+            f"{document.confidentiality!s} document may not be sent to non-local provider "
             f"{provider.name!r}"
         )
+
+
+def generate_for(
+    provider: LLMProvider,
+    documents: "Sequence[Document]",
+    system: str,
+    prompt: str,
+    schema: dict,
+) -> dict:
+    """Residency-checked generation. Extractors MUST call this, never generate_json directly.
+
+    Guards every document, then marks the call sensitive when any document is not public so
+    the replay cache keeps its recording out of the public replay directory.
+    """
+    from saakshya.domain import Confidentiality
+
+    for d in documents:
+        guard(provider, d)
+    sensitive = any(d.confidentiality != Confidentiality.public for d in documents)
+    return provider.generate_json(system, prompt, schema, sensitive=sensitive)

@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     ollama_host: str = "http://127.0.0.1:11434"
     gemini_model: str = "gemini-2.5-flash"
     replay_dir: Path
+    replay_source: str = "ollama"  # provider a "replay" provider impersonates
     replay_mode: Literal["off", "record", "replay"] = "off"
 
     @model_validator(mode="before")

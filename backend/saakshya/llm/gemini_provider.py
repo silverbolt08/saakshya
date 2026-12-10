@@ -14,7 +14,9 @@ class GeminiProvider:
     def __repr__(self) -> str:
         return f"GeminiProvider(model={self.model!r})"
 
-    def generate_json(self, system: str, prompt: str, schema: dict) -> dict:
+    def generate_json(
+        self, system: str, prompt: str, schema: dict, *, sensitive: bool = False
+    ) -> dict:
         if self._key is None:
             raise LLMError("GEMINI_API_KEY not set")
         try:
@@ -27,6 +29,7 @@ class GeminiProvider:
                     "response_mime_type": "application/json",
                     "response_json_schema": schema,
                     "temperature": 0,
+                    "seed": 0,
                 },
             )
             text = resp.text

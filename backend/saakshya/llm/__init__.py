@@ -4,6 +4,7 @@ from saakshya.llm.base import (
     LLMProvider,
     ReplayMiss,
     ResidencyError,
+    generate_for,
     guard,
 )
 from saakshya.llm.fake import FakeProvider
@@ -22,6 +23,6 @@ __all__ = [
     "ReplayMiss",
     "ReplayProvider",
     "ResidencyError",
-    "guard",
+    "generate_for", "guard",
     "make_provider",
 ]
