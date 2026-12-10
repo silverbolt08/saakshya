@@ -28,7 +28,7 @@ class GroundTruthEntry(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     field_id: str = Field(pattern=r"^[a-z]+\.[a-z0-9_]+$")
-    value: str
+    value: str | None = None
     unit: Unit
     period: str | None = Field(default=None, pattern=r"^(FY\d{4}|Q[1-4]FY\d{4})$")
     doc_type: DocType
@@ -36,13 +36,21 @@ class GroundTruthEntry(BaseModel):
     doc_path: str | None = None  # relative to the case dir; needed when doc_type is a glob
     page: int | None = None
     quote: str | None = None
-    expected_status: Literal["found", "missing"] = "found"
+    expected_status: Literal["found", "missing", "not_applicable"] = "found"
+    reason: str | None = None
     verified_by: str | None = Field(default=None, min_length=1)
     verified_at: date | None = None
 
     @model_validator(mode="after")
     def _check(self) -> "GroundTruthEntry":
-        if self.unit in _NUMERIC_UNITS:
+        if self.expected_status != "found":
+            if self.value is not None:
+                raise ValueError(f"{self.field_id}: {self.expected_status} entries need value null")
+            if self.expected_status == "not_applicable" and not (self.reason or "").strip():
+                raise ValueError(f"{self.field_id}: not_applicable entries need a reason")
+        elif self.value is None:
+            raise ValueError(f"{self.field_id}: found entries need a value")
+        elif self.unit in _NUMERIC_UNITS:
             if not _DECIMAL_RE.fullmatch(self.value):
                 raise ValueError(
                     f"{self.field_id}: value {self.value!r} is not a plain decimal string"
@@ -72,9 +80,7 @@ class GroundTruthEntry(BaseModel):
         elif self.page is not None or self.quote is not None:
             raise ValueError(f"{self.field_id}: missing entries must have no page/quote")
         if (self.verified_by is None) != (self.verified_at is None):
-            raise ValueError(
-                f"{self.field_id}: verified_by and verified_at must be set together"
-            )
+            raise ValueError(f"{self.field_id}: verified_by and verified_at must be set together")
         return self
 
 

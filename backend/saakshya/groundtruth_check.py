@@ -16,6 +16,7 @@ FAIL_GATE1 = "FAIL_GATE1"
 FAIL_GATE2 = "FAIL_GATE2"
 SKIPPED_DOC_MISSING = "SKIPPED_DOC_MISSING"
 SKIPPED_MISSING_EXPECTED = "SKIPPED_MISSING_EXPECTED"
+SKIPPED_NOT_APPLICABLE = "SKIPPED_NOT_APPLICABLE"
 _FAILS = {FAIL_GATE1, FAIL_GATE2}
 
 
@@ -92,7 +93,10 @@ def run_check(case_dir: Path, config_dir: Path) -> CheckReport:
             row = CheckRow(e.field_id, e.period, PASS)
             report.rows.append(row)
             if e.expected_status == "missing":
-                row.status = SKIPPED_MISSING_EXPECTED
+                row.status, row.detail = SKIPPED_MISSING_EXPECTED, e.reason or ""
+                continue
+            if e.expected_status == "not_applicable":
+                row.status, row.detail = SKIPPED_NOT_APPLICABLE, e.reason or ""
                 continue
             path, status, detail = _resolve_doc(e, case_dir, docs)
             if status:

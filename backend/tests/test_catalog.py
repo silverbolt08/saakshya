@@ -34,7 +34,16 @@ def test_loads_repo_catalog():
     cat = load_field_catalog(CATALOG, SECTIONS)
     assert len(cat.fields) >= 75
     cats = {f.category for f in cat.fields}
-    assert {"issuer", "issue", "financial", "valuation", "market", "risk", "objects", "anchor"} <= cats
+    assert {
+        "issuer",
+        "issue",
+        "financial",
+        "valuation",
+        "market",
+        "risk",
+        "objects",
+        "anchor",
+    } <= cats
     critical = [f for f in cat.for_profile(IssueProfile.mainboard) if f.mandatory == "critical"]
     assert len(critical) >= 50
     for f in cat.fields:
@@ -98,3 +107,20 @@ def test_rejects_section_entry_without_key(tmp_path):
     sec.write_text("- aliases: [x]\n", encoding="utf-8")
     with pytest.raises(ValueError, match="key"):
         load_field_catalog(_write(tmp_path, _BASE), sec)
+
+
+def test_real_catalog_corrections():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2] / "config"
+    cat = load_field_catalog(root / "field_catalog.yaml", root / "rhp_sections.yaml")
+    for band in ("upper", "lower"):
+        for kind in ("basic", "diluted"):
+            f = cat.get(f"valuation.issuer_pe_{kind}_at_{band}_band")
+            assert f.periods == "point_in_time" and f.unit.value == "ratio"
+    for old in ("valuation.issuer_pe_at_upper_band", "valuation.issuer_pe_at_lower_band"):
+        assert old not in cat.ids()
+    assert "risk_factors" in cat.get("rating.rating").target_sections
+    assert "unrated" not in cat.get("rating.rating").notes.lower()
+    top = cat.get("risk.top_customer_concentration")
+    assert top.periods == "annual_3_plus_stub" and "top 10" in top.notes

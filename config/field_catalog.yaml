@@ -1119,11 +1119,11 @@ fields:
   - rhp
   notes: Average price-to-earnings multiple among listed peers, if disclosed.
 
-- id: valuation.issuer_pe_at_upper_band
-  label: Issuer P/E at upper band
+- id: valuation.issuer_pe_basic_at_upper_band
+  label: Issuer P/E at upper band (basic EPS)
   category: valuation
   unit: ratio
-  periods: annual_3_plus_stub
+  periods: point_in_time
   mandatory: non_critical
   applies_to:
   - mainboard
@@ -1132,13 +1132,13 @@ fields:
   - basis_for_offer_price
   doc_types:
   - rhp
-  notes: Upper-band price divided by earnings per share; years of profit you pay for.
+  notes: Upper-band price divided by basic EPS (latest full year, as the RHP states it); years of profit you pay for.
 
-- id: valuation.issuer_pe_at_lower_band
-  label: Issuer P/E at lower band
+- id: valuation.issuer_pe_diluted_at_upper_band
+  label: Issuer P/E at upper band (diluted EPS)
   category: valuation
   unit: ratio
-  periods: annual_3_plus_stub
+  periods: point_in_time
   mandatory: non_critical
   applies_to:
   - mainboard
@@ -1147,7 +1147,37 @@ fields:
   - basis_for_offer_price
   doc_types:
   - rhp
-  notes: Lower-band price divided by earnings per share.
+  notes: Upper-band price divided by diluted EPS (latest full year, as the RHP states it); years of profit you pay for.
+
+- id: valuation.issuer_pe_basic_at_lower_band
+  label: Issuer P/E at lower band (basic EPS)
+  category: valuation
+  unit: ratio
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - basis_for_offer_price
+  doc_types:
+  - rhp
+  notes: Lower-band price divided by basic EPS (latest full year, as the RHP states it); years of profit you pay for.
+
+- id: valuation.issuer_pe_diluted_at_lower_band
+  label: Issuer P/E at lower band (diluted EPS)
+  category: valuation
+  unit: ratio
+  periods: point_in_time
+  mandatory: non_critical
+  applies_to:
+  - mainboard
+  - sme
+  target_sections:
+  - basis_for_offer_price
+  doc_types:
+  - rhp
+  notes: Lower-band price divided by diluted EPS (latest full year, as the RHP states it); years of profit you pay for.
 
 - id: valuation.peer_names
   label: Listed peer companies
@@ -1372,7 +1402,7 @@ fields:
   label: Top customer concentration
   category: risk
   unit: percent
-  periods: point_in_time
+  periods: annual_3_plus_stub
   mandatory: non_critical
   applies_to:
   - mainboard
@@ -1382,7 +1412,7 @@ fields:
   - our_business
   doc_types:
   - rhp
-  notes: Share of revenue coming from the biggest customers; high means dependence.
+  notes: Share of revenue from the top 10 customers (the cut used for every period); high means dependence.
 
 - id: risk.related_party_transactions
   label: Related party transactions
@@ -1599,12 +1629,13 @@ fields:
   - mainboard
   - sme
   target_sections:
+  - risk_factors
   - other_financial_information
   - financial_indebtedness
   doc_types:
   - rhp
   - rating_rationale
-  notes: Letter grade of the company's creditworthiness; Tonbo is unrated.
+  notes: Letter grade of the company's creditworthiness.
 
 - id: rating.rating_agency
   label: Rating agency
@@ -1616,6 +1647,7 @@ fields:
   - mainboard
   - sme
   target_sections:
+  - risk_factors
   - other_financial_information
   - financial_indebtedness
   doc_types:
@@ -1633,6 +1665,7 @@ fields:
   - mainboard
   - sme
   target_sections:
+  - risk_factors
   - other_financial_information
   - financial_indebtedness
   doc_types:

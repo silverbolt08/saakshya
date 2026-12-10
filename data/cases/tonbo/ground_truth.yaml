@@ -2,7 +2,8 @@ case: tonbo
 # Hand-verified answer key. Entry fields:
 #   field_id         lowercase "<category>.<name>" (e.g. issue.price_band_upper)
 #   value            decimal string for numeric units (no commas, e.g. "12174046");
-#                    ISO YYYY-MM-DD for date; free text for text
+#                    ISO YYYY-MM-DD for date; free text for text. Must be null when
+#                    expected_status is missing or not_applicable
 #   unit             INR_crore | INR_per_share | shares | percent | ratio | count | date | text
 #   period           FY2025 / Q2FY2026 style, or null
 #   doc_type         document type the value is read from (e.g. rhp)
@@ -13,8 +14,11 @@ case: tonbo
 #   doc_path         path relative to the case dir; only needed when doc_type maps to a glob or
 #                    to several manifest documents (e.g. market_snapshot); omit for rhp
 #   page, quote      1-based PDF page (not the printed page number) and verbatim quote
-#                    (required when expected_status: found; both must be null when missing)
-#   expected_status  found (default) | missing
+#                    (required when expected_status: found; both must be null otherwise)
+#   expected_status  found (default) | missing (applies but the document does not state it) |
+#                    not_applicable (the field does not apply to this issue, e.g. objects-of-
+#                    the-offer fields for a pure Offer for Sale)
+#   reason           why; required for not_applicable, optional for missing
 #   verified_by / verified_at
 #                    stay null until a human checks the value against the page; only entries
 #                    with these set are scored. They must be set together.
