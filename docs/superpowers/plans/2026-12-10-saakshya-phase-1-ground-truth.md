@@ -99,7 +99,7 @@ All four are checked by one CLI command.
     - contingent liabilities;
     - outstanding litigation count;
     - anchor fields: anchor shares, anchor price, anchor amount, number of anchor investors, MF share, lock-in dates;
-    - rating fields: rating, agency, outlook (non_critical; Tonbo is unrated).
+    - rating fields: rating, agency, outlook (non_critical; Tonbo's bank facilities are rated BBB+/Stable by Crisil, RHP p.75, though the Offer itself is unrated).
   - Each field gets a one-line `notes` in plain English, because the user has no finance background.
   - Market fields (subscription, listing price) are `non_critical`, with doc_types `[market_snapshot]`.
 
