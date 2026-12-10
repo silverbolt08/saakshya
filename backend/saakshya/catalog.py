@@ -18,6 +18,7 @@ class FieldSpec(BaseModel):
 
     id: str = Field(pattern=r"^[a-z]+\.[a-z0-9_]+$")
     label: str = Field(min_length=1)
+    aliases: list[str] = []  # row labels as RHPs write them (rule extractors match these)
     category: Category
     unit: Unit
     periods: Literal["point_in_time", "annual_3", "annual_3_plus_stub"]

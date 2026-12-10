@@ -4,7 +4,14 @@ import pytest
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 
-from saakshya.domain import Confidentiality, DocType, IssueProfile, LifecycleStage, ParseStatus
+from saakshya.domain import (
+    Confidentiality,
+    DocType,
+    IssueProfile,
+    LifecycleStage,
+    ParseStatus,
+    Unit,
+)
 from saakshya.models import Case, Document, Page
 
 
@@ -58,3 +65,67 @@ def test_sqlite_pragmas(engine):
     with engine.connect() as c:
         assert c.execute(text("PRAGMA foreign_keys")).scalar() == 1
         assert c.execute(text("PRAGMA journal_mode")).scalar() == "wal"
+
+
+def _candidate(case, doc, **kw):
+    from saakshya.models import FieldCandidate
+
+    base = {
+        "case_id": case.id, "field_id": "financial.total_income", "period": "FY2026", "value": "369.939",
+        "unit": Unit.INR_crore, "scale": "million", "document_id": doc.id, "page_no": 334,
+        "quote": "Total Income 373.24 3,699.39", "row_label": "Total Income",
+        "extractor": "rule:restated_summary", "status": "found", "run_id": "r1",
+    }  # fmt: skip
+    return FieldCandidate(**(base | kw))
+
+
+def test_field_candidate_roundtrip_and_status_check(session):
+    case, doc = _case_doc(session)
+    session.add(_candidate(case, doc))
+    session.add(_candidate(case, doc, value=None, page_no=None, quote=None, status="not_found"))
+    session.commit()
+    assert session.execute(text("SELECT count(*) FROM field_candidates")).scalar() == 2
+    session.add(_candidate(case, doc, status="maybe"))
+    with pytest.raises(IntegrityError):
+        session.commit()
+
+
+def test_field_candidates_are_append_only(session):
+    case, doc = _case_doc(session)
+    session.add(_candidate(case, doc))
+    session.commit()
+    with pytest.raises(Exception, match="append-only"):
+        session.execute(text("UPDATE field_candidates SET value = '1'"))
+    session.rollback()
+    with pytest.raises(Exception, match="append-only"):
+        session.execute(text("DELETE FROM field_candidates"))
+    session.rollback()
+
+
+def test_field_value_unique_per_run_including_null_period(session):
+    from saakshya.models import FieldValue
+
+    case, _ = _case_doc(session)
+    gates = '[{"gate": 1, "result": "pass", "detail": ""}]'
+
+    def fv(period, run="r1"):
+        return FieldValue(
+            case_id=case.id, field_id="issue.face_value", period=period, run_id=run,
+            status="missing", gates_json=gates, gates_passed=0,
+        )  # fmt: skip
+
+    session.add_all([fv(None), fv(None, "r2"), fv("FY2026")])
+    session.commit()
+    session.add(fv(None))
+    with pytest.raises(IntegrityError):
+        session.commit()
+    session.rollback()
+    session.add(fv("FY2026"))
+    with pytest.raises(IntegrityError):
+        session.commit()
+    session.rollback()
+    bad = fv("FY2025")
+    bad.status = "great"
+    session.add(bad)
+    with pytest.raises(IntegrityError):
+        session.commit()

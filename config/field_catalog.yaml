@@ -1,6 +1,7 @@
 # Mandatory field catalog; generated once, now hand-maintained.
 # An empty target_sections list means a non-RHP document that is searched whole;
 # any field with rhp in doc_types must name at least one section.
+# aliases: row labels as the case RHPs write them, for the rule extractors' table matching.
 fields:
 - id: issuer.legal_name
   label: Legal name of issuer
@@ -642,6 +643,8 @@ fields:
 
 - id: financial.revenue_from_operations
   label: Revenue from operations
+  aliases:
+  - Revenue from Operations
   category: financial
   unit: INR_crore
   periods: annual_3_plus_stub
@@ -657,6 +660,8 @@ fields:
 
 - id: financial.total_income
   label: Total income
+  aliases:
+  - Total Income
   category: financial
   unit: INR_crore
   periods: annual_3_plus_stub
@@ -672,6 +677,8 @@ fields:
 
 - id: financial.ebitda
   label: EBITDA
+  aliases:
+  - EBITDA
   category: financial
   unit: INR_crore
   periods: annual_3_plus_stub
@@ -689,6 +696,8 @@ fields:
 
 - id: financial.ebitda_margin
   label: EBITDA margin
+  aliases:
+  - EBITDA Margin
   category: financial
   unit: percent
   periods: annual_3_plus_stub
@@ -705,6 +714,9 @@ fields:
 
 - id: financial.pat
   label: Profit after tax
+  aliases:
+  - 'Restated Profit / (Loss) for the period / year, net of tax'
+  - Restated profit for the year
   category: financial
   unit: INR_crore
   periods: annual_3_plus_stub
@@ -720,6 +732,8 @@ fields:
 
 - id: financial.pat_margin
   label: PAT margin
+  aliases:
+  - PAT Margin
   category: financial
   unit: percent
   periods: annual_3_plus_stub
@@ -736,6 +750,8 @@ fields:
 
 - id: financial.total_expenses
   label: Total expenses
+  aliases:
+  - Total expenses
   category: financial
   unit: INR_crore
   periods: annual_3_plus_stub
@@ -751,6 +767,8 @@ fields:
 
 - id: financial.finance_costs
   label: Finance costs
+  aliases:
+  - Finance Costs
   category: financial
   unit: INR_crore
   periods: annual_3_plus_stub
@@ -766,6 +784,9 @@ fields:
 
 - id: financial.depreciation
   label: Depreciation and amortisation
+  aliases:
+  - Depreciation and Amortisation Expenses
+  - Depreciation and amortization expense
   category: financial
   unit: INR_crore
   periods: annual_3_plus_stub
@@ -781,6 +802,8 @@ fields:
 
 - id: financial.net_worth
   label: Net worth
+  aliases:
+  - Net Worth
   category: financial
   unit: INR_crore
   periods: annual_3_plus_stub
@@ -797,6 +820,8 @@ fields:
 
 - id: financial.total_assets
   label: Total assets
+  aliases:
+  - Total Assets
   category: financial
   unit: INR_crore
   periods: annual_3_plus_stub
@@ -812,6 +837,8 @@ fields:
 
 - id: financial.total_borrowings
   label: Total borrowings
+  aliases:
+  - Total Borrowings
   category: financial
   unit: INR_crore
   periods: annual_3_plus_stub
@@ -828,6 +855,8 @@ fields:
 
 - id: financial.cash_and_equivalents
   label: Cash and cash equivalents
+  aliases:
+  - Cash and cash equivalents
   category: financial
   unit: INR_crore
   periods: annual_3_plus_stub
@@ -843,6 +872,8 @@ fields:
 
 - id: financial.cash_from_operations
   label: Net cash from operating activities
+  aliases:
+  - Net Cash from Operating Activities
   category: financial
   unit: INR_crore
   periods: annual_3_plus_stub
@@ -858,6 +889,9 @@ fields:
 
 - id: financial.eps_basic
   label: EPS basic
+  aliases:
+  - Basic Earnings per share of Face Value of Rs. 2 each
+  - Basic earnings per share
   category: financial
   unit: INR_per_share
   periods: annual_3_plus_stub
@@ -874,6 +908,9 @@ fields:
 
 - id: financial.eps_diluted
   label: EPS diluted
+  aliases:
+  - Diluted Earnings per share of Face Value of Rs. 2 each
+  - Diluted earnings per share
   category: financial
   unit: INR_per_share
   periods: annual_3_plus_stub
@@ -890,6 +927,8 @@ fields:
 
 - id: financial.ronw
   label: Return on net worth
+  aliases:
+  - Return on Net Worth
   category: financial
   unit: percent
   periods: annual_3_plus_stub
@@ -906,6 +945,8 @@ fields:
 
 - id: financial.nav_per_share
   label: Net asset value per share
+  aliases:
+  - Net Asset Value per Equity Share
   category: financial
   unit: INR_per_share
   periods: annual_3_plus_stub
@@ -922,6 +963,9 @@ fields:
 
 - id: financial.debt_equity
   label: Debt to equity ratio
+  aliases:
+  - Debt to equity ratio
+  - 'Total borrowings / Total equity'
   category: financial
   unit: ratio
   periods: annual_3_plus_stub
@@ -938,6 +982,8 @@ fields:
 
 - id: financial.contingent_liabilities
   label: Contingent liabilities
+  aliases:
+  - Contingent Liabilities
   category: financial
   unit: INR_crore
   periods: annual_3_plus_stub
@@ -954,6 +1000,9 @@ fields:
 
 - id: financial.roce
   label: Return on capital employed
+  aliases:
+  - ROCE
+  - Return on Capital Employed
   category: financial
   unit: percent
   periods: annual_3_plus_stub
@@ -970,6 +1019,8 @@ fields:
 
 - id: financial.reserves_and_surplus
   label: Reserves and surplus
+  aliases:
+  - Other Equity - attributable to owners of the Company
   category: financial
   unit: INR_crore
   periods: annual_3_plus_stub
@@ -985,6 +1036,8 @@ fields:
 
 - id: financial.trade_receivables
   label: Trade receivables
+  aliases:
+  - Trade Receivables
   category: financial
   unit: INR_crore
   periods: annual_3_plus_stub
@@ -1000,6 +1053,8 @@ fields:
 
 - id: financial.inventories
   label: Inventories
+  aliases:
+  - Inventories
   category: financial
   unit: INR_crore
   periods: annual_3_plus_stub
@@ -1015,6 +1070,8 @@ fields:
 
 - id: financial.capex
   label: Capital expenditure (purchase of PP&E)
+  aliases:
+  - Payments for purchase of property, plant and equipment
   category: financial
   unit: INR_crore
   periods: annual_3_plus_stub
@@ -1400,6 +1457,8 @@ fields:
 
 - id: risk.top_customer_concentration
   label: Top customer concentration
+  aliases:
+  - Top 10 customers
   category: risk
   unit: percent
   periods: annual_3_plus_stub
@@ -1416,6 +1475,8 @@ fields:
 
 - id: risk.related_party_transactions
   label: Related party transactions
+  aliases:
+  - Related party transactions
   category: risk
   unit: INR_crore
   periods: annual_3_plus_stub
