@@ -119,7 +119,7 @@ _CUR = r"(?:₹|rs\.?|inr)"
 _SCALE = r"(millions?|mn|lakhs?|lacs?|crores?|cr\.?|thousands?|'000)"
 
 
-def _scale_key(word: str) -> str:
+def scale_key(word: str) -> str:
     w = word.rstrip(".")
     if w in ("million", "millions", "mn"):
         return "million"
@@ -151,11 +151,11 @@ def unit_scale(page_text: str) -> Scale | None:
     for p in _PAREN.finditer(t):
         m = _UNIT_PAREN.fullmatch(p[0])
         if m and (m[1] or m[2]):
-            found.add(_scale_key(m[2]) if m[2] else "none")
+            found.add(scale_key(m[2]) if m[2] else "none")
         elif _HAS_CUR.search(p[0]):
             return None
     for m in _UNIT_PROSE.finditer(t):
-        found.add(_scale_key(m[1]))
+        found.add(scale_key(m[1]))
     if len(found) != 1:
         return None
     return found.pop()  # type: ignore[return-value]
@@ -194,7 +194,7 @@ def clean_label(label: str) -> tuple[str, str | None]:
             if not m:
                 continue
             if kind == "cur":
-                units.add(_scale_key(m[1]) if m[1] else "inr")
+                units.add(scale_key(m[1]) if m[1] else "inr")
             elif kind:
                 units.add(kind)
             s = s[: m.start()].rstrip(" ,:;-–")
@@ -277,7 +277,7 @@ _ANCHOR = re.compile(
 _YEARISH = re.compile(r"(19|20)\d{2}|^fy", re.IGNORECASE)
 _FISCAL_WORD = re.compile(r"\b(fiscal|financial year|fy)\b")
 _NUMERIC = re.compile(r"^\(?[-–−]?\d[\d,]*(?:\.\d+)?\)?[*#^]*$")
-_NIL = {"-", "–", "—", "−", "nil", "na", "n.a.", "n/a", "[●]", "[•]"}
+NIL = {"-", "–", "—", "−", "nil", "na", "n.a.", "n/a", "[●]", "[•]"}
 
 
 def _is_anchor(w: WordBox) -> bool:
@@ -285,7 +285,7 @@ def _is_anchor(w: WordBox) -> bool:
     return bool(_ANCHOR.match(t)) and bool(_YEARISH.search(t)) and not t.startswith("(")
 
 
-def _height(words: list[WordBox]) -> float:
+def word_height(words: list[WordBox]) -> float:
     hs = sorted(w.y1 - w.y0 for w in words)
     return hs[len(hs) // 2] if hs else 10.0
 
@@ -316,7 +316,7 @@ def find_period_columns(words: list[WordBox], page_text: str = "") -> list[Colum
     if not words:
         return []
     lines = group_lines(words)
-    h = _height(words)
+    h = word_height(words)
     gap = min(max(0.6 * h, 4.0), 8.0)
     anchors = [(i, w) for i, ln in enumerate(lines) for w in ln.words if _is_anchor(w)]
     # Blocks: anchors on nearby lines that do not overlap each other horizontally.
@@ -446,7 +446,7 @@ def cell_number(text: str) -> Decimal | None:
     return nums[0] if len(nums) == 1 else None
 
 
-def _blocks(columns: list[Column]) -> list[list[Column]]:
+def header_blocks(columns: list[Column]) -> list[list[Column]]:
     groups: dict[tuple[float, float], list[Column]] = {}
     for c in columns:
         groups.setdefault((c.y0, c.y1), []).append(c)
@@ -472,7 +472,7 @@ def _split(
             continue
         col = ov[0][0]
         assert col.period is not None
-        if w.text.lower() in _NIL:
+        if w.text.lower() in NIL:
             continue
         if cell_number(w.text) is None:
             bad.add(col.period)
@@ -494,7 +494,7 @@ def _label_text(words: list[WordBox]) -> str:
 _MARKER = re.compile(r"^(?:[*#^†‡]+|\(\s*(?:\d{1,2}|[a-z]{1,4})\s*\)[*#^]*)$", re.IGNORECASE)
 
 
-def _block_end(lines: list[Line], cols: list[Column], h: float) -> float:
+def block_end(lines: list[Line], cols: list[Column], h: float) -> float:
     """Where the table under a header block ends: at a vertical gap of more than 2.5 line
     heights; at a line with text inside the columns' span (a new header row such as
     "Pre-Offer | As adjusted", or prose running across the table); or at a label-only line
@@ -530,7 +530,7 @@ def _block_end(lines: list[Line], cols: list[Column], h: float) -> float:
         if not unit_line:
             for w in ins:
                 t = w.text
-                if t.lower() in _NIL or cell_number(t) is not None or _MARKER.match(t):
+                if t.lower() in NIL or cell_number(t) is not None or _MARKER.match(t):
                     continue
                 return ln.y0
         if not ins:
@@ -546,15 +546,15 @@ def _block_end(lines: list[Line], cols: list[Column], h: float) -> float:
 def find_rows(words: list[WordBox], label_regex: str, columns: list[Column]) -> list[Row]:
     """Every row whose label (trailing units, notes and formula refs removed, normalised)
     fully matches `label_regex`, with its number cells under the nearest header block
-    above it, as long as the row is still inside that block's table (see `_block_end`). A label may wrap onto a second line, and the numbers may sit on the line
+    above it, as long as the row is still inside that block's table (see `block_end`). A label may wrap onto a second line, and the numbers may sit on the line
     just below a label that has none."""
     if not columns:
         return []
     rx = re.compile(label_regex, re.IGNORECASE)
     lines = group_lines(words)
-    blocks = _blocks(columns)
-    h = _height(words)
-    ends = [_block_end(lines, b, h) for b in blocks]
+    blocks = header_blocks(columns)
+    h = word_height(words)
+    ends = [block_end(lines, b, h) for b in blocks]
     out: list[Row] = []
 
     def block_for(ln: Line) -> list[Column] | None:

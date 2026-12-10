@@ -9,9 +9,9 @@
 # (per_period: false). With several eligible values for a field, the rule passes if any
 # combination holds and fails only if none does (disagreements are gate 5's job).
 #
-# Two rules name fields the catalog does not have yet (financial.other_income,
-# anchor.anchor_shares); they stay n/a until those fields are added. tests/test_gates_345.py
-# pins that list so a typo in a field id cannot hide here.
+# One rule names a field the catalog does not have yet (financial.other_income); it stays n/a
+# until that field is added. tests/test_gates_345.py pins that list so a typo in a field id
+# cannot hide here.
 validators:
   - id: total_income_is_revenue_plus_other_income
     target: financial.total_income
@@ -23,7 +23,7 @@ validators:
   - id: anchor_amount_is_shares_times_price
     target: anchor.anchor_amount
     op: product
-    terms: [anchor.anchor_shares, anchor.anchor_price]
+    terms: [anchor.anchor_portion_shares, anchor.anchor_price]
     divide_by: "10000000"  # shares x ₹ per share = rupees; the target is in ₹ crore
     per_period: false
     tolerance: "0.01"

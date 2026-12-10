@@ -85,6 +85,23 @@ def test_engine_b_is_narrowed_to_the_quote_region():
     assert gate2(_size("852.18", "Single issuer limit 852.18 crore"), page, SIZE).result == "fail"
 
 
+def test_whole_page_fallback_needs_the_same_count_in_both_engines():
+    # a quote with no words cannot be located: both engines' whole pages are compared
+    a = "limit 852.18\nother 852.18"
+    c = _size("852.18", "852.18")
+    assert gate2(c, _scan(a, "limit 852.18\nother 852.13"), SIZE).result == "fail"
+    assert gate2(c, _scan(a, "limit 852.18\nother 852.18"), SIZE).result == "pass"
+
+
+def test_tied_regions_must_all_hold_the_value():
+    # two lines match the quote's words equally well; only one holds the value
+    page = _scan(
+        "Single issuer limit 852.18 crore\nSingle issuer limit 900.00 crore",
+        "Single issuer limit 852.18 crore\nSingle issuer limit 900.00 crore",
+    )
+    assert gate2(_size("852.18", "Single issuer limit 852.18 crore"), page, SIZE).result == "fail"
+
+
 # --- classify / evaluate / choose ----------------------------------------------------------
 
 
@@ -115,6 +132,7 @@ def test_evaluate_runs_five_gates_in_order():
              quote="Revenue from Operations 360.08 3,626.48")  # fmt: skip
     llm = cand(spec.id, "FY2026", "362.648", "million", quote="Revenue from Operations 3,626.48",
                extractor="llm:ollama:q")  # fmt: skip
+    llm.page_no = 2  # agreement counts only from another extractor on another page
     res = evaluate(c, PL, spec, peers=[], others=[llm], validators=VALIDATORS)
     assert [r.gate for r in res] == [1, 2, 3, 4, 5]
     assert [r.result for r in res] == ["pass", "pass", "pass", "n/a", "pass"]
@@ -241,7 +259,9 @@ def test_build_field_values(db):
         5,
     )
     gates = json.loads(v.gates_json)
-    assert [g["gate"] for g in gates] == [1, 2, 3, 4, 5] and gates[4]["result"] == "pass"
+    assert [g["gate"] for g in gates] == [1, 2, 3, 4, 5]
+    # the LLM read agrees from the same page: consistent, not independent
+    assert gates[4]["result"] == "n/a" and "same page" in gates[4]["detail"]
     v = vals[(rev, "FY2025")]
     assert (v.status, v.value, v.candidate_id) == ("usable", "469.08", rule25.id)
     v = vals[(rev, "FY2024")]

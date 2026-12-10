@@ -16,7 +16,9 @@ The region: the page's lines are scored by how many of the quote's words (alphab
 letters or more; numbers are left out so they cannot steer the choice) they contain, and the
 shortest run of consecutive lines with the best coverage is used (every tied run, if several).
 If no line shares a word with the quote, the region is empty and the engine is taken to
-disagree. A quote with no such words at all falls back to the whole page text.
+disagree. With several tied runs, every run must hold the value. A quote with no such words
+at all falls back to the whole pages: engine B must read the value exactly as many times as
+engine A does.
 """
 
 from __future__ import annotations
@@ -24,18 +26,26 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
-from decimal import InvalidOperation
+from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from saakshya.catalog import FieldCatalog, FieldSpec
+from saakshya.domain import Unit
 from saakshya.extract.llm_extract import _expected_periods, case_periods
 from saakshya.models import Case, Document, FieldCandidate, FieldValue, Page
-from saakshya.verify.gates import normalise_text, quote_on_page, value_in_quote
+from saakshya.verify.gates import (
+    normalise_text,
+    parse_numbers,
+    quote_on_page,
+    to_canonical,
+    value_in_quote,
+)
 from saakshya.verify.gates_345 import GateResult, Validator, gate3, gate4, gate5, load_validators
 
+_NUMERIC = {Unit.INR_crore, Unit.INR_per_share, Unit.shares, Unit.percent, Unit.ratio, Unit.count}
 Status = str  # "usable" | "review" | "exception" | "missing"
 
 
@@ -63,11 +73,13 @@ def gate1(candidate: FieldCandidate, page: Page | None) -> GateResult:
 _WORD = re.compile(r"[^\W\d_]{3,}")
 
 
-def _region(text: str, quote: str) -> str:
-    """The lines of `text` that best cover the quote's words (see the module docstring)."""
+def _regions(text: str, quote: str) -> list[str] | None:
+    """The runs of lines of `text` that best cover the quote's words (see the module
+    docstring): every tied shortest run. [] when no line shares a word with the quote; None
+    when the quote has no words to locate it by (the caller then compares whole pages)."""
     qwords = set(_WORD.findall(normalise_text(quote)))
     if not qwords:
-        return text
+        return None
     lines = text.splitlines()
     sets = [set(_WORD.findall(normalise_text(ln))) & qwords for ln in lines]
     cover: list[tuple[int, int, int]] = []  # (coverage, -length, start)
@@ -78,15 +90,37 @@ def _region(text: str, quote: str) -> str:
             cover.append((len(seen), i - j, i))
     best = max((c for c, _, _ in cover), default=0)
     if best == 0:
-        return ""
+        return []
     shortest = max(neg for c, neg, _ in cover if c == best)
     runs = [(i, i - shortest) for c, neg, i in cover if c == best and neg == shortest]
-    return "\n".join("\n".join(lines[i : j + 1]) for i, j in runs)
+    return ["\n".join(lines[i : j + 1]) for i, j in runs]
+
+
+def _count(value: str, unit, scale: str, text: str) -> int:
+    """How many times the value is read in `text` (numbers: exact canonical matches)."""
+    if unit in _NUMERIC:
+        target = Decimal(value)
+        return sum(to_canonical(n, scale, unit) == target for n in parse_numbers(text))  # type: ignore[arg-type]
+    return int(value_in_quote(value, unit, text, scale))  # type: ignore[arg-type]
+
+
+def _engine_reads(candidate, spec, text: str, scale: str) -> bool | None:
+    """True if every best-matching region of this engine's text holds the value (all tied
+    runs must, else the region is ambiguous); None when the quote has no words (whole-page
+    comparison is the caller's job)."""
+    regs = _regions(text, candidate.quote)
+    if regs is None:
+        return None
+    return bool(regs) and all(
+        value_in_quote(candidate.value, spec.unit, r, scale)  # type: ignore[arg-type]
+        for r in regs
+    )
 
 
 def gate2(candidate: FieldCandidate, page: Page | None, spec: FieldSpec) -> GateResult:
     """Every digit of the value is in the quote, exactly; on scanned pages both OCR engines
-    must read it in the quote's region."""
+    must read it in the quote's region (or, if the quote has no words to locate it, both
+    whole pages must hold the value equally often)."""
     if candidate.value is None or not candidate.quote:
         return GateResult(2, "fail", "no value or no quote")
     scale = candidate.scale or "none"
@@ -95,13 +129,26 @@ def gate2(candidate: FieldCandidate, page: Page | None, spec: FieldSpec) -> Gate
             return GateResult(2, "fail", f"{candidate.value} not in the quote at scale {scale}")
         if page is None or not page.is_scanned:
             return GateResult(2, "pass", "value in quote")
-        if not value_in_quote(candidate.value, spec.unit, _region(page.text or "", candidate.quote), scale):  # type: ignore[arg-type]  # fmt: skip
+        a = _engine_reads(candidate, spec, page.text or "", scale)
+        no_b = page.ocr_b_confidence is None
+        if a is None:  # whole-page fallback
+            n_a = _count(candidate.value, spec.unit, scale, page.text or "")
+            if n_a == 0:
+                return GateResult(2, "fail", "OCR engine A does not read the value on the page")
+            if no_b:
+                return GateResult(2, "pass", "value in quote; engine B gave no reading (n/a)")
+            n_b = _count(candidate.value, spec.unit, scale, page.ocr_b_text or "")
+            if n_b != n_a:
+                return GateResult(2, "fail", f"OCR engines disagree: A reads the value {n_a} "
+                                             f"time(s) on the page, B {n_b}")  # fmt: skip
+            return GateResult(2, "pass", "value in quote; both OCR engines read it equally often")
+        if not a:
             return GateResult(
                 2, "fail", "OCR engine A does not read the value in the quote's region"
             )
-        if page.ocr_b_confidence is None:
+        if no_b:
             return GateResult(2, "pass", "value in quote; engine B gave no reading (n/a)")
-        if not value_in_quote(candidate.value, spec.unit, _region(page.ocr_b_text or "", candidate.quote), scale):  # type: ignore[arg-type]  # fmt: skip
+        if not _engine_reads(candidate, spec, page.ocr_b_text or "", scale):
             return GateResult(2, "fail", "OCR engines disagree: engine B does not read the value")
     except (InvalidOperation, ValueError) as exc:
         return GateResult(2, "fail", f"value not comparable: {exc}"[:200])

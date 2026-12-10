@@ -129,6 +129,8 @@ fields:
 
 - id: issuer.promoter_group_holding_pre_issue
   label: Promoter and promoter group holding, pre-issue
+  aliases:
+  - Promoters and Promoter Group
   category: issuer
   unit: percent
   periods: point_in_time
@@ -191,6 +193,9 @@ fields:
 
 - id: issue.price_band_lower
   label: Price band lower
+  aliases:
+  - Price Band
+  - Floor Price
   category: issue
   unit: INR_per_share
   periods: point_in_time
@@ -209,6 +214,9 @@ fields:
 
 - id: issue.price_band_upper
   label: Price band upper (cap)
+  aliases:
+  - Price Band
+  - Cap Price
   category: issue
   unit: INR_per_share
   periods: point_in_time
@@ -227,6 +235,8 @@ fields:
 
 - id: issue.face_value
   label: Face value per share
+  aliases:
+  - Face Value
   category: issue
   unit: INR_per_share
   periods: point_in_time
@@ -261,6 +271,8 @@ fields:
 
 - id: issue.total_issue_shares
   label: Total issue size (shares)
+  aliases:
+  - The Offer is of
   category: issue
   unit: shares
   periods: point_in_time
@@ -324,6 +336,8 @@ fields:
 
 - id: issue.ofs_size
   label: Offer for sale size
+  aliases:
+  - Offer for Sale
   category: issue
   unit: INR_crore
   periods: point_in_time
@@ -339,6 +353,8 @@ fields:
 
 - id: issue.ofs_shares
   label: Offer for sale size (shares)
+  aliases:
+  - Offer for Sale
   category: issue
   unit: shares
   periods: point_in_time
@@ -370,6 +386,8 @@ fields:
 
 - id: issue.employee_reservation
   label: Employee reservation (shares)
+  aliases:
+  - Employee Reservation Portion
   category: issue
   unit: shares
   periods: point_in_time
@@ -402,6 +420,10 @@ fields:
 
 - id: issue.qib_reservation_pct
   label: QIB portion
+  aliases:
+  - QIBs
+  - QIB Portion
+  - Qualified Institutional Buyers
   category: issue
   unit: percent
   periods: point_in_time
@@ -418,6 +440,11 @@ fields:
 
 - id: issue.nii_reservation_pct
   label: NII portion
+  aliases:
+  - Non-Institutional Bidders
+  - Non-Institutional Investors
+  - Non-Institutional Portion
+  - NIIs
   category: issue
   unit: percent
   periods: point_in_time
@@ -434,6 +461,11 @@ fields:
 
 - id: issue.retail_reservation_pct
   label: Retail portion
+  aliases:
+  - Retail Individual Bidders
+  - Retail Individual Investors
+  - Retail Portion
+  - RIIs
   category: issue
   unit: percent
   periods: point_in_time
@@ -565,6 +597,8 @@ fields:
 
 - id: issue.pre_issue_share_capital
   label: Pre-issue paid-up share capital
+  aliases:
+  - Share Capital before the Offer
   category: issue
   unit: shares
   periods: point_in_time
@@ -580,6 +614,8 @@ fields:
 
 - id: issue.post_issue_share_capital
   label: Post-issue paid-up share capital
+  aliases:
+  - Share Capital after the Offer
   category: issue
   unit: shares
   periods: point_in_time
@@ -595,6 +631,8 @@ fields:
 
 - id: issue.pre_issue_share_capital_value
   label: Pre-issue share capital (value)
+  aliases:
+  - Share Capital before the Offer
   category: issue
   unit: INR_crore
   periods: point_in_time
@@ -610,6 +648,8 @@ fields:
 
 - id: issue.post_issue_share_capital_value
   label: Post-issue share capital (value)
+  aliases:
+  - Share Capital after the Offer
   category: issue
   unit: INR_crore
   periods: point_in_time

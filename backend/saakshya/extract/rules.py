@@ -345,18 +345,18 @@ def capital_structure(
 
 # --- restated_summary --------------------------------------------------------------------
 
-_CASH_FLOW_PAGE = re.compile(r"statement of cash flows?|cash flow statement")
-_CASH_FLOW_FIELDS = {"financial.cash_from_operations", "financial.capex"}
+CASH_FLOW_PAGE = re.compile(r"statement of cash flows?|cash flow statement")
+CASH_FLOW_FIELDS = {"financial.cash_from_operations", "financial.capex"}
 _AMOUNT_SCALES = {"none", "thousand", "lakh", "million", "crore"}
 
 
-def _label_regex(label: str) -> str:
+def label_regex(label: str) -> str:
     core, _ = clean_label(label)
     toks = re.findall(r"\w+|[^\w\s]", core)
     return r"\s*".join(re.escape(t) for t in toks)
 
 
-def _row_scale(unit: Unit, hint: str | None, page_scale: Scale | None) -> Scale | None:
+def row_scale(unit: Unit, hint: str | None, page_scale: Scale | None) -> Scale | None:
     """The scale to read a row's numbers at, or None when the row's unit does not fit the
     field (an "EBITDA %" row is never the EBITDA amount)."""
     if hint == "conflict":
@@ -387,7 +387,7 @@ class _PageGeom:
         self.words = [WordBox(**w) for w in json.loads(page.words_json or "[]")]
         self.columns: list[Column] = find_period_columns(self.words, page.text)
         self.scale = unit_scale(page.text)
-        self.cash_flow = bool(_CASH_FLOW_PAGE.search(normalise_text(page.text)))
+        self.cash_flow = bool(CASH_FLOW_PAGE.search(normalise_text(page.text)))
 
 
 def restated_summary(
@@ -420,16 +420,16 @@ def restated_summary(
         ]
         if not nos:
             nos = [p.page_no for p in _search_pages(session, document, spec.label, k=8)]
-        regexes = list(dict.fromkeys(_label_regex(a) for a in [spec.label, *spec.aliases]))
+        regexes = list(dict.fromkeys(label_regex(a) for a in [spec.label, *spec.aliases]))
         for no in nos:
             if no not in by_no:
                 continue
             g = geoms.get(no) or geoms.setdefault(no, _PageGeom(by_no[no]))
-            if not g.columns or (g.cash_flow and spec.id not in _CASH_FLOW_FIELDS):
+            if not g.columns or (g.cash_flow and spec.id not in CASH_FLOW_FIELDS):
                 continue
             for rx in regexes:
                 for row in find_rows(g.words, rx, g.columns):
-                    scale = _row_scale(spec.unit, row.unit_hint, g.scale)
+                    scale = row_scale(spec.unit, row.unit_hint, g.scale)
                     if scale is None:
                         continue
                     for period, cell in row.cells.items():

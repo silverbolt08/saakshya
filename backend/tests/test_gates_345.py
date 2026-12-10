@@ -217,21 +217,23 @@ def test_gate3_long_paragraph_quote_without_row_label_fails():
     assert gate3(c, page, spec).result != "fail"
 
 
-def test_gate3_point_in_time_prose_number_is_not_applicable():
+def test_gate3_point_in_time_number_after_the_fields_name_passes():
     spec = CATALOG.get("issue.ofs_shares")
     page = _page(
         _lines(["Offer for Sale Up to 12,174,046 Equity Shares of face value of Rs.2 each"])
     )
     c = cand(spec.id, None, "12174046", quote="Offer for Sale Up to 12,174,046 Equity Shares",
              extractor="rule:the_offer")  # fmt: skip
-    assert gate3(c, page, spec).result == "n/a"
+    assert gate3(c, page, spec).result == "pass"
 
 
 def test_gate3_point_in_time_amount_checks_the_page_unit():
     spec = CATALOG.get("issue.pre_issue_share_capital_value")
     page = _page(_lines(["(in Rs., except share data)",
+                         "SHARE CAPITAL BEFORE THE OFFER",
                          "1. 57,282,100 Equity Shares of face value of Rs.2 each 114,564,200.00"]))  # fmt: skip
-    q = "57,282,100 Equity Shares of face value of Rs.2 each 114,564,200.00"
+    q = ("SHARE CAPITAL BEFORE THE OFFER 1. 57,282,100 Equity Shares of face value of Rs.2 each "
+         "114,564,200.00")  # fmt: skip
     assert gate3(cand(spec.id, None, "11.45642", "none", quote=q), page, spec).result == "pass"
     assert gate3(cand(spec.id, None, "1145642", "million", quote=q), page, spec).result == "fail"
 
@@ -271,7 +273,7 @@ def test_validators_config_loads_and_pins_fields_not_yet_in_the_catalog():
     ids = {v.id for v in VALIDATORS}
     assert "total_income_is_revenue_plus_other_income" in ids
     assert "anchor_amount_is_shares_times_price" in ids
-    assert unknown_fields(VALIDATORS, CATALOG) == {"financial.other_income", "anchor.anchor_shares"}
+    assert unknown_fields(VALIDATORS, CATALOG) == {"financial.other_income"}
 
 
 def test_gate4_sum_passes_and_fails():
@@ -308,9 +310,9 @@ def test_gate4_na_without_validator_or_peer():
 
 def test_gate4_product_with_divisor():
     v = Validator(id="amount", target="anchor.anchor_amount", op="product",
-                  terms=["anchor.anchor_shares", "anchor.anchor_price"], divide_by="10000000",
+                  terms=["anchor.anchor_portion_shares", "anchor.anchor_price"], divide_by="10000000",
                   per_period=False, tolerance="0.01")  # fmt: skip
-    shares = FieldCandidate(field_id="anchor.anchor_shares", period=None, value="3650000",
+    shares = FieldCandidate(field_id="anchor.anchor_portion_shares", period=None, value="3650000",
                             unit=Unit.shares, scale="none", status="found", extractor="rule:x",
                             document_id=1)  # fmt: skip
     price = cand("anchor.anchor_price", None, "1090", quote="q")
@@ -347,13 +349,16 @@ def _rev(value, extractor="rule:restated_summary", document_id=1, period="FY2026
                 document_id=document_id)  # fmt: skip
 
 
-def test_gate5_agreement_from_another_extractor_passes():
-    r = gate5(_rev("362.648"), [_rev("362.6480", extractor="llm:ollama:q")])
+def test_gate5_agreement_from_another_extractor_on_another_page_passes():
+    other = _rev("362.6480", extractor="llm:ollama:q")
+    other.page_no = 2
+    r = gate5(_rev("362.648"), [other])
     assert r.result == "pass" and r.gate == 5
 
 
-def test_gate5_agreement_from_another_document_passes():
-    assert gate5(_rev("362.648"), [_rev("362.648", document_id=2)]).result == "pass"
+def test_gate5_agreement_from_another_extractor_and_document_passes():
+    other = _rev("362.648", extractor="llm:gemini:g", document_id=2)
+    assert gate5(_rev("362.648"), [other]).result == "pass"
 
 
 def test_gate5_any_disagreement_fails():
@@ -375,7 +380,7 @@ def test_gate5_ignores_itself_and_compares_text_normalised():
     assert gate5(c, [c]).result == "n/a"
     spec = "issue.issue_type"
     a = cand(spec, None, "Offer for Sale", quote="q", extractor="rule:x")
-    b = cand(spec, None, "offer  for sale", quote="q", extractor="llm:o:q")
+    b = cand(spec, None, "offer  for sale", quote="q", extractor="llm:o:q", page_no=2)
     assert gate5(a, [b]).result == "pass"
 
 
@@ -427,7 +432,8 @@ def test_gate3_per_share_value_is_never_scaled():
     spec = CATALOG.get("issue.face_value")
     page = _page(_lines(["face value of Rs.2 each"]))
     assert (
-        gate3(cand(spec.id, None, "2", quote="face value of Rs.2 each"), page, spec).result == "n/a"
+        gate3(cand(spec.id, None, "2", quote="face value of Rs.2 each"), page, spec).result
+        == "pass"
     )
     bad = cand(spec.id, None, "2000000", "million", quote="face value of Rs.2 each")
     assert gate3(bad, page, spec).result == "fail"
@@ -446,3 +452,136 @@ def test_gate3_ambiguous_table_cell_fails():
         REV.id, "FY2026", "362.648", "million", quote="Revenue from Operations 360.08 3,626.48"
     )
     assert gate3(c, page, REV).result == "fail"
+
+
+# --- fix round 1 -------------------------------------------------------------------------
+
+_BAND = (
+    "PRICE BAND: Rs. 400 TO Rs. 420 PER EQUITY SHARE OF FACE VALUE OF Rs. 2 EACH\n"
+    "Not more than 50% of the Offer to QIBs, not less than 15% to Non-Institutional Bidders "
+    "and not less than 35% to Retail Individual Bidders"
+)
+BAND = Page(document_id=1, page_no=1, width_pt=612, height_pt=792, text=_BAND, words_json="[]",
+            is_scanned=False, ocr_b_text="", ocr_b_confidence=None)  # fmt: skip
+
+
+def _pit(field_id, value, quote, scale="none", extractor="llm:ollama:q", row_label=None):
+    return cand(field_id, None, value, scale, quote=quote, extractor=extractor, row_label=row_label)
+
+
+@pytest.mark.parametrize(
+    ("field_id", "quote", "right", "wrong"),
+    [
+        ("issue.price_band_lower", "PRICE BAND: Rs. 400 TO Rs. 420 PER EQUITY SHARE", "400", "420"),
+        ("issue.price_band_upper", "PRICE BAND: Rs. 400 TO Rs. 420 PER EQUITY SHARE", "420", "400"),
+        ("issue.face_value",
+         "PRICE BAND: Rs. 400 TO Rs. 420 PER EQUITY SHARE OF FACE VALUE OF Rs. 2 EACH", "2", "400"),
+        ("issue.nii_reservation_pct",
+         ("not less than 15% to Non-Institutional Bidders and not less than 35% to Retail "
+          "Individual Bidders"), "15", "35"),
+        ("issue.qib_reservation_pct", "Not more than 50% of the Offer to QIBs, not less than 15%",
+         "50", "15"),
+    ],
+)  # fmt: skip
+def test_gate3_point_in_time_number_must_follow_the_fields_name(field_id, quote, right, wrong):
+    spec = CATALOG.get(field_id)
+    bad = gate3(_pit(field_id, wrong, quote), BAND, spec)
+    assert bad.result == "fail", bad.detail
+    good = gate3(_pit(field_id, right, quote), BAND, spec)
+    assert good.result == "pass", good.detail
+
+
+def test_gate3_point_in_time_quote_must_name_the_field():
+    spec = CATALOG.get("issue.ofs_shares")
+    page = _page(_lines(["Up to 12,174,046 Equity Shares of face value of Rs.2 each"]))
+    q = "Up to 12,174,046 Equity Shares"
+    assert gate3(_pit(spec.id, "12174046", q), page, spec).result == "fail"
+    # a row label naming the field stands in front of the quote
+    c = _pit(spec.id, "12174046", q, row_label="Offer for Sale")
+    assert gate3(c, page, spec).result == "pass"
+
+
+def test_gate3_price_band_pair_needs_a_range_or_its_own_name():
+    lower, upper = CATALOG.get("issue.price_band_lower"), CATALOG.get("issue.price_band_upper")
+    single = "PRICE BAND: Rs. 420 PER EQUITY SHARE"  # lower or upper? cannot tell
+    assert gate3(_pit(upper.id, "420", single), BAND, upper).result == "fail"
+    assert gate3(_pit(lower.id, "400", "Floor Price: Rs. 400"), BAND, lower).result == "pass"
+    assert gate3(_pit(upper.id, "420", "Cap Price of Rs. 420"), BAND, upper).result == "pass"
+    # a non-pair field followed by a range cannot say which end is its value
+    fv = CATALOG.get("issue.face_value")
+    assert gate3(_pit(fv.id, "2", "face value of Rs. 2 to Rs. 10"), BAND, fv).result == "fail"
+
+
+@pytest.mark.parametrize(
+    ("field_id", "value", "quote", "scale"),
+    [
+        ("issue.ofs_shares", "12174046", "Offer for Sale (2) Up to 12,174,046 Equity Shares", "none"),
+        ("issue.employee_reservation", "14000",
+         "Employee Reservation Portion(6) Up to 14,000 Equity Shares", "none"),
+        ("issue.total_issue_shares", "12174046", "The Offer is of up to 12,174,046 Equity Shares",
+         "none"),
+        ("issue.face_value", "2", "Equity Shares of face value of Rs.2 each", "none"),
+        ("issue.pre_issue_share_capital", "57282100",
+         "SHARE CAPITAL BEFORE THE OFFER 1. 57,282,100 Equity Shares", "none"),
+        ("issue.pre_issue_share_capital_value", "11.45642",
+         ("SHARE CAPITAL BEFORE THE OFFER 1. 57,282,100 Equity Shares of face value of Rs.2 each "
+          "114,564,200.00"), "none"),
+    ],
+)  # fmt: skip
+def test_gate3_rule_style_point_in_time_quotes_pass(field_id, value, quote, scale):
+    spec = CATALOG.get(field_id)
+    page = _page(_lines(["(in Rs., except share data)", quote]))
+    r = gate3(_pit(field_id, value, quote, scale, extractor="rule:x"), page, spec)
+    assert r.result == "pass", r.detail
+
+
+def test_gate3_scale_word_after_the_value_beats_the_page_unit():
+    # C2: the page says million, the quote writes the value in lakhs
+    spec = CATALOG.get("issue.ofs_size")
+    page = _page(_lines(["(Rs. in million)",
+                         "The Offer comprises an Offer for Sale aggregating up to Rs. 12,500.00 lakhs"]))  # fmt: skip
+    q = "Offer for Sale aggregating up to Rs. 12,500.00 lakhs"
+    bad = gate3(_pit(spec.id, "1250", q, "million"), page, spec)
+    assert bad.result == "fail" and "lakh" in bad.detail
+    assert gate3(_pit(spec.id, "125", q, "lakh"), page, spec).result == "pass"
+
+
+def test_gate5_same_page_agreement_is_not_independent():
+    # I2: agreement counts only from another extractor on another (document, page)
+    c = _rev("362.648")
+    same_page = cand(REV.id, "FY2026", "362.648", "million", quote="q", extractor="llm:ollama:q")
+    r = gate5(c, [same_page])
+    assert r.result == "n/a" and "same page" in r.detail
+    other_doc = _rev("362.648", document_id=2)  # same extractor
+    assert gate5(c, [other_doc]).result == "n/a"
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "Revenue from operations was Rs.3,626.48 million for Fiscal 2026 and 2025",
+        "Revenue from operations was Rs.3,626.48 million as at March 31, 2026 and 2025",
+    ],
+)
+def test_gate3_quote_naming_two_periods_is_no_escape_hatch(quote):
+    page = _page(_lines([quote]))
+    r = gate3(cand(REV.id, "FY2026", "362.648", "million", quote=quote), page, REV)
+    assert r.result == "fail" and "row pass" in r.detail
+    one = quote.replace(" and 2025", "")
+    page = _page(_lines([one]))
+    assert (
+        gate3(cand(REV.id, "FY2026", "362.648", "million", quote=one), page, REV).result == "pass"
+    )
+
+
+def test_gate3_llm_text_read_must_name_the_field_in_a_short_quote():
+    spec = CATALOG.get("issue.issue_type")
+    page = _page(_lines(["The Offer comprises an Offer for Sale"]))
+    q = "The Offer comprises an Offer for Sale"
+    assert gate3(_pit(spec.id, "Offer for Sale", q), page, spec).result == "fail"
+    ok = _pit(spec.id, "Offer for Sale", q, row_label="Issue type")
+    assert gate3(ok, page, spec).result == "pass"
+    long = _pit(spec.id, "Offer for Sale", "Issue type: " + q + " x" * 100, row_label="Issue type")
+    assert gate3(long, page, spec).result == "fail"
+    # rule text reads are unchanged
+    assert gate3(_pit(spec.id, "Offer for Sale", q, extractor="rule:x"), page, spec).result == "n/a"

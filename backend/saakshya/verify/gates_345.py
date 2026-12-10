@@ -49,21 +49,21 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from saakshya.catalog import FieldCatalog, FieldSpec
 from saakshya.domain import Unit
-from saakshya.extract.rules import _CASH_FLOW_FIELDS, _CASH_FLOW_PAGE, _label_regex, _row_scale
+from saakshya.extract.rules import CASH_FLOW_FIELDS, CASH_FLOW_PAGE, label_regex, row_scale
 from saakshya.extract.tables import (
-    _NIL,
+    NIL,
     Column,
     Line,
-    _block_end,
-    _blocks,
-    _height,
-    _scale_key,
+    block_end,
     clean_label,
     find_period_columns,
     find_rows,
     group_lines,
+    header_blocks,
     period_label,
+    scale_key,
     unit_scale,
+    word_height,
 )
 from saakshya.models import FieldCandidate, Page
 from saakshya.parse.types import WordBox
@@ -114,7 +114,7 @@ def same_value(a: str | None, b: str | None, unit: Unit) -> bool:
 
 
 def _label_patterns(spec: FieldSpec) -> list[str]:
-    return list(dict.fromkeys(_label_regex(a) for a in [spec.label, *spec.aliases]))
+    return list(dict.fromkeys(label_regex(a) for a in [spec.label, *spec.aliases]))
 
 
 def _names_field(text: str | None, patterns: list[str]) -> bool:
@@ -150,8 +150,8 @@ class _Spot:
 def _occurrences(
     words: list[WordBox], lines: list[Line], columns: list[Column], match
 ) -> list[_Spot]:
-    blocks = _blocks(columns) if columns else []
-    ends = [_block_end(lines, b, _height(words)) for b in blocks]
+    blocks = header_blocks(columns) if columns else []
+    ends = [block_end(lines, b, word_height(words)) for b in blocks]
     spots: list[_Spot] = []
     for i, ln in enumerate(lines):
         for w in ln.words:
@@ -160,7 +160,7 @@ def _occurrences(
                 continue
             left = [
                 x for x in ln.words
-                if x.x1 <= w.x0 + 0.1 and _word_number(x.text) is None and x.text.lower() not in _NIL
+                if x.x1 <= w.x0 + 0.1 and _word_number(x.text) is None and x.text.lower() not in NIL
             ]  # fmt: skip
             if not left and i > 0:
                 left = [x for x in lines[i - 1].words if _word_number(x.text) is None]
@@ -184,14 +184,25 @@ def _quote_scale(quote: str, target: Decimal, unit: Unit) -> str | None:
     q = normalise_text(quote)
     for m in _SCALE_WORD.finditer(q):
         nums = parse_numbers(m[1])
-        key = _scale_key(m[2])
+        key = scale_key(m[2])
         if len(nums) == 1 and to_canonical(nums[0], key, unit) == target:  # type: ignore[arg-type]
             return key
     return unit_scale(quote)
 
 
+def _scale_after_value(quote: str, target: Decimal, scale: str, unit: Unit) -> str | None:
+    """The scale word written directly after the number the candidate read (the number that
+    gives the value at the candidate's own scale), e.g. "12,500.00 lakhs"; None if none."""
+    for m in _SCALE_WORD.finditer(normalise_text(quote)):
+        nums = parse_numbers(m[1])
+        if len(nums) == 1 and to_canonical(nums[0], scale, unit) == target:  # type: ignore[arg-type]
+            return scale_key(m[2])
+    return None
+
+
 def _unit_check(candidate, spec: FieldSpec, hint: str | None, page_scale: str | None):
-    """The scale the number is written in must be the one the row, page or quote states."""
+    """The scale the number is written in must be the one the quote writes right after it,
+    else the one the row, page or quote states."""
     scale = candidate.scale or "none"
     if spec.unit in _UNSCALED_UNITS:
         if scale != "none":
@@ -201,6 +212,11 @@ def _unit_check(candidate, spec: FieldSpec, hint: str | None, page_scale: str | 
         target = Decimal(candidate.value)
     except (InvalidOperation, TypeError):
         return ("unit", "fail", f"value {candidate.value!r} is not a number")
+    after = _scale_after_value(candidate.quote or "", target, scale, spec.unit)
+    if after is not None:  # the quote's own word next to the number decides, before anything
+        ok = after == scale
+        msg = f"quote writes {after} after the value, candidate says {scale}"
+        return ("unit", "pass" if ok else "fail", msg)
     stated = _quote_scale(candidate.quote or "", target, spec.unit)
     if spec.unit is Unit.shares:  # tables state money units, not share-count units
         if scale == "none":
@@ -213,7 +229,7 @@ def _unit_check(candidate, spec: FieldSpec, hint: str | None, page_scale: str | 
             return ("unit", "fail", "no unit stated on the row, page or quote: scale unverifiable")
         ok = stated == scale
         return ("unit", "pass" if ok else "fail", f"quote states {stated}, candidate says {scale}")
-    expected = _row_scale(spec.unit, hint, page_scale)  # type: ignore[arg-type]
+    expected = row_scale(spec.unit, hint, page_scale)  # type: ignore[arg-type]
     if expected is None:
         return ("unit", "fail", f"row unit {hint!r} does not fit an amount")
     if expected != scale:
@@ -250,6 +266,224 @@ def _field_then_connectors(label: str, patterns: list[str]) -> bool:
     return True
 
 
+# --- gate 3: point-in-time numbers in prose ------------------------------------------------
+
+_TOKEN = re.compile(
+    r"(?P<foot>\(\s*(?:\d{1,2}|[a-z])\s*\))"  # footnote marker "(2)", "(a)"
+    r"|(?P<enum>(?<![\w.,])\d{1,2}[.)](?=\s|$))"  # list number "1." / "2)"
+    r"|(?P<hold>\[\s*[●•*]\s*\])"  # an unfilled value "[●]"
+    r"|(?P<cur>₹|(?<!\w)rs\.?|(?<!\w)inr(?!\w))"
+    r"|(?P<num>\(?-?\d[\d,]*(?:\.\d+)?\)?)"
+    r"|(?P<pct>%)"
+    r"|(?P<word>[^\W\d_]+)"
+    r"|(?P<brk>[,;]|\.(?=\s|$))"  # a clause or sentence ends
+    r"|(?P<sym>\S)"
+)
+_SCALE_WORDS = frozenset(
+    ["million", "millions", "mn", "lakh", "lakhs", "lac", "lacs", "crore", "crores", "cr",
+     "thousand", "thousands"]
+)  # fmt: skip
+# Allowed between a field's name and its number (forward), besides _CONNECTORS.
+_PIT_FORWARD = _CONNECTORS | {"up", "upto", "not", "more", "less", "than", "approximately",
+                              "about", "aggregating"}  # fmt: skip
+# Words that belong to a number of another kind being stepped over ("57,282,100 Equity
+# Shares of face value of ₹2 each 114,564,200.00" for the capital amount).
+_QUALIFIERS = frozenset(["equity", "shares", "share", "each", "per", "face", "value", "of"])
+# Allowed between a number and the field's name after it ("50% of the Offer to QIBs").
+_PIT_BACKWARD = frozenset(["to", "of", "the", "offer", "net", "shall", "be", "available",
+                           "for", "allocation", "allotment", "reserved", "is"])  # fmt: skip
+# Fields read as one end of an "X to Y" span after a name they share ("Price Band: ₹ 400 to
+# ₹ 420"): lower is the first number, upper the second. Under a shared name a single number
+# cannot say which end it is; under its own name ("Floor Price", "Cap Price") it can.
+_PAIRS = {"issue.price_band_lower": 0, "issue.price_band_upper": 1}
+_SHARED_PAIR_NAME = re.compile(r"price\s*band")
+_KINDS = {
+    Unit.shares: {"shares"},
+    Unit.percent: {"percent"},
+    Unit.INR_per_share: {"per_share", "plain"},
+    Unit.INR_crore: {"plain"},
+    Unit.count: {"plain"},
+    Unit.ratio: {"plain"},
+}
+
+
+@dataclass
+class _Tok:
+    kind: str  # foot | enum | hold | cur | num | pct | word | brk | sym
+    text: str
+    start: int
+    end: int
+    value: Decimal | None = None
+
+
+def _tokens(t: str) -> list[_Tok]:
+    out: list[_Tok] = []
+    for m in _TOKEN.finditer(t):
+        kind = m.lastgroup or "sym"
+        tok = _Tok(kind, m[0], m.start(), m.end())
+        if kind == "num":
+            nums = parse_numbers(m[0])
+            if len(nums) != 1:
+                tok.kind = "sym"
+            else:
+                tok.value = nums[0]
+        out.append(tok)
+    return out
+
+
+def _number_kind(toks: list[_Tok], i: int) -> str:
+    """percent / shares / per_share / plain, from the words after the number."""
+    j = i + 1
+    while j < len(toks) and toks[j].kind == "word" and toks[j].text in _SCALE_WORDS:
+        j += 1
+    nxt = [x.text for x in toks[j : j + 3] if x.kind in ("word", "pct")]
+    if toks[j : j + 1] and toks[j].kind == "pct" or nxt[:2] in (["per", "cent"], ["percent"]):
+        return "percent"
+    if nxt[:1] == ["each"] or nxt[:1] == ["per"]:
+        return "per_share"
+    if nxt[:2] in (["equity", "shares"], ["equity", "share"]) or nxt[:1] == ["shares"]:
+        return "shares"
+    return "plain"
+
+
+def _mentions(t: str, patterns: list[str]) -> list[re.Match]:
+    ms = [m for p in patterns for m in re.finditer(rf"(?<!\w)(?:{p})(?!\w)", t)]
+    return sorted(ms, key=lambda m: (m.start(), -m.end()))
+
+
+def _forward(toks: list[_Tok], start: int, kinds: set[str]):
+    """After a mention: the first number of the field's kind, or (a, b) for "a to b";
+    None when something else comes first."""
+    stepping = False
+    i = next((k for k, x in enumerate(toks) if x.start >= start), len(toks))
+    while i < len(toks):
+        x = toks[i]
+        if x.kind in ("foot", "enum", "cur", "pct", "sym"):
+            i += 1
+            continue
+        if x.kind == "brk":
+            return None
+        if x.kind == "word":
+            if (
+                x.text in _PIT_FORWARD
+                or x.text in _SCALE_WORDS
+                or (stepping and x.text in _QUALIFIERS)
+            ):
+                i += 1
+                continue
+            return None
+        kind = _number_kind(toks, i)
+        if x.kind == "hold":
+            if kind in kinds:
+                return None  # the field's own slot is unfilled
+            stepping = True
+            i += 1
+            continue
+        if kind not in kinds:
+            stepping = True  # a number of another kind: step over it and its words
+            i += 1
+            continue
+        j = i + 1
+        while (
+            j < len(toks)
+            and toks[j].kind in ("cur", "pct")
+            or (j < len(toks) and toks[j].kind == "word" and toks[j].text in _SCALE_WORDS)
+        ):
+            j += 1
+        if j < len(toks) and (toks[j].text == "to" or toks[j].text in ("-", "–")):
+            k = j + 1
+            while k < len(toks) and toks[k].kind == "cur":
+                k += 1
+            if k < len(toks) and toks[k].kind == "num" and _number_kind(toks, k) in kinds:
+                return (x.value, toks[k].value)
+        return x.value
+    return None
+
+
+def _backward(toks: list[_Tok], end: int, kinds: set[str]):
+    """Before a mention: the nearest number of the field's kind with only allocation words
+    between ("not less than 15% to Non-Institutional Bidders"); None otherwise."""
+    i = max((k for k, x in enumerate(toks) if x.end <= end), default=-1)
+    while i >= 0:
+        x = toks[i]
+        if x.kind in ("foot", "cur", "pct"):
+            i -= 1
+            continue
+        if x.kind == "word" and x.text in _PIT_BACKWARD:
+            i -= 1
+            continue
+        if x.kind == "num" and _number_kind(toks, i) in kinds:
+            return x.value
+        return None
+    return None
+
+
+def _pit_row(candidate, spec: FieldSpec, patterns: list[str]) -> tuple[str, Result, str]:
+    """Point-in-time number: the quote (or the row label in front of it) names the field, and
+    the value is the number of the field's kind right after the last mention (only connector,
+    currency, scale words, footnote and list markers between; numbers of another kind are
+    stepped over with their words), or right before the first mention ("50% of the Offer to
+    QIBs"). If both directions give a number and they differ, or a non-pair field is followed
+    by a range, the order is ambiguous: fail."""
+    quote = candidate.quote or ""
+    text = quote if _names_field(quote, patterns) else (
+        f"{candidate.row_label} : {quote}" if _names_field(candidate.row_label, patterns) else ""
+    )  # fmt: skip
+    if not text:
+        return ("row", "fail", "neither the quote nor the row label names the field")
+    try:
+        target = Decimal(candidate.value)
+    except (InvalidOperation, TypeError):
+        return ("row", "fail", f"value {candidate.value!r} is not a number")
+    t = normalise_text(text)
+    toks = _tokens(t)
+    ms = _mentions(t, patterns)
+    kinds = _KINDS.get(spec.unit, {"plain"})
+    last = max(ms, key=lambda m: m.end())
+    fwd = _forward(toks, last.end(), kinds)
+    back = _backward(toks, ms[0].start(), kinds)
+    if isinstance(fwd, tuple):
+        if spec.id not in _PAIRS:
+            return ("row", "fail", "a range follows the field's name: which end is the value?")
+        fwd = fwd[_PAIRS[spec.id]]
+    elif fwd is not None and spec.id in _PAIRS and _SHARED_PAIR_NAME.fullmatch(last[0].strip()):
+        return ("row", "fail", f"one number after {last[0]!r}: lower or upper end?")
+    found = {v for v in (fwd, back) if v is not None}
+    if not found:
+        return ("row", "fail", "no number of the field's kind right after (or before) its name")
+    if len(found) > 1:
+        return ("row", "fail", "numbers on both sides of the field's name: order ambiguous")
+    n = found.pop()
+    if to_canonical(n, candidate.scale or "none", spec.unit) != target:  # type: ignore[arg-type]
+        return ("row", "fail", f"the field's number in the quote is {n}, not the value")
+    return (
+        "row",
+        "pass",
+        f"value follows {last[0]!r}" if fwd is not None else "value precedes the field's name",
+    )
+
+
+_YEAR = re.compile(r"(?<![\d,.])(?:19|20)\d{2}(?![\d,.])")
+_SPLIT = re.compile(r"(?<![\d\-])((?:19|20)\d{2})\s*-\s*(\d{2}|\d{4})(?![\d\-])")
+
+
+def _quote_names_only(quote: str, period: str | None) -> tuple[bool, str]:
+    """The quote names exactly this one period: `period_label` agrees and the quote holds a
+    single year ("Fiscal 2026 and 2025" or "March 31, 2026 and 2025" name two)."""
+    named = period_label(quote)
+    if named != period:
+        return False, f"the quote names {named}"
+    t = normalise_text(quote)
+    years = {m[1] for m in _SPLIT.finditer(t)}
+    years |= set(_YEAR.findall(_SPLIT.sub(" ", t)))
+    if len(years) != 1:
+        return False, f"the quote names several years ({', '.join(sorted(years))})"
+    return True, f"quote names {named}"
+
+
+TEXT_QUOTE_MAX = 200  # characters: an LLM text read must be a short quote naming the field
+
+
 def gate3(candidate: FieldCandidate, page: Page | None, spec: FieldSpec) -> GateResult:
     """Right row, right period column, right unit (see the module docstring)."""
     if page is None:
@@ -260,27 +494,38 @@ def gate3(candidate: FieldCandidate, page: Page | None, spec: FieldSpec) -> Gate
         checks.append(("period", "fail", f"{candidate.period} given for a point-in-time field"))
     if periodic and candidate.period is None:
         checks.append(("period", "fail", "no period for a period field"))
-    if spec.unit in _NON_NUMERIC_UNITS:
-        checks.append(("row", "n/a", f"{spec.unit.value} field"))
-        if periodic and candidate.period is not None:
-            named = period_label(candidate.quote or "")
-            ok = named == candidate.period
-            checks.append(("period", "pass" if ok else "fail", f"quote names {named}"))
-        return _combine(3, checks or [("all", "n/a", "")])
-
     patterns = _label_patterns(spec)
+    if spec.unit in _NON_NUMERIC_UNITS:
+        llm = (candidate.extractor or "").startswith("llm:")
+        if spec.unit is Unit.text and llm:
+            q = candidate.quote or ""
+            if len(q) > TEXT_QUOTE_MAX:
+                checks.append(("row", "fail", f"{len(q)}-character quote for a text field"))
+            elif _names_field(q, patterns) or _names_field(candidate.row_label, patterns):
+                checks.append(("row", "pass", "the quote or row label names the field"))
+            else:
+                checks.append(
+                    ("row", "fail", "neither the quote nor the row label names the field")
+                )
+        else:
+            checks.append(("row", "n/a", f"{spec.unit.value} field"))
+        if periodic and candidate.period is not None:
+            ok, why = _quote_names_only(candidate.quote or "", candidate.period)
+            checks.append(("period", "pass" if ok else "fail", why))
+        return _combine(3, checks)
+
     quote = candidate.quote or ""
     if len(quote) > LONG_QUOTE and not _names_field(candidate.row_label, patterns):
         msg = f"{len(quote)}-character quote and no row label naming the field"
         checks.append(("row", "fail", msg))
     page_scale = unit_scale(page.text or "")
     if not periodic:
-        checks.append(("row", "n/a", "point-in-time value"))
+        checks.append(_pit_row(candidate, spec, patterns))
         checks.append(_unit_check(candidate, spec, None, page_scale))
         return _combine(3, checks)
     if candidate.period is None:
         return _combine(3, checks)
-    if _CASH_FLOW_PAGE.search(normalise_text(page.text or "")) and spec.id not in _CASH_FLOW_FIELDS:
+    if CASH_FLOW_PAGE.search(normalise_text(page.text or "")) and spec.id not in CASH_FLOW_FIELDS:
         checks.append(("row", "fail", "a cash-flow statement page holds no such row"))
         return _combine(3, checks)
     return _combine(3, checks + _locate(candidate, page, spec, patterns, page_scale))
@@ -345,13 +590,13 @@ def _judge(spot, lines, candidate, spec, patterns, page_scale):
     out: list[tuple[str, Result, str]] = [("row", "pass", f"{spot.label!r}")]
     line = next(ln for ln in lines if spot.word in ln.words)
     others = [w for w in line.words if w is not spot.word and _amount_like(w)]
-    named = period_label(candidate.quote or "")
+    ok, why = _quote_names_only(candidate.quote or "", candidate.period)
     if others:
         out.append(("period", "fail", "several amounts on the line and no period columns"))
-    elif named != candidate.period:
-        out.append(("period", "fail", f"no period columns and the quote names {named}"))
+    elif not ok:
+        out.append(("period", "fail", f"no period columns and {why}"))
     else:
-        out.append(("period", "pass", f"quote names {named}"))
+        out.append(("period", "pass", why))
     out.append(_unit_check(candidate, spec, hint, page_scale))
     return out
 
@@ -481,9 +726,9 @@ def gate4(candidate: FieldCandidate, peers: list, validators: list[Validator]) -
 def gate5(candidate: FieldCandidate, others: list[FieldCandidate]) -> GateResult:
     """Independent sources agree. `others` should be the eligible candidates (gates 1-3 passed);
     only those with the same field and period are compared. Fails if any of them holds a
-    different value; passes if one from another extractor or another document holds exactly
-    the same canonical value; n/a otherwise (no other candidate, or only the same extractor on
-    the same document)."""
+    different value; passes if one from another extractor AND another (document, page) holds
+    exactly the same canonical value; n/a otherwise (no other candidate, or agreement only
+    from the same page or the same extractor: consistent, not independent)."""
     same = [
         o for o in others
         if o is not candidate and o.field_id == candidate.field_id and o.period == candidate.period
@@ -496,14 +741,21 @@ def gate5(candidate: FieldCandidate, others: list[FieldCandidate]) -> GateResult
         return GateResult(5, "fail", f"disagrees with {shown}")
     indep = [
         o for o in same
-        if o.extractor != candidate.extractor or o.document_id != candidate.document_id
+        if o.extractor != candidate.extractor
+        and (o.document_id, o.page_no) != (candidate.document_id, candidate.page_no)
     ]  # fmt: skip
     if indep:
         o = indep[0]
         return GateResult(5, "pass", f"agrees with {o.extractor} (document {o.document_id}, "
                                      f"p.{o.page_no})")  # fmt: skip
     if same:
-        return GateResult(5, "n/a", "only the same extractor on the same document")
+        o = same[0]
+        where = (
+            "same page"
+            if (o.document_id, o.page_no) == (candidate.document_id, candidate.page_no)
+            else "same extractor"
+        )
+        return GateResult(5, "n/a", f"consistent with {o.extractor} ({where})")
     return GateResult(5, "n/a", "no other candidate")
 
 
