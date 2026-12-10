@@ -164,6 +164,23 @@ def test_ollama_call_shape(settings, monkeypatch):
     assert p.capabilities.local is True
 
 
+@pytest.mark.parametrize(
+    ("host", "local"),
+    [
+        ("http://127.0.0.1:11434", True),
+        ("http://127.5.5.5:11434", True),
+        ("http://localhost:11434", True),
+        ("http://[::1]:11434", True),
+        ("http://gpu-box.example.com:11434", False),
+        ("http://10.0.0.5:11434", False),
+        ("http://127.0.0.1.evil.com:11434", False),
+    ],
+)
+def test_ollama_is_local_only_for_loopback_hosts(settings, host, local):
+    settings.ollama_host = host
+    assert OllamaProvider(settings).capabilities.local is local
+
+
 def test_ollama_transport_and_json_errors(settings, monkeypatch):
     class Bad:
         def __init__(self, **kw):

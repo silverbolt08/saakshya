@@ -1,3 +1,6 @@
+import ipaddress
+from urllib.parse import urlparse
+
 import ollama
 
 from saakshya.llm.base import Capabilities, LLMError, parse_json_object
@@ -12,6 +15,24 @@ MAX_INPUT_TOKENS = 12_000
 NUM_PREDICT = NUM_CTX - MAX_INPUT_TOKENS
 
 
+def _is_loopback(host_url: str) -> bool:
+    """True only for a loopback host (localhost, 127.0.0.0/8, ::1): data sent there stays on
+    this machine. Any other host (a LAN or remote Ollama) is not local."""
+    url = host_url if "://" in host_url else f"http://{host_url}"
+    try:
+        host = urlparse(url).hostname
+    except ValueError:
+        return False
+    if not host:
+        return False
+    if host.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 class OllamaProvider:
     name = "ollama"
 
@@ -19,7 +40,7 @@ class OllamaProvider:
         self.model = settings.ollama_model
         self._host = settings.ollama_host
         self.capabilities = Capabilities(
-            local=True, max_input_tokens=MAX_INPUT_TOKENS, json_schema=True
+            local=_is_loopback(self._host), max_input_tokens=MAX_INPUT_TOKENS, json_schema=True
         )
 
     def generate_json(
