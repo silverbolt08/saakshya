@@ -9,7 +9,7 @@ here writes to the workbook.
 import re
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 import openpyxl
@@ -31,21 +31,37 @@ class CmeInputs:
     sources: dict[str, str] = field(default_factory=dict)
 
 
+REQUIRED = {
+    "Holdings": ("Issuer", "Industry", "Cost (INR crore)"),
+    "Limits": ("Limit", "Clause", "Limit INR crore", "Utilised INR crore"),
+}
+_LABEL_RE = re.compile(r"\(([^)]*)\)")
+
+
 def _dec(v) -> Decimal | None:
-    if v is None or v == "":
+    """A cell as a Decimal; blank, a formula without a cached value, or text gives None."""
+    if v is None or isinstance(v, bool):
         return None
-    return Decimal(str(v))
+    try:
+        d = Decimal(str(v).strip())
+    except InvalidOperation:
+        return None
+    return d if d.is_finite() else None
 
 
 def _rows(ws):
-    """(sheet row number, header-keyed dict) for each data row under the row-2 header."""
-    header = [
-        c for c in next(ws.iter_rows(min_row=HEADER_ROW, max_row=HEADER_ROW, values_only=True))
-    ]
+    """(sheet row number, header-keyed dict) for each non-blank row under the row-2 header."""
+    header = next(ws.iter_rows(min_row=HEADER_ROW, max_row=HEADER_ROW, values_only=True), ())
+    need = REQUIRED.get(ws.title, ())
+    missing = [h for h in need if h not in header]
+    if missing:
+        raise ValueError(f"CME sheet {ws.title}: missing header(s) {', '.join(missing)} on row 2")
+    out = []
     for n, row in enumerate(ws.iter_rows(min_row=HEADER_ROW + 1, values_only=True), HEADER_ROW + 1):
-        if row[0] is None:
+        if all(c is None or str(c).strip() == "" for c in row):
             continue
-        yield n, dict(zip(header, row, strict=False))
+        out.append((n, dict(zip(header, row, strict=False))))
+    return out
 
 
 def read_cme(path: Path | str, *, issuer_label: str, bank_industry: str) -> CmeInputs:
@@ -58,19 +74,23 @@ def read_cme(path: Path | str, *, issuer_label: str, bank_industry: str) -> CmeI
                 as_on = datetime.strptime(m.group(1), "%d-%b-%Y").date()
         if as_on is None:
             raise ValueError(f"{path}: no 'As on <date>' line on the About sheet")
-
-        holdings = list(_rows(wb["Holdings"]))
-        limits_rows = list(_rows(wb["Limits"]))
+        holdings = _rows(wb["Holdings"])
+        limits_rows = _rows(wb["Limits"])
     finally:
         wb.close()
 
     sources: dict[str, str] = {}
     limits: dict[str, Decimal] = {}
     util: dict[str, Decimal | None] = {}
+    seen: set[str] = set()
     issuer_row: int | None = None
-    label = issuer_label.casefold()
+    label = issuer_label.strip().casefold()
     for n, r in limits_rows:
-        clause = str(r.get("Clause") or "")
+        clause = str(r.get("Clause") or "").strip()
+        if clause:
+            if clause in seen:
+                raise ValueError(f"CME Limits sheet: clause {clause} appears more than once")
+            seen.add(clause)
         lim = _dec(r.get("Limit INR crore"))
         if lim is not None and clause:
             limits[clause] = lim
@@ -81,32 +101,39 @@ def read_cme(path: Path | str, *, issuer_label: str, bank_industry: str) -> CmeI
         elif clause == "IP/EQ/4.4.3":
             util["equity_cme_utilised"] = used
             sources["equity_cme_utilised"] = f"CME summary, Limits row {n}"
-        elif clause == "IP/EQ/4.4.1" and label and label in str(r.get("Limit") or "").casefold():
-            util["issuer_utilised"] = used
-            issuer_row = n
-            sources["issuer_utilised"] = f"CME summary, Limits row {n}"
+        elif clause == "IP/EQ/4.4.1":
+            m = _LABEL_RE.search(str(r.get("Limit") or ""))
+            if label and m and m.group(1).strip().casefold() == label:
+                util["issuer_utilised"] = used
+                issuer_row = n
+                sources["issuer_utilised"] = f"CME summary, Limits row {n}"
 
-    industry_rows = [
-        (n, _dec(r.get("Cost (INR crore)")) or Decimal(0))
+    # A matching row whose cost is blank or not a number makes the total unknown, never zero.
+    ind = [
+        (n, _dec(r.get("Cost (INR crore)")))
         for n, r in holdings
         if str(r.get("Industry") or "").strip() == bank_industry
     ]
-    industry = sum((c for _, c in industry_rows), Decimal(0)) if industry_rows else None
-    if industry_rows:
+    industry = None
+    if ind and all(c is not None for _, c in ind):
+        industry = sum((c for _, c in ind if c is not None), Decimal(0))
         sources["industry_exposure_existing"] = (
-            f"CME summary, Holdings rows {industry_rows[0][0]}-{industry_rows[-1][0]}"
-            f" (industry {bank_industry})"
+            f"CME summary, Holdings rows {ind[0][0]}-{ind[-1][0]} (industry {bank_industry})"
         )
 
     held = [
-        (n, _dec(r.get("Cost (INR crore)")) or Decimal(0))
+        (n, _dec(r.get("Cost (INR crore)")))
         for n, r in holdings
-        if label and label in str(r.get("Issuer") or "").casefold()
+        if label and str(r.get("Issuer") or "").strip().casefold() == label
     ]
-    # The existing holding is known only when the Limits sheet has a row for this issuer: no
-    # Holdings row for it plus a Limits row showing zero utilisation confirms "no holding".
-    confirmed = issuer_row is not None
-    existing = sum((c for _, c in held), Decimal(0)) if confirmed else None
+    # The existing holding is known only when the Limits sheet has a utilisation figure for this
+    # issuer: no Holdings row plus a Limits row showing zero confirms "no holding".
+    confirmed = (
+        issuer_row is not None
+        and util.get("issuer_utilised") is not None
+        and all(c is not None for _, c in held)
+    )
+    existing = sum((c for _, c in held if c is not None), Decimal(0)) if confirmed else None
     if confirmed:
         sources["issuer_existing_holding"] = (
             f"CME summary, Holdings rows {held[0][0]}-{held[-1][0]}"

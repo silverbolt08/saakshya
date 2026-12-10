@@ -14,6 +14,7 @@ from saakshya.analyse.policy import (
     load_case_config,
 )
 from saakshya.catalog import load_field_catalog
+from saakshya.domain import Unit
 from saakshya.policy.rules import load_policy_rules
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -42,11 +43,13 @@ CME = CmeInputs(
 )
 
 
-def fact(fid, period, value, status="OK"):
-    unit = CATALOG.get(fid).unit
+def fact(fid, period, value, status="OK", basis="auto"):
+    unit = Unit.date if fid == "rating.rating_date" else CATALOG.get(fid).unit
     if status in ("MISSING", "CONFLICT", "INADMISSIBLE"):
         return Fact(fid, period, status, None, unit)
-    return Fact(fid, period, status, str(value), unit, document_id=1, page_no=10)
+    if basis == "auto":
+        basis = "consolidated" if fid.startswith("financial.") and period else None
+    return Fact(fid, period, status, str(value), unit, basis=basis, document_id=1, page_no=10)
 
 
 def base_facts(over=None):
@@ -57,6 +60,7 @@ def base_facts(over=None):
         ("rating.rating", None): "BBB+",
         ("rating.rating_outlook", None): "Stable",
         ("rating.rating_agency", None): "Crisil",
+        ("rating.rating_date", None): "2026-06-01",
         ("financial.pat", "FY2026"): "80",
         ("financial.pat", "FY2025"): "70",
         ("financial.pat", "FY2024"): "68.543",
@@ -218,3 +222,117 @@ def test_load_case_config():
     c = load_case_config(CASE / "analysis.yaml")
     assert c.cme_issuer_label == "Tonbo" and c.rating_licence_cleared is False
     assert c.industry_mapping_confirmed_by
+
+
+CLEARED = CFG.model_copy(update={"rating_licence_cleared": True})
+
+
+def rating_status(over, cfg=CLEARED, drop=()):
+    facts = [f for f in base_facts(over) if f.field_id not in drop]
+    r = by(run(facts, cfg=cfg))["IP/EQ/4.2.1"]
+    return r.status, " | ".join(r.reasons)
+
+
+def test_rating_outlook_must_be_exactly_one_word():
+    assert rating_status({("rating.rating_outlook", None): "Unstable"})[0] == "MANUAL_REVIEW"
+    assert (
+        rating_status({("rating.rating_outlook", None): "Stable / Negative"})[0] == "MANUAL_REVIEW"
+    )
+    assert rating_status({("rating.rating_outlook", None): "Positive"})[0] == "FAIL"
+
+
+def test_rating_watch_or_two_grades_reviews():
+    assert rating_status({("rating.rating", None): "BBB+ on watch"})[0] == "MANUAL_REVIEW"
+    assert (
+        rating_status({("rating.rating_outlook", None): "Stable, rating watch"})[0]
+        == "MANUAL_REVIEW"
+    )
+    assert rating_status({("rating.rating", None): "BBB+ and AA"})[0] == "MANUAL_REVIEW"
+
+
+@pytest.mark.parametrize("st", ["CONFLICT", "REVIEW", "INADMISSIBLE"])
+def test_rating_outlook_fact_not_ok_reviews_without_text_fallback(st):
+    facts = [
+        fact("rating.rating", None, "BBB+/Stable"),
+        fact("rating.rating_outlook", None, "Stable", st),
+        fact("rating.rating_agency", None, "Crisil"),
+        fact("rating.rating_date", None, "2026-06-01"),
+    ]
+    assert by(run(facts, cfg=CLEARED))["IP/EQ/4.2.1"].status == "MANUAL_REVIEW"
+
+
+def test_rating_outlook_missing_falls_back_to_rating_text():
+    facts = [
+        fact("rating.rating", None, "BBB+/Stable"),
+        fact("rating.rating_outlook", None, None, "MISSING"),
+        fact("rating.rating_agency", None, "Crisil"),
+        fact("rating.rating_date", None, "2026-06-01"),
+    ]
+    assert by(run(facts, cfg=CLEARED))["IP/EQ/4.2.1"].status == "PASS"
+
+
+def test_rating_agency_missing_or_not_ok_reviews():
+    st, why = rating_status({}, drop=("rating.rating_agency",))
+    assert st == "MANUAL_REVIEW" and "rating agency not available" in why
+    facts = [
+        f if f.field_id != "rating.rating_agency" else replace(f, status="REVIEW")
+        for f in base_facts()
+    ]
+    assert by(run(facts, cfg=CLEARED))["IP/EQ/4.2.1"].status == "MANUAL_REVIEW"
+
+
+def test_rating_date_rules():
+    assert rating_status({})[0] == "PASS"
+    st, why = rating_status({}, drop=("rating.rating_date",))
+    assert st == "MANUAL_REVIEW" and "rating date not available" in why
+    st, why = rating_status({("rating.rating_date", None): "2025-06-01"})
+    assert st == "MANUAL_REVIEW" and "older than 12 months" in why
+    # without a cleared licence the missing date is not what blocks it
+    assert (
+        "rating date not available"
+        not in rating_status({}, cfg=CFG, drop=("rating.rating_date",))[1]
+    )
+
+
+def test_rating_unicode_minus():
+    assert rating_status({("rating.rating", None): "BBB\u2212"})[0] == "PASS"
+
+
+def test_cme_staleness():
+    old = by(run(as_of=datetime(2027, 1, 15, tzinfo=UTC)))
+    assert old["IP/EQ/4.3.1"].status == "MANUAL_REVIEW"
+    assert "CME as on 2026-09-30 older than 92 days" in " ".join(old["IP/EQ/4.3.1"].reasons)
+    assert old["IP/EQ/4.2.4"].status == "PASS"  # no CME input
+    future = by(run(as_of=datetime(2026, 9, 1, tzinfo=UTC)))
+    assert "CME dated after as_of" in " ".join(future["IP/EQ/4.3.1"].reasons)
+    assert by(run())["IP/EQ/4.3.1"].status == "PASS"  # 14 days old
+
+
+def test_bid_exactly_on_limit():
+    r = by(run(bid="12"))["IP/EQ/4.3.1"]
+    assert r.status == "PASS" and r.near_limit is True
+    assert r.measure_display == "50.00" and any("headroom 0.00" in x for x in r.reasons)
+
+
+def pat_facts(extra=(), drop=(), over=None):
+    fs = [f for f in base_facts(over) if (f.field_id, f.period) not in drop]
+    return [*fs, *extra]
+
+
+def test_profit_duplicate_gap_and_basis():
+    dup = pat_facts([fact("financial.pat", "FY2025", "71")])
+    r = by(run(dup))["IP/EQ/4.2.3"]
+    assert r.status == "MANUAL_REVIEW" and "duplicate" in " ".join(r.reasons)
+    gap = pat_facts([fact("financial.pat", "FY2023", "60")], drop={("financial.pat", "FY2025")})
+    r = by(run(gap))["IP/EQ/4.2.3"]
+    assert r.status == "MANUAL_REVIEW" and "consecutive" in " ".join(r.reasons)
+    mixed = pat_facts(
+        [fact("financial.pat", "FY2024", "68.543", basis="standalone")],
+        drop={("financial.pat", "FY2024")},
+    )
+    r = by(run(mixed))["IP/EQ/4.2.3"]
+    assert r.status == "MANUAL_REVIEW" and "basis" in " ".join(r.reasons)
+    unknown = pat_facts(
+        [fact("financial.pat", "FY2024", "68.543", basis=None)], drop={("financial.pat", "FY2024")}
+    )
+    assert by(run(unknown))["IP/EQ/4.2.3"].status == "MANUAL_REVIEW"

@@ -10,8 +10,9 @@ person's judgement is MANUAL_REVIEW, and any MANUAL_REVIEW makes the whole concl
 import operator
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
+from itertools import pairwise
 from pathlib import Path
 from typing import Literal
 
@@ -51,6 +52,7 @@ class CaseAnalysisConfig(BaseModel):
     bank_industry: str
     industry_mapping_confirmed_by: str | None = None
     rating_licence_cleared: bool = False
+    cme_max_age_days: int = 92  # the CME is quarterly
 
 
 def load_case_config(path: Path | str) -> CaseAnalysisConfig:
@@ -135,18 +137,28 @@ def _fact_problem(f: Fact | None, label: str) -> str | None:
     return None
 
 
+def _norm(text: str) -> str:
+    return text.replace("\u2212", "-").replace("\u2013", "-").replace("\u2010", "-")
+
+
+_GRADE_RE = re.compile(r"(?<![A-Za-z0-9])(AAA|AA|A|BBB|BB|B|C|D)\s*([+-])?(?![A-Za-z0-9])")
+_OUTLOOK_RE = re.compile(r"\b(stable|negative|positive|developing)\b", re.IGNORECASE)
+_WATCH_RE = re.compile(r"\bwatch\b", re.IGNORECASE)
+
+
 def _parse_rating(text: str) -> str | None:
-    m = _RATING_RE.search(text)
+    m = _RATING_RE.search(_norm(text))
     if not m:
         return None
-    grade = m.group(1) + (m.group(2) or "").replace("\u2212", "-").replace("\u2013", "-")
+    grade = m.group(1) + (m.group(2) or "")
     return grade if grade in RATING_SCALE else None
 
 
-def _rating_rule(rule: PolicyRule, fmap, case_cfg) -> RuleResult:
+def _rating_rule(rule: PolicyRule, fmap, case_cfg, as_of: datetime) -> RuleResult:
     rf = fmap.get(("rating.rating", None))
     of = fmap.get(("rating.rating_outlook", None))
     af = fmap.get(("rating.rating_agency", None))
+    df = fmap.get(("rating.rating_date", None))
     lines = (
         _fact_line(rf, "rating.rating"),
         _fact_line(of, "rating.rating_outlook"),
@@ -159,20 +171,48 @@ def _rating_rule(rule: PolicyRule, fmap, case_cfg) -> RuleResult:
         mr.append("conflict in rating.rating")
     elif rf.status == "REVIEW":
         mr.append("rating.rating needs review")
-    grade = _parse_rating(rf.value) if rf is not None and rf.value else None
-    if rf is not None and rf.value and grade is None:
+    rtext = _norm(rf.value) if rf is not None and rf.value else ""
+    grade = _parse_rating(rtext) if rtext else None
+    if len(_GRADE_RE.findall(rtext)) > 1:
+        mr.append("more than one rating in rating.rating")
+        grade = None
+    elif rtext and grade is None:
         mr.append("rating not parseable")
-    outlook_text = (of.value if of is not None and of.status != "MISSING" else None) or (
-        rf.value if rf is not None and rf.value else ""
-    )
-    low = outlook_text.casefold()
-    stable = "stable" in low
-    if not any(w in low for w in ("stable", "negative", "developing", "watch")):
-        mr.append("rating outlook not available")
-    if of is not None and of.status == "REVIEW":
-        mr.append("rating.rating_outlook needs review")
+    # The outlook comes from its own fact; the rating text is a fallback only when that fact
+    # is absent (MISSING), never when it exists but is in conflict, under review or excluded.
+    if of is not None and of.status != "MISSING":
+        problem = _fact_problem(of, "rating.rating_outlook")
+        if problem:
+            mr.append(problem)
+        otext = of.value or ""
+    else:
+        otext = rtext
+    found = {w.casefold() for w in _OUTLOOK_RE.findall(otext)}
+    if _WATCH_RE.search(otext) or _WATCH_RE.search(rtext):
+        mr.append("rating on watch")
+    if len(found) != 1:
+        mr.append("rating outlook not available or ambiguous")
+    stable = found == {"stable"}
+    if af is None or af.status == "MISSING":
+        mr.append("rating agency not available")
+    else:
+        problem = _fact_problem(af, "rating.rating_agency")
+        if problem:
+            mr.append(problem)
     if not case_cfg.rating_licence_cleared:
         mr.append("rating licence not cleared")
+    elif df is not None and df.status == "OK" and df.value:
+        try:
+            age = (as_of.date() - date.fromisoformat(df.value)).days
+        except ValueError:
+            mr.append("rating date not parseable")
+        else:
+            if age > 365:
+                mr.append("rating rationale older than 12 months on the IC date")
+    elif df is not None and df.status != "MISSING":
+        mr.append(_fact_problem(df, "rating.rating_date") or "rating date not usable")
+    else:
+        mr.append("rating date not available")
     display = (rf.value if rf is not None else None) or None
     base = {
         "rule_id": rule.id, "title": rule.title, "measure_display": display,
@@ -181,13 +221,12 @@ def _rating_rule(rule: PolicyRule, fmap, case_cfg) -> RuleResult:
     if mr:
         return RuleResult(status="MANUAL_REVIEW", reasons=tuple(mr), **base)
     assert grade is not None
-    ok = RATING_SCALE.index(grade) <= RATING_SCALE.index(rule.threshold or "BBB-") and stable
+    floor = _norm(rule.threshold or "BBB-")
+    ok = RATING_SCALE.index(grade) <= RATING_SCALE.index(floor) and stable
     reasons = (
-        (f"{grade} with a Stable outlook meets {rule.threshold} or better",)
+        (f"{grade} with a Stable outlook meets {floor} or better",)
         if ok
-        else (
-            f"{grade} / {outlook_text.strip()} does not meet {rule.threshold} or better with a Stable outlook",
-        )
+        else (f"{grade} / {otext.strip()} does not meet {floor} or better with a Stable outlook",)
     )
     return RuleResult(status="PASS" if ok else "FAIL", reasons=reasons, **base)
 
@@ -197,28 +236,46 @@ def _fy_key(period: str) -> int:
 
 
 def _profit_rule(rule: PolicyRule, facts: list[Fact]) -> RuleResult:
-    pats = {f.period: f for f in facts if f.field_id == "financial.pat" and f.period}
-    fys = sorted((p for p in pats if p.startswith("FY")), key=_fy_key, reverse=True)[:3]
-    lines = tuple(_fact_line(pats[p], "financial.pat") for p in fys)
+    groups: dict[str, list[Fact]] = {}
+    for f in facts:
+        if f.field_id == "financial.pat" and f.period and f.period.startswith("FY"):
+            groups.setdefault(f.period, []).append(f)
+    fys = sorted(groups, key=_fy_key, reverse=True)[:3]
+    lines = tuple(_fact_line(groups[p][0], "financial.pat") for p in fys)
     base = {
-        "rule_id": rule.id, "title": rule.title, "threshold": rule.threshold, "comparator": rule.comparator,
-        "inputs": lines,
+        "rule_id": rule.id, "title": rule.title, "threshold": rule.threshold,
+        "comparator": rule.comparator, "inputs": lines,
     }  # fmt: skip
-    if len(fys) < 3:
+
+    def review(reasons, shown=None):
         return RuleResult(
-            status="MANUAL_REVIEW", measure_display=None,
-            reasons=("fewer than three complete restated financial years available",), **base,
-        )  # fmt: skip
-    mr = [p for p in (_fact_problem(pats[y], f"financial.pat@{y}") for y in fys) if p]
+            status="MANUAL_REVIEW", measure_display=shown, reasons=tuple(reasons), **base
+        )
+
+    if len(fys) < 3:
+        return review(["fewer than three complete restated financial years available"])
+    mr: list[str] = [f"duplicate financial.pat facts for {p}" for p in fys if len(groups[p]) > 1]
+    keys = [_fy_key(p) for p in fys]
+    if any(a - b != 1 for a, b in pairwise(keys)):
+        mr.append(f"the three most recent years are not consecutive ({', '.join(fys)})")
+    if mr:
+        return review(mr)
+    pats = {p: groups[p][0] for p in fys}
+    mr = [x for x in (_fact_problem(pats[y], f"financial.pat@{y}") for y in fys) if x]
     shown = "; ".join(
         f"{y} {format_value(Decimal(pats[y].value), Unit.INR_crore)}"
         for y in fys
         if pats[y].value is not None
     )
     if mr:
-        return RuleResult(
-            status="MANUAL_REVIEW", measure_display=shown or None, reasons=tuple(mr), **base
-        )
+        return review(mr, shown or None)
+    bases = {pats[y].basis for y in fys}
+    if None in bases:
+        unknown = [y for y in fys if pats[y].basis is None]
+        return review([f"basis unknown for financial.pat@{y}" for y in unknown], shown)
+    if len(bases) > 1:
+        detail = ", ".join(f"{y} {pats[y].basis}" for y in sorted(fys, key=_fy_key))
+        return review([f"non-comparable basis across the three years ({detail})"], shown)
     bad = [y for y in fys if Decimal(pats[y].value) <= 0]  # type: ignore[arg-type]
     if bad:
         return RuleResult(
@@ -251,12 +308,16 @@ def _line_value(m: MetricResult, prefix: str) -> str | None:
     return None
 
 
-def _metric_rule(rule: PolicyRule, mmap, cme, case_cfg, effective_problem) -> RuleResult:
+def _metric_rule(
+    rule: PolicyRule, mmap, cme, case_cfg, effective_problem, cme_problem=None
+) -> RuleResult:
     mid = (rule.measure or "").removeprefix("metric.")
     m = mmap.get(mid)
     mr: list[str] = []
     if effective_problem:
         mr.append(effective_problem)
+    if cme_problem and any(i.startswith("cme.") for i in rule.inputs):
+        mr.append(cme_problem)
     if rule.id == "IP/EQ/4.3.1" and not case_cfg.industry_mapping_confirmed_by:
         mr.append("industry mapping to the Bank's taxonomy not confirmed")
     if rule.id == "IP/EQ/4.2.5" and (
@@ -337,10 +398,16 @@ def evaluate_policy(
         if rules.effective_date > as_of.date()
         else None
     )
+    cme_problem = None
+    if cme is not None:
+        if cme.as_on > as_of.date():
+            cme_problem = "CME dated after as_of"
+        elif (as_of.date() - cme.as_on).days > case_cfg.cme_max_age_days:
+            cme_problem = f"CME as on {cme.as_on} older than {case_cfg.cme_max_age_days} days"
     results: list[RuleResult] = []
     for rule in rules.rules:
         if rule.comparator == "rating_at_least":
-            r = _rating_rule(rule, fmap, case_cfg)
+            r = _rating_rule(rule, fmap, case_cfg, as_of)
             if effective_problem and r.status != "MANUAL_REVIEW":
                 r = RuleResult(
                     **{**r.__dict__, "status": "MANUAL_REVIEW", "reasons": (effective_problem,)}
@@ -358,7 +425,7 @@ def evaluate_policy(
                     }
                 )
         else:
-            r = _metric_rule(rule, mmap, cme, case_cfg, effective_problem)
+            r = _metric_rule(rule, mmap, cme, case_cfg, effective_problem, cme_problem)
         results.append(r)
 
     flagged = [r for r in results if r.status in ("MANUAL_REVIEW", "FAIL")]
