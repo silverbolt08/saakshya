@@ -35,8 +35,11 @@ def test_loads_repo_catalog():
     assert len(cat.fields) >= 75
     cats = {f.category for f in cat.fields}
     assert {"issuer", "issue", "financial", "valuation", "market", "risk", "objects", "anchor"} <= cats
-    critical = [f for f in cat.mandatory(IssueProfile.mainboard) if f.mandatory == "critical"]
+    critical = [f for f in cat.for_profile(IssueProfile.mainboard) if f.mandatory == "critical"]
     assert len(critical) >= 50
+    for f in cat.fields:
+        if f.periods == "annual_3_plus_stub":
+            assert f.unit not in ("text", "date"), f.id
 
 
 def test_rejects_duplicate_id(tmp_path):
@@ -61,3 +64,37 @@ def test_get_unknown_raises_keyerror():
     with pytest.raises(KeyError):
         cat.get("nope.nothing")
     assert cat.get("issue.face_value").unit == "INR_per_share"
+
+
+def test_sme_excludes_anchor_fields():
+    cat = load_field_catalog(CATALOG, SECTIONS)
+    sme = cat.for_profile(IssueProfile.sme)
+    assert sme
+    assert not [f for f in sme if f.category == "anchor"]
+
+
+def test_rejects_empty_applies_to(tmp_path):
+    with pytest.raises(ValueError):
+        load_field_catalog(_write(tmp_path, {**_BASE, "applies_to": []}), SECTIONS)
+
+
+def test_rejects_empty_doc_types(tmp_path):
+    with pytest.raises(ValueError):
+        load_field_catalog(_write(tmp_path, {**_BASE, "doc_types": []}), SECTIONS)
+
+
+def test_rejects_category_prefix_mismatch(tmp_path):
+    with pytest.raises(ValueError, match="prefix"):
+        load_field_catalog(_write(tmp_path, {**_BASE, "category": "risk"}), SECTIONS)
+
+
+def test_rejects_rhp_field_without_sections(tmp_path):
+    with pytest.raises(ValueError, match="target section"):
+        load_field_catalog(_write(tmp_path, {**_BASE, "target_sections": []}), SECTIONS)
+
+
+def test_rejects_section_entry_without_key(tmp_path):
+    sec = tmp_path / "s.yaml"
+    sec.write_text("- aliases: [x]\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="key"):
+        load_field_catalog(_write(tmp_path, _BASE), sec)

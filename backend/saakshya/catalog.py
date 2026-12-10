@@ -31,6 +31,8 @@ class FieldSpec(BaseModel):
     def _category_matches_id(self) -> "FieldSpec":
         if self.id.split(".", 1)[0] != self.category:
             raise ValueError(f"{self.id}: id prefix must equal category {self.category!r}")
+        if DocType.rhp in self.doc_types and not self.target_sections:
+            raise ValueError(f"{self.id}: rhp fields need at least one target section")
         return self
 
 
@@ -57,7 +59,7 @@ class FieldCatalog(BaseModel):
     def ids(self) -> set[str]:
         return {spec.id for spec in self.fields}
 
-    def mandatory(self, profile: IssueProfile) -> list[FieldSpec]:
+    def for_profile(self, profile: IssueProfile) -> list[FieldSpec]:
         return [s for s in self.fields if profile in s.applies_to]
 
 
@@ -76,7 +78,10 @@ def load_field_catalog(path: Path | str, sections_path: Path | str) -> FieldCata
     sections = _load_yaml(sections_path)
     if not isinstance(sections, list):
         raise ValueError(f"{sections_path}: expected a list of section entries")  # noqa: TRY004
-    keys = {s["key"] for s in sections if isinstance(s, dict) and "key" in s}
+    for entry in sections:
+        if not isinstance(entry, dict) or "key" not in entry:
+            raise ValueError(f"{sections_path}: section entry without 'key': {entry!r}")
+    keys = {s["key"] for s in sections}
     for spec in catalog.fields:
         for key in spec.target_sections:
             if key not in keys:
