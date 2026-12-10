@@ -7,6 +7,7 @@ from sqlalchemy import select
 
 from saakshya.audit import verify_chain
 from saakshya.db import init_db, make_engine, make_session_factory
+from saakshya.groundtruth import load_ground_truth
 from saakshya.models import Case
 from saakshya.settings import get_settings
 
@@ -23,6 +24,8 @@ def _utf8_console() -> None:
 
 groundtruth_app = typer.Typer(help="Gold-set tools", no_args_is_help=True)
 app.add_typer(groundtruth_app, name="groundtruth")
+eval_app = typer.Typer(help="Evaluation against the gold set", no_args_is_help=True)
+app.add_typer(eval_app, name="eval")
 
 
 @app.command()
@@ -205,3 +208,61 @@ def groundtruth_check(slug: str) -> None:
     )
     if not report.ok:
         raise typer.Exit(1)
+
+
+@eval_app.command("extraction")
+def eval_extraction(
+    slug: str,
+    run: str | None = typer.Option(None, "--run", help="Run id (default: latest finished run)"),
+    include_unverified: bool = typer.Option(
+        False, "--include-unverified", help="Also score gold entries nobody has verified yet"
+    ),
+) -> None:
+    """Score a run's field values against the gold set (verified entries only by default)."""
+    from saakshya.eval.extraction import score_extraction
+
+    settings = get_settings()
+    gt_path = settings.data_dir / "cases" / slug / "ground_truth.yaml"
+    if not gt_path.is_file():
+        typer.echo(f"No ground_truth.yaml at {gt_path}", err=True)
+        raise typer.Exit(2)
+    try:
+        gold = load_ground_truth(gt_path, slug)
+    except (OSError, ValueError) as exc:
+        typer.echo(f"INPUT problem: {exc}", err=True)
+        raise typer.Exit(2) from exc
+    engine = make_engine(settings.db_url)
+    init_db(engine)
+    try:
+        with make_session_factory(engine)() as session:
+            try:
+                sc = score_extraction(
+                    session, slug, run, gold, include_unverified=include_unverified
+                )
+            except ValueError as exc:
+                typer.echo(str(exc), err=True)
+                raise typer.Exit(2) from exc
+    finally:
+        engine.dispose()
+    if include_unverified:
+        typer.echo("UNVERIFIED GOLD: the answer key has not been hand-checked; treat as provisional.")
+    if sc.n == 0:
+        typer.echo(
+            f"run {sc.run_id}: no verified gold entries to score. "
+            "Pass --include-unverified to score against the unverified pre-fill."
+        )
+        return
+    typer.echo(
+        f"run {sc.run_id}: accuracy {sc.accuracy * 100:.1f}% ({sc.correct}/{sc.n} correct); "
+        f"wrong {sc.wrong} (usable {sc.wrong_usable}, review {sc.wrong_review}); "
+        f"flagged {sc.flagged}; missed {sc.missed}"
+    )
+    for cat, c in sorted(sc.by_category.items()):
+        typer.echo(
+            f"  {cat:<14} n {c['n']:<4} correct {c['correct']:<4} wrong {c['wrong']:<3} "
+            f"flagged {c['flagged']:<3} missed {c['missed']}"
+        )
+    for w in sc.wrong_rows:
+        typer.echo(
+            f"  WRONG [{w.status}] {w.field_id} {w.period or '-'}: got {w.got!r}, gold {w.expected!r}"
+        )
