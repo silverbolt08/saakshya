@@ -10,6 +10,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from saakshya.domain import DocType, Unit
+from saakshya.verify.gates import Scale
 
 _NUMERIC_UNITS = {
     Unit.INR_crore,
@@ -31,6 +32,8 @@ class GroundTruthEntry(BaseModel):
     unit: Unit
     period: str | None = Field(default=None, pattern=r"^(FY\d{4}|Q[1-4]FY\d{4})$")
     doc_type: DocType
+    scale: Scale = "none"  # the scale the number is written in inside the quote
+    doc_path: str | None = None  # relative to the case dir; needed when doc_type is a glob
     page: int | None = None
     quote: str | None = None
     expected_status: Literal["found", "missing"] = "found"
@@ -69,9 +72,7 @@ class GroundTruthEntry(BaseModel):
         elif self.page is not None or self.quote is not None:
             raise ValueError(f"{self.field_id}: missing entries must have no page/quote")
         if (self.verified_by is None) != (self.verified_at is None):
-            raise ValueError(
-                f"{self.field_id}: verified_by and verified_at must be set together"
-            )
+            raise ValueError(f"{self.field_id}: verified_by and verified_at must be set together")
         return self
 
 

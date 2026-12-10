@@ -8,6 +8,8 @@ from saakshya.models import Case
 from saakshya.settings import get_settings
 
 app = typer.Typer(help="Saakshya IPO-note automation", no_args_is_help=True)
+groundtruth_app = typer.Typer(help="Gold-set tools", no_args_is_help=True)
+app.add_typer(groundtruth_app, name="groundtruth")
 
 
 @app.command()
@@ -68,3 +70,29 @@ def seed(slug: str, no_jobs: bool = typer.Option(False, "--no-jobs", help="Regis
         typer.echo(f"MISSING required: {p}", err=True)
     if report.missing_required:
         raise typer.Exit(2)
+
+
+@groundtruth_app.command("check")
+def groundtruth_check(slug: str) -> None:
+    """Run gates 1-2 over data/cases/<slug>/ground_truth.yaml; exit 1 on any failure."""
+    from saakshya.groundtruth_check import run_check
+
+    settings = get_settings()
+    case_dir = settings.data_dir / "cases" / slug
+    if not (case_dir / "ground_truth.yaml").is_file():
+        typer.echo(f"No ground_truth.yaml in {case_dir}", err=True)
+        raise typer.Exit(2)
+    report = run_check(case_dir, settings.config_dir)
+    for r in report.rows:
+        typer.echo(f"{r.status:<26} {r.field_id:<40} {r.period or '-':<10} {r.detail}")
+    for fid in report.unknown_ids:
+        typer.echo(f"UNKNOWN field_id: {fid}", err=True)
+    typer.echo(
+        f"{len(report.rows)} entries, {report.verified_count} verified, "
+        f"critical coverage {report.coverage:.0%}, "
+        f"{sum(r.status == 'PASS' for r in report.rows)} PASS, "
+        f"{sum(r.status.startswith('FAIL') for r in report.rows)} FAIL, "
+        f"{sum(r.status.startswith('SKIPPED') for r in report.rows)} skipped"
+    )
+    if not report.ok:
+        raise typer.Exit(1)

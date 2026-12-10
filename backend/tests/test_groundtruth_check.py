@@ -1,0 +1,98 @@
+from pathlib import Path
+
+import pymupdf
+import yaml
+
+from saakshya.groundtruth_check import run_check
+
+ROOT = Path(__file__).resolve().parents[2]
+PAGE = "Offer for Sale of up to 12,174,046 Equity Shares\nPrice band 100 to 105"
+
+
+def _make_case(tmp_path: Path, entries: list[dict], extra_docs: list[dict] | None = None) -> Path:
+    case = tmp_path / "case"
+    (case / "public").mkdir(parents=True)
+    pdf = pymupdf.open()
+    pdf.new_page().insert_text((72, 72), PAGE)
+    pdf.save(case / "public" / "rhp.pdf")
+    docs = [
+        {"path": "public/rhp.pdf", "meta": {"doc_type": "rhp"}},
+        {"path": "public/missing.pdf", "meta": {"doc_type": "anchor_filing"}},
+        {"path": "public/snapshots/*.pdf", "meta": {"doc_type": "market_snapshot"}},
+        *(extra_docs or []),
+    ]
+    (case / "manifest.yaml").write_text(
+        yaml.safe_dump({"slug": "case", "issue_profile": "mainboard", "documents": docs})
+    )
+    (case / "ground_truth.yaml").write_text(yaml.safe_dump({"case": "case", "entries": entries}))
+    return case
+
+
+def _entry(**kw) -> dict:
+    base = {
+        "field_id": "issue.ofs_shares",
+        "value": "12174046",
+        "unit": "shares",
+        "doc_type": "rhp",
+        "page": 1,
+        "quote": "Offer for Sale of up to 12,174,046 Equity Shares",
+    }
+    return base | kw
+
+
+def _status(tmp_path, entries):
+    rep = run_check(_make_case(tmp_path, entries), ROOT / "config")
+    return rep, [r.status for r in rep.rows]
+
+
+def test_pass(tmp_path):
+    rep, st = _status(tmp_path, [_entry()])
+    assert st == ["PASS"] and rep.ok and rep.unknown_ids == []
+
+
+def test_wrong_value_fails_gate2(tmp_path):
+    rep, st = _status(tmp_path, [_entry(value="12174047")])
+    assert st == ["FAIL_GATE2"] and not rep.ok
+
+
+def test_wrong_quote_fails_gate1(tmp_path):
+    rep, st = _status(tmp_path, [_entry(quote="Offer for Sale of up to 99 Equity Shares")])
+    assert st == ["FAIL_GATE1"] and not rep.ok
+
+
+def test_page_out_of_range_fails_gate1(tmp_path):
+    _, st = _status(tmp_path, [_entry(page=7)])
+    assert st == ["FAIL_GATE1"]
+
+
+def test_missing_doc_skipped(tmp_path):
+    rep, st = _status(tmp_path, [_entry(doc_type="anchor_filing")])
+    assert st == ["SKIPPED_DOC_MISSING"] and rep.ok
+
+
+def test_glob_doctype_needs_doc_path(tmp_path):
+    rep, st = _status(tmp_path, [_entry(doc_type="market_snapshot")])
+    assert st == ["FAIL_GATE1"] and "doc_path" in rep.rows[0].detail
+
+
+def test_unknown_field_id(tmp_path):
+    rep, _ = _status(tmp_path, [_entry(field_id="issue.no_such_field")])
+    assert rep.unknown_ids == ["issue.no_such_field"] and not rep.ok
+
+
+def test_expected_missing_skipped(tmp_path):
+    rep, st = _status(
+        tmp_path,
+        [_entry(expected_status="missing", page=None, quote=None, value="n/a", unit="text")],
+    )
+    assert st == ["SKIPPED_MISSING_EXPECTED"] and rep.ok
+
+
+def test_coverage_and_verified(tmp_path):
+    rep, _ = _status(tmp_path, [_entry(verified_by="me", verified_at="2026-12-10")])
+    assert 0 < rep.coverage < 1 and rep.verified_count == 1
+
+
+def test_empty_real_tonbo_case():
+    rep = run_check(ROOT / "data" / "cases" / "tonbo", ROOT / "config")
+    assert rep.rows == [] and rep.coverage == 0 and rep.ok

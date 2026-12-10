@@ -21,3 +21,20 @@ def test_verify_audit_ok_and_failure(settings, monkeypatch):
     res = runner.invoke(app, ["verify-audit"])
     assert res.exit_code == 1
     eng.dispose()
+
+
+def test_groundtruth_check_empty_tonbo(settings, monkeypatch):
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    monkeypatch.setattr(
+        "saakshya.cli.get_settings",
+        lambda: settings.model_copy(
+            update={"data_dir": root / "data", "config_dir": root / "config"}
+        ),
+    )
+    res = runner.invoke(app, ["groundtruth", "check", "tonbo"])
+    assert res.exit_code == 0, res.output
+    assert "coverage" in res.output.lower()
+    res = runner.invoke(app, ["groundtruth", "check", "nope"])
+    assert res.exit_code == 2
