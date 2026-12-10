@@ -92,7 +92,9 @@ class OutputMap(BaseModel):
         return {r[len("field:") :].split("@")[0] for r in self.refs() if r.startswith("field:")}
 
 
-def _check_ref(ref: str, catalog: FieldCatalog, rule_ids: set[str], problems: list[str]) -> None:
+def _check_ref(
+    ref: str, catalog: FieldCatalog, rule_ids: set[str] | None, problems: list[str]
+) -> None:
     kind, _, rest = ref.partition(":")
     if kind == "field":
         fid, _, period = rest.partition("@")
@@ -107,7 +109,7 @@ def _check_ref(ref: str, catalog: FieldCatalog, rule_ids: set[str], problems: li
         if not _METRIC_RE.match(rest):
             problems.append(f"bad metric id in {ref!r}")
     elif kind == "rule":
-        if rest not in rule_ids:
+        if rule_ids is not None and rest not in rule_ids:
             problems.append(f"unknown rule ref {ref!r}")
     elif kind == "text":
         if not rest:
@@ -116,16 +118,25 @@ def _check_ref(ref: str, catalog: FieldCatalog, rule_ids: set[str], problems: li
         problems.append(f"unrecognised ref {ref!r}")
 
 
-def load_output_map(path: Path | str, catalog: FieldCatalog, rules: PolicyRuleSet) -> OutputMap:
+def _read_yaml(path: Path) -> object:
+    try:
+        return yaml.safe_load(path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:
+        raise ValueError(f"{path}: invalid YAML: {exc}") from exc
+
+
+def load_output_map(
+    path: Path | str, catalog: FieldCatalog, rules: PolicyRuleSet | None
+) -> OutputMap:
     """Load and validate; raises ValueError listing every unknown ref or section key.
 
-    Section keys are read from rhp_sections.yaml next to the map file.
+    Section keys are read from rhp_sections.yaml next to the map file. With rules=None (the
+    policy file failed to load) rule refs are not validated; everything else still is.
     """
     path = Path(path)
-    om = OutputMap.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
-    sections_file = path.parent / "rhp_sections.yaml"
-    keys = {s["key"] for s in yaml.safe_load(sections_file.read_text(encoding="utf-8"))}
-    rule_ids = {r.id for r in rules.rules}
+    om = OutputMap.model_validate(_read_yaml(path))
+    keys = {s["key"] for s in _read_yaml(path.parent / "rhp_sections.yaml")}  # type: ignore[union-attr]
+    rule_ids = {r.id for r in rules.rules} if rules is not None else None
     problems: list[str] = []
     for ref in om.refs():
         _check_ref(ref, catalog, rule_ids, problems)

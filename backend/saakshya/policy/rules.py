@@ -81,7 +81,11 @@ def load_policy_rules(
     bare input (no metric./cme./proposal. prefix) must be a field-catalog id. Raises ValueError
     listing every problem.
     """
-    rs = PolicyRuleSet.model_validate(yaml.safe_load(Path(path).read_text(encoding="utf-8")))
+    try:
+        raw = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:
+        raise ValueError(f"{path}: invalid YAML: {exc}") from exc
+    rs = PolicyRuleSet.model_validate(raw)
     config_dir = Path(config_dir)
     source = (config_dir.parent / rs.source_text_path).resolve()
     if not source.is_file():

@@ -66,7 +66,10 @@ def test_page_out_of_range_fails_gate1(tmp_path):
 
 
 def test_missing_doc_skipped(tmp_path):
-    rep, st = _status(tmp_path, [_entry(doc_type="anchor_filing")])
+    ent = _entry(
+        field_id="anchor.anchor_price", unit="INR_per_share", value="100", doc_type="anchor_filing"
+    )
+    rep, st = _status(tmp_path, [ent])
     assert st == ["SKIPPED_DOC_MISSING"] and rep.ok
 
 
@@ -83,7 +86,7 @@ def test_unknown_field_id(tmp_path):
 def test_expected_missing_skipped(tmp_path):
     rep, st = _status(
         tmp_path,
-        [_entry(expected_status="missing", page=None, quote=None, value=None, unit="text")],
+        [_entry(expected_status="missing", page=None, quote=None, value=None)],
     )
     assert st == ["SKIPPED_MISSING_EXPECTED"] and rep.ok
 
@@ -97,13 +100,17 @@ def test_coverage_ignores_failing_entries(tmp_path):
     good, _ = _status(tmp_path / "a", [_entry()])
     bad, _ = _status(tmp_path / "b", [_entry(value="1")])
     assert good.coverage > 0 and bad.coverage == 0
-    skipped, _ = _status(tmp_path / "c", [_entry(doc_type="anchor_filing")])
+    ent = _entry(
+        field_id="anchor.anchor_price", unit="INR_per_share", value="100", doc_type="anchor_filing"
+    )
+    skipped, _ = _status(tmp_path / "c", [ent])
     assert skipped.coverage == good.coverage
 
 
 def test_real_tonbo_case_passes():
     rep = run_check(ROOT / "data" / "cases" / "tonbo", ROOT / "config")
     assert rep.ok and not [r for r in rep.rows if r.status.startswith("FAIL")]
+    assert sum(r.status == "PASS" for r in rep.rows) >= 130
 
 
 def test_not_applicable_skipped_and_covers(tmp_path):
@@ -133,3 +140,69 @@ def test_policy_problem_reported_as_not_ok(tmp_path):
     rep = run_check(ROOT / "data" / "cases" / "tonbo", cfg)
     assert not rep.ok
     assert any("whole clause" in e for e in rep.config_errors)
+
+
+def _cfg_copy(tmp_path):
+    import shutil
+
+    cfg = tmp_path / "config"
+    shutil.copytree(ROOT / "config", cfg)
+    shutil.copytree(
+        ROOT / "data" / "cases" / "_synthetic", tmp_path / "data" / "cases" / "_synthetic"
+    )
+    return cfg
+
+
+def test_catalog_unit_mismatch_is_config_error(tmp_path):
+    rep, _ = _status(tmp_path, [_entry(unit="INR_crore", value="12174046")])
+    assert not rep.ok
+    assert any("issue.ofs_shares" in e and "unit" in e for e in rep.config_errors)
+
+
+def test_catalog_period_mismatch_is_config_error(tmp_path):
+    rep, _ = _status(tmp_path, [_entry(period="FY2026")])
+    assert any("issue.ofs_shares" in e and "period" in e for e in rep.config_errors)
+    rep, _ = _status(
+        tmp_path / "b",
+        [
+            _entry(
+                field_id="financial.revenue_from_operations",
+                unit="INR_crore",
+                value="12174046",
+            )
+        ],
+    )
+    assert any(
+        "financial.revenue_from_operations" in e and "period" in e for e in rep.config_errors
+    )
+
+
+def test_catalog_doc_type_mismatch_is_config_error(tmp_path):
+    rep, _ = _status(tmp_path, [_entry(doc_type="anchor_filing")])
+    assert any("issue.ofs_shares" in e and "doc_type" in e for e in rep.config_errors)
+
+
+def test_output_map_errors_visible_when_policy_broken(tmp_path):
+    cfg = _cfg_copy(tmp_path)
+    text = (cfg / "policy_rules.yaml").read_text(encoding="utf-8")
+    (cfg / "policy_rules.yaml").write_text(
+        text.replace("BBB- or better", "BB or better", 1), "utf-8"
+    )
+    om = (cfg / "output_map.yaml").read_text(encoding="utf-8")
+    (cfg / "output_map.yaml").write_text(
+        om.replace("field:issuer.cin", "field:issuer.nope", 1), "utf-8"
+    )
+    rep = run_check(ROOT / "data" / "cases" / "tonbo", cfg)
+    assert any("whole clause" in e for e in rep.config_errors)
+    assert any("output_map.yaml" in e and "issuer.nope" in e for e in rep.config_errors)
+
+
+def test_unknown_field_ref_in_output_map_makes_report_not_ok(tmp_path):
+    cfg = _cfg_copy(tmp_path)
+    om = (cfg / "output_map.yaml").read_text(encoding="utf-8")
+    (cfg / "output_map.yaml").write_text(
+        om.replace("field:issuer.cin", "field:issuer.nope", 1), "utf-8"
+    )
+    rep = run_check(ROOT / "data" / "cases" / "tonbo", cfg)
+    assert not rep.ok
+    assert any("issuer.nope" in e for e in rep.config_errors)

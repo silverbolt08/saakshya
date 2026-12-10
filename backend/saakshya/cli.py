@@ -2,6 +2,7 @@ import sys
 
 import typer
 import uvicorn
+import yaml
 from sqlalchemy import select
 
 from saakshya.audit import verify_chain
@@ -94,7 +95,11 @@ def groundtruth_check(slug: str) -> None:
     if not (case_dir / "ground_truth.yaml").is_file():
         typer.echo(f"No ground_truth.yaml in {case_dir}", err=True)
         raise typer.Exit(2)
-    report = run_check(case_dir, settings.config_dir)
+    try:
+        report = run_check(case_dir, settings.config_dir)
+    except (OSError, ValueError, KeyError, yaml.YAMLError) as exc:
+        typer.echo(f"INPUT problem: {exc}", err=True)
+        raise typer.Exit(2) from exc
     for r in report.rows:
         typer.echo(f"{r.status:<26} {r.field_id:<40} {r.period or '-':<10} {r.detail}")
     for fid in report.unknown_ids:

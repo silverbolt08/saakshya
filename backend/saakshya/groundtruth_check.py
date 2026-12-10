@@ -6,7 +6,7 @@ from pathlib import Path
 import pymupdf
 import yaml
 
-from saakshya.catalog import load_field_catalog
+from saakshya.catalog import FieldSpec, load_field_catalog
 from saakshya.domain import IssueProfile
 from saakshya.groundtruth import GroundTruthEntry, load_ground_truth
 from saakshya.output_map import load_output_map
@@ -76,6 +76,19 @@ def _resolve_doc(
     return p, None, ""
 
 
+def _catalog_mismatches(e: GroundTruthEntry, spec: FieldSpec) -> list[str]:
+    out: list[str] = []
+    if e.unit != spec.unit:
+        out.append(f"{e.field_id}: unit {e.unit.value} != catalog unit {spec.unit.value}")
+    if (e.period is None) != (spec.periods == "point_in_time"):
+        want = "no period" if spec.periods == "point_in_time" else "a period"
+        out.append(f"{e.field_id}: catalog says {spec.periods} so entry needs {want}")
+    if e.doc_type not in spec.doc_types:
+        allowed = [d.value for d in spec.doc_types]
+        out.append(f"{e.field_id}: doc_type {e.doc_type.value} not in catalog doc_types {allowed}")
+    return out
+
+
 def run_check(case_dir: Path, config_dir: Path) -> CheckReport:
     """Run gates 1-2 on every gold entry.
 
@@ -101,11 +114,11 @@ def run_check(case_dir: Path, config_dir: Path) -> CheckReport:
         metrics |= {
             i.split(".", 1)[1] for r in rules.rules for i in r.inputs if i.startswith("metric.")
         }
-        try:
-            om = load_output_map(Path(config_dir) / "output_map.yaml", catalog, rules)
-            metrics |= om.metric_ids()
-        except (OSError, ValueError) as exc:
-            report.config_errors.append(f"output_map.yaml: {exc}")
+    try:
+        om = load_output_map(Path(config_dir) / "output_map.yaml", catalog, rules)
+        metrics |= om.metric_ids()
+    except (OSError, ValueError) as exc:
+        report.config_errors.append(f"output_map.yaml: {exc}")
     report.metrics = sorted(metrics)
     open_docs: dict[Path, pymupdf.Document] = {}
 
@@ -117,6 +130,7 @@ def run_check(case_dir: Path, config_dir: Path) -> CheckReport:
                 continue
             row = CheckRow(e.field_id, e.period, PASS)
             report.rows.append(row)
+            report.config_errors += _catalog_mismatches(e, catalog.get(e.field_id))
             if e.expected_status == "missing":
                 row.status, row.detail = SKIPPED_MISSING_EXPECTED, e.reason or ""
                 continue
