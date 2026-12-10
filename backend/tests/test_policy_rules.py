@@ -70,7 +70,7 @@ def test_altered_clause_text_rejected(tmp_path):
     def mutate(d):
         d["rules"][0]["clause_text"] = d["rules"][0]["clause_text"].replace("BBB-", "BB")
 
-    with pytest.raises(ValueError, match="clause_text not found"):
+    with pytest.raises(ValueError, match="whole clause"):
         _load(_variant(tmp_path, mutate))
 
 
@@ -85,3 +85,38 @@ def test_unknown_field_input_rejected(tmp_path):
 def test_half_signoff_rejected(tmp_path):
     with pytest.raises(ValueError, match="together"):
         _load(_variant(tmp_path, lambda d: d.update(signed_off_by="A. Checker")))
+
+
+def test_truncated_clause_rejected(tmp_path):
+    def mutate(d):
+        r = d["rules"][0]
+        r["clause_text"] = r["clause_text"].split(". A rating")[0] + "."
+
+    with pytest.raises(ValueError, match="whole clause"):
+        _load(_variant(tmp_path, mutate))
+
+
+def test_threshold_must_appear_in_clause(tmp_path):
+    def mutate(d):
+        next(r for r in d["rules"] if r["id"] == "IP/EQ/4.3.1")["threshold"] = "60"
+
+    with pytest.raises(ValueError, match="threshold"):
+        _load(_variant(tmp_path, mutate))
+
+
+def test_threshold_must_be_decimal(tmp_path):
+    def mutate(d):
+        next(r for r in d["rules"] if r["id"] == "IP/EQ/4.3.1")["threshold"] = "fifty"
+
+    with pytest.raises(ValueError, match="decimal"):
+        _load(_variant(tmp_path, mutate))
+
+
+def test_manual_review_triggers_and_notes():
+    by = {r.id: r for r in _load().rules}
+    assert any("existing holding" in m for m in by["IP/EQ/4.2.5"].manual_review_when)
+    assert any("post-issue paid-up" in m for m in by["IP/EQ/4.2.5"].manual_review_when)
+    assert any("older than 12 months" in m for m in by["IP/EQ/4.2.1"].manual_review_when)
+    assert any("fewer than three" in m for m in by["IP/EQ/4.2.3"].manual_review_when)
+    assert any("group exposure" in m for m in by["IP/EQ/4.3.1"].manual_review_when)
+    assert "10%" in (by["IP/EQ/4.3.1"].notes or "")

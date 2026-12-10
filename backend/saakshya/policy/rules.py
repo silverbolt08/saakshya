@@ -5,6 +5,7 @@ next to the test we run on it. Loading proves every quoted clause occurs in the 
 markdown, so the transcription cannot drift from the source. No rule is evaluated here.
 """
 
+import re
 from datetime import date
 from pathlib import Path
 from typing import Literal
@@ -16,6 +17,9 @@ from saakshya.catalog import load_field_catalog
 from saakshya.domain import Unit
 from saakshya.verify.gates import normalise_text
 
+_DECIMAL_RE = re.compile(r"^-?\d+(\.\d+)?$")
+_HEADING_RE = re.compile(r"^IP/EQ/\S+\s+[\u2013-]\s+[^.]*\.\s*")
+_UNTESTED_THRESHOLD = ("rating_at_least", "monitor", "all_positive")
 _PREFIXES = ("metric.", "cme.", "proposal.")
 Comparator = Literal[">=", ">", "<", "<=", "rating_at_least", "all_positive", "monitor"]
 
@@ -35,6 +39,14 @@ class PolicyRule(BaseModel):
     manual_review_when: list[str] = Field(default_factory=list)
     conditional_when: list[str] = Field(default_factory=list)
     judgement_call: str | None = None
+    notes: str | None = None
+
+    @model_validator(mode="after")
+    def _threshold_format(self) -> "PolicyRule":
+        t = self.threshold
+        if t is not None and self.comparator != "rating_at_least" and not _DECIMAL_RE.match(t):
+            raise ValueError(f"{self.id}: threshold {t!r} must be a plain decimal string")
+        return self
 
 
 class PolicyRuleSet(BaseModel):
@@ -74,14 +86,28 @@ def load_policy_rules(
     source = (config_dir.parent / rs.source_text_path).resolve()
     if not source.is_file():
         raise ValueError(f"source_text_path not found: {source}")
-    haystack = normalise_text(source.read_text(encoding="utf-8").replace("**", ""))
+    # A clause_text must equal one whole source paragraph WITHOUT its leading
+    # "IP/EQ/x.y.z - Title." heading (the heading is excluded, consistently).
+    bodies = set()
+    for para in re.split(r"\n\s*\n", source.read_text(encoding="utf-8").replace("**", "")):
+        bodies.add(normalise_text(_HEADING_RE.sub("", para.strip(), count=1)))
     catalog_ids = load_field_catalog(
         config_dir / "field_catalog.yaml", config_dir / "rhp_sections.yaml"
     ).ids()
     problems: list[str] = []
     for r in rs.rules:
-        if normalise_text(r.clause_text.replace("**", "")) not in haystack:
-            problems.append(f"{r.id}: clause_text not found in {rs.source_text_path}")
+        clause = normalise_text(r.clause_text.replace("**", ""))
+        if clause not in bodies:
+            problems.append(
+                f"{r.id}: clause_text is not a whole clause of {rs.source_text_path}"
+                " (must equal one full paragraph, heading excluded)"
+            )
+        elif (
+            r.comparator not in _UNTESTED_THRESHOLD
+            and r.threshold is not None
+            and r.threshold.replace(",", "") not in clause.replace(",", "")
+        ):
+            problems.append(f"{r.id}: threshold {r.threshold!r} not found in clause_text")
         for i in r.inputs:
             if not i.startswith(_PREFIXES) and i not in catalog_ids:
                 problems.append(f"{r.id}: unknown input {i!r}")

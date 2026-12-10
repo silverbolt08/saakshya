@@ -132,4 +132,4 @@ def test_policy_problem_reported_as_not_ok(tmp_path):
     )
     rep = run_check(ROOT / "data" / "cases" / "tonbo", cfg)
     assert not rep.ok
-    assert any("clause_text not found" in e for e in rep.config_errors)
+    assert any("whole clause" in e for e in rep.config_errors)

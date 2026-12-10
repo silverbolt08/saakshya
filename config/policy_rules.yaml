@@ -25,7 +25,10 @@ rules:
     comparator: rating_at_least
     threshold: "BBB-"
     unit: text
-    manual_review_when: ["no rating", "rating licence not cleared"]
+    manual_review_when:
+      - "no rating"
+      - "rating licence not cleared"
+      - "rating rationale older than 12 months on the IC date"
     judgement_call: >-
       Tonbo is a pure Offer for Sale and the Offer itself is unrated; only its bank facilities
       are rated (BBB+/Stable by Crisil, RHP p.75). Whether a bank-facility rating counts as
@@ -55,6 +58,7 @@ rules:
     inputs: [financial.pat]
     comparator: all_positive
     unit: INR_crore
+    manual_review_when: ["fewer than three complete restated financial years available"]
     judgement_call: >-
       Tonbo's three-month stub period to 30-Jun-2026 shows a loss while the three full
       financial years are positive. Policy 3.6 says partial-period results must not
@@ -84,18 +88,30 @@ rules:
     comparator: "<"
     threshold: "1"
     unit: percent
+    manual_review_when:
+      - "existing holding of the Bank in this issuer not confirmed in the CME statement"
+      - "post-issue paid-up capital not available"
 
   - id: IP/EQ/4.3.1
     title: Industry exposure
     kind: check
     clause_text: >-
       The Bank's industry or group allotment exposure, being the existing exposure to the
-      industry plus the proposed allotment, must not exceed ₹50 crore.
+      industry plus the proposed allotment, must not exceed ₹50 crore. The industry
+      classification is the one assigned to the issuer in the offer documents, mapped by the
+      Risk Management Department to the Bank's internal industry taxonomy.
     inputs: [cme.industry_exposure_existing, proposal.bid_amount]
     comparator: "<="
     threshold: "50"
     unit: INR_crore
-    manual_review_when: ["industry mapping to the Bank's taxonomy not confirmed"]
+    manual_review_when:
+      - "industry mapping to the Bank's taxonomy not confirmed"
+      - "group exposure mapping not confirmed by Risk Management"
+    notes: >-
+      Policy 4.3: flag the proposal as close to the limit when the headroom after the
+      allotment is under 10% of the limit (Phase 3 implements this). Existing exposure is
+      the CME industry total; the CME workbook's Group column is the promoter group, not the
+      policy's industry or group exposure.
 
   - id: IP/EQ/4.4.1
     title: Single-issuer limit
@@ -112,7 +128,8 @@ rules:
     kind: limit
     clause_text: >-
       The aggregate of all IPO investments made by the Bank in a financial year must not
-      exceed ₹300 crore.
+      exceed ₹300 crore. The limit is counted on the acquisition cost of shares allotted in the
+      financial year, and an investment is counted in the year of allotment.
     inputs: [cme.annual_ipo_utilised, proposal.bid_amount]
     comparator: "<="
     threshold: "300"
