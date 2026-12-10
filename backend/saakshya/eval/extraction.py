@@ -143,7 +143,9 @@ def score_extraction(
             if status == "missing":
                 outcome = "missed"
             else:
-                outcome = "correct" if _equal(e, got, v.unit if v is not None else None) else "wrong"
+                outcome = (
+                    "correct" if _equal(e, got, v.unit if v is not None else None) else "wrong"
+                )
         else:
             outcome = "correct" if status == "missing" else "wrong"
         if outcome == "wrong":
