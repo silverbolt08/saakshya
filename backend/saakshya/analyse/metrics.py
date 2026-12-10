@@ -203,18 +203,24 @@ def _canon(d: Decimal) -> str:
     return format(d.normalize(), "f") if d != 0 else "0"
 
 
-def _within_rounding(computed: Decimal, extracted: str) -> bool:
-    """Computed agrees with the prospectus figure when it rounds to it (half a unit in the
-    last decimal place the prospectus printed)."""
+def values_match_at_display(computed: Decimal, extracted: str, unit: Unit) -> bool:
+    """Does the computed value equal the prospectus figure at display precision? Both are
+    rounded half-up to the unit's display places, or to the extracted value's own places when
+    it printed more. Canonical values drop trailing zeros ("20.20" is stored "20.2"), so the
+    extracted precision alone must never widen the tolerance."""
     try:
         ext = Decimal(extracted)
     except InvalidOperation:
         return False
     ext = Decimal(format(ext, "f"))
-    exp = min(ext.as_tuple().exponent, 0)
+    display = 0 if unit in _ZERO_DP else 2
+    places = max(display, -min(ext.as_tuple().exponent, 0))
+    q = Decimal(1).scaleb(-places)
     with localcontext() as ctx:
         ctx.prec = PRECISION
-        return abs(computed - ext) <= Decimal(5).scaleb(exp - 1)
+        return computed.quantize(q, rounding=ROUND_HALF_UP) == ext.quantize(
+            q, rounding=ROUND_HALF_UP
+        )
 
 
 # --- engine ----------------------------------------------------------------------------------
@@ -258,9 +264,12 @@ def compute_metrics(
     """Evaluate every metric for every applicable period, in dependency order.
 
     `periods` is `case_periods` order (newest first); `@prev` is the next older entry.
-    `threshold_units` optionally gives each policy threshold's unit so adding a percent
-    threshold to a money metric is refused (UNIT_MISMATCH); without it thresholds are unitless.
+    `threshold_units` must give the unit of every threshold passed (ValueError otherwise), so
+    adding a percent threshold to a money metric is refused (UNIT_MISMATCH).
     """
+    no_unit = sorted(set(thresholds) - set(threshold_units or {}))
+    if no_unit:
+        raise ValueError(f"thresholds given without units: {', '.join(no_unit)}")
     by_id = {s.id: s for s in specs}
     fact_map = {(f.field_id, f.period): f for f in facts}
     labels = doc_labels or {}
@@ -301,11 +310,6 @@ def compute_metrics(
                 tuple(inputs), code, reason, cc,
             )  # fmt: skip
 
-        if spec.stub == "refuse" and period is not None and period.startswith("Q"):
-            reason = "stub period vs annual"
-            return done("REFUSED", code="NON_COMPARABLE_PERIOD", reason=reason,
-                        display="N/M (NON_COMPARABLE_PERIOD)")  # fmt: skip
-
         operands: dict[Ref, Operand] = {}
         lineage: dict[str, InputLineage] = {}
         blocked: list[str] = []
@@ -315,7 +319,12 @@ def compute_metrics(
             cp = concrete[r]
             name = _name(r.kind, r.id, cp if cp != "MISSING" else r.period)
             if cp == "MISSING":
-                missing.append(f"{name}: no earlier period")
+                why = (
+                    "no full financial year available"
+                    if r.period == "latest_fy"
+                    else "no earlier period"
+                )
+                missing.append(f"{name}: {why}")
                 lineage[name] = InputLineage(name, None, "MISSING", None)
                 continue
             if r.kind == "field":
@@ -336,7 +345,9 @@ def compute_metrics(
                         review.append(f"{name} needs review")
             elif r.kind == "metric":
                 m = get(r.id, None if by_id[r.id].periods == "none" else cp)
-                lineage[name] = InputLineage(name, m.display, m.status, None)
+                lineage[name] = InputLineage(
+                    name, m.display, m.status, f"Saakshya calculation ({m.metric_id})"
+                )
                 if m.status == "BLOCKED":
                     blocked.append(m.reason or f"{name} blocked")
                 elif m.status in ("MISSING_INPUT", "REFUSED"):
@@ -372,6 +383,9 @@ def compute_metrics(
                         name, _canon(thresholds[r.id]), "OK", f"Policy {r.id}"
                     )
         inputs = tuple(lineage.values())
+        if spec.stub == "refuse" and period is not None and period.startswith("Q"):
+            return done("REFUSED", code="NON_COMPARABLE_PERIOD", reason="stub period vs annual",
+                        inputs=inputs, display="N/M (NON_COMPARABLE_PERIOD)")  # fmt: skip
         if blocked:
             return done("BLOCKED", reason="; ".join(blocked), inputs=inputs,
                         display=f"Blocked \u2013 {'; '.join(blocked)}")  # fmt: skip
@@ -385,9 +399,11 @@ def compute_metrics(
                         display=f"N/M ({exc.code})")  # fmt: skip
         names = {str(r): _name(r.kind, r.id, concrete[r]) for r in concrete}
         unknown = [f"basis unknown for {names.get(u, u)}" for u in ev.unknown_basis]
+        cc = _cross_check(spec, period, ev.value, fact_map, source_of)
+        if cc is not None and not cc.matches:
+            review.append(f"differs from prospectus {cc.field_id} {cc.extracted}")
         reasons = [*review, *(unknown if ev.basis else [])]
         meta[(spec.id, period)] = _Meta(ev.basis, ev.basis is None and bool(ev.unknown_basis))
-        cc = _cross_check(spec, period, ev.value, fact_map, source_of)
         return done("REVIEW" if reasons else "OK", result=ev.value, inputs=inputs, cc=cc,
                     reason="; ".join(reasons) or None)  # fmt: skip
 
@@ -410,7 +426,7 @@ def _cross_check(spec, period, value: Decimal, fact_map, source_of) -> CrossChec
     if f is None or f.status not in _USABLE or f.value is None:
         return None
     return CrossCheck(
-        spec.cross_check, _canon(value), f.value, _within_rounding(value, f.value), source_of(f)
+        spec.cross_check, _canon(value), f.value, values_match_at_display(value, f.value, spec.unit), source_of(f)
     )
 
 
@@ -432,8 +448,8 @@ def ronw_method(
     common = [p for p in ext if p in avg and p in clo]
     if not common:
         return "undetermined"
-    a = sum(_within_rounding(avg[p].result, ext[p]) for p in common)  # type: ignore[arg-type]
-    c = sum(_within_rounding(clo[p].result, ext[p]) for p in common)  # type: ignore[arg-type]
+    a = sum(values_match_at_display(avg[p].result, ext[p], Unit.percent) for p in common)  # type: ignore[arg-type]
+    c = sum(values_match_at_display(clo[p].result, ext[p], Unit.percent) for p in common)  # type: ignore[arg-type]
     if a == 0 and c == 0:
         return "neither"
     if a > c:

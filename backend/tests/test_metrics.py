@@ -11,6 +11,7 @@ from saakshya.analyse.metrics import (
     ronw_method,
 )
 from saakshya.catalog import load_field_catalog
+from saakshya.domain import Unit
 
 CONFIG = Path(__file__).resolve().parents[2] / "config"
 CATALOG = load_field_catalog(CONFIG / "field_catalog.yaml", CONFIG / "rhp_sections.yaml")
@@ -28,10 +29,17 @@ def fact(fid, period, value, status="OK", basis="consolidated", page=100):
     )  # fmt: skip
 
 
-def run(facts, *, cme=None, bid=None, thresholds=None, ids=None, labels=None):
+TU = {
+    "IP/EQ/4.3.1": Unit.INR_crore,
+    "IP/EQ/5.1.1": Unit.percent,
+}
+
+
+def run(facts, *, cme=None, bid=None, thresholds=None, ids=None, labels=None, tu=None):
     specs = [s for s in SPECS if ids is None or s.id in ids]
     out = compute_metrics(
-        specs, facts, PERIODS, cme=cme, bid=bid, thresholds=thresholds or {}, doc_labels=labels
+        specs, facts, PERIODS, cme=cme, bid=bid, thresholds=thresholds or {}, doc_labels=labels,
+        threshold_units=tu,
     )
     return {(r.metric_id, r.period): r for r in out}
 
@@ -213,10 +221,11 @@ def test_refused_input_gives_missing_input_downstream():
 
 def test_demo_industry_exposure():
     th = {"IP/EQ/4.3.1": Decimal(50)}
-    r = run([], cme={"industry_exposure_existing": Decimal(38)}, bid=Decimal(15), thresholds=th)
+    r = run([], cme={"industry_exposure_existing": Decimal(38)}, bid=Decimal(15), thresholds=th,
+            tu=TU)
     assert r[("industry_exposure_after_bid", None)].display == "53.00"
     assert r[("industry_headroom", None)].display == "-3.00"
-    r = run([], cme={"industry_exposure_existing": Decimal(38)}, bid=Decimal(10), thresholds=th)
+    r = run([], cme={"industry_exposure_existing": Decimal(38)}, bid=Decimal(10), thresholds=th, tu=TU)
     assert r[("industry_exposure_after_bid", None)].display == "48.00"
     assert r[("industry_headroom", None)].display == "2.00"
     assert r[("industry_headroom", None)].status == "OK"
@@ -230,7 +239,9 @@ def test_no_bid_gives_missing_input():
 
 def test_stop_loss_from_threshold():
     facts = [fact("issue.price_band_upper", None, "436")]
-    r = run(facts, thresholds={"IP/EQ/5.1.1": Decimal(10)})[("stop_loss_level", None)]
+    r = run(facts, thresholds={"IP/EQ/5.1.1": Decimal(10)}, tu=TU)[
+        ("stop_loss_level", None)
+    ]
     assert r.display == "392.40"
 
 
@@ -278,3 +289,64 @@ def test_loader_rejects_bad_specs(tmp_path):
         load_metrics(write(head.format(i="a", f="field:financial.pat ** 2")), CATALOG)
     with pytest.raises(ValueError, match="period"):
         load_metrics(write(head.format(i="a", f="field:financial.pat")), CATALOG)
+
+
+@pytest.mark.parametrize(
+    ("computed", "extracted", "unit", "matches"),
+    [
+        ("20.24", "20.2", Unit.percent, False),
+        ("13.6", "14", Unit.percent, False),
+        ("52.725", "52.72", Unit.percent, False),
+        ("26.232412", "26.23", Unit.percent, True),
+        ("26.234", "26.233", Unit.percent, False),
+        ("212.6", "213", Unit.count, True),
+    ],
+)
+def test_cross_check_compares_at_display_precision(computed, extracted, unit, matches):
+    from saakshya.analyse.metrics import values_match_at_display
+
+    assert values_match_at_display(Decimal(computed), extracted, unit) is matches
+
+
+def test_cross_check_mismatch_makes_metric_review():
+    facts = [f for f in FY24 if f.field_id != "financial.ebitda_margin"]
+    facts.append(fact("financial.ebitda_margin", "FY2024", "26.24"))
+    r = run(facts)[("ebitda_margin", "FY2024")]
+    assert r.status == "REVIEW" and r.display == "26.23"
+    assert "differs from prospectus financial.ebitda_margin 26.24" in r.reason
+    ok = run(FY24)[("ebitda_margin", "FY2024")]
+    assert ok.status == "OK" and ok.reason is None
+
+
+def test_thresholds_need_units():
+    with pytest.raises(ValueError, match="IP/EQ/4.3.1"):
+        run([], thresholds={"IP/EQ/4.3.1": Decimal(50)})
+    with pytest.raises(ValueError, match="IP/EQ/4.3.1"):
+        run([], thresholds={"IP/EQ/4.3.1": Decimal(50)}, tu={"IP/EQ/5.1.1": Unit.percent})
+
+
+def test_threshold_unit_mismatch_refused():
+    r = run([], cme={"industry_exposure_existing": Decimal(38)}, bid=Decimal(10),
+            thresholds={"IP/EQ/4.3.1": Decimal(50)}, tu={"IP/EQ/4.3.1": Unit.percent})  # fmt: skip
+    assert r[("industry_headroom", None)].refusal_code == "UNIT_MISMATCH"
+
+
+def test_stub_refusal_keeps_lineage():
+    r = run(GROWTH)[("revenue_growth", "Q1FY2027")]
+    assert r.status == "REFUSED"
+    refs_ = {i.ref for i in r.inputs}
+    assert "field:financial.revenue_from_operations@Q1FY2027" in refs_
+
+
+def test_metric_input_lineage_source():
+    r = run(VALUATION)[("ev_at_upper", None)]
+    m = next(i for i in r.inputs if i.ref == "metric:market_cap_at_upper")
+    assert m.source == "Saakshya calculation (market_cap_at_upper)"
+
+
+def test_latest_fy_without_annual_period():
+    specs = [s for s in SPECS if s.id == "pe_at_upper"]
+    facts = [fact("issue.price_band_upper", None, "100")]
+    out = compute_metrics(specs, facts, ["Q1FY2027"], cme=None, bid=None, thresholds={})
+    assert out[0].status == "MISSING_INPUT"
+    assert "no full financial year available" in out[0].reason
