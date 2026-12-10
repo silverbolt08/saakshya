@@ -100,7 +100,8 @@ def groundtruth_check(slug: str) -> None:
     for fid in report.unknown_ids:
         typer.echo(f"UNKNOWN field_id: {fid}", err=True)
     for msg in report.config_errors:
-        typer.echo(f"POLICY problem: {msg}", err=True)
+        typer.echo(f"CONFIG problem: {msg}", err=True)
+    typer.echo("Metrics to define in Phase 3: " + ", ".join(report.metrics))
     typer.echo(
         f"{len(report.rows)} entries, {report.verified_count} verified, "
         f"critical coverage {report.coverage:.0%}, "

@@ -1,0 +1,89 @@
+import shutil
+from pathlib import Path
+
+import pytest
+import yaml
+
+from saakshya.catalog import load_field_catalog
+from saakshya.output_map import NOTE_SECTIONS, WORKING_TABS, load_output_map
+from saakshya.policy.rules import load_policy_rules
+
+ROOT = Path(__file__).resolve().parents[2]
+CONFIG = ROOT / "config"
+CASE = ROOT / "data" / "cases" / "tonbo"
+CATALOG = load_field_catalog(CONFIG / "field_catalog.yaml", CONFIG / "rhp_sections.yaml")
+RULES = load_policy_rules(CONFIG / "policy_rules.yaml", CASE, CONFIG)
+
+
+def _variant(tmp_path, mutate):
+    data = yaml.safe_load((CONFIG / "output_map.yaml").read_text(encoding="utf-8"))
+    mutate(data)
+    shutil.copy(CONFIG / "rhp_sections.yaml", tmp_path / "rhp_sections.yaml")
+    p = tmp_path / "output_map.yaml"
+    p.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+    return p
+
+
+def _load(p=CONFIG / "output_map.yaml"):
+    return load_output_map(p, CATALOG, RULES)
+
+
+def test_repo_map_has_7_tabs_and_10_sections_in_order():
+    om = _load()
+    assert [t.name for t in om.working_tabs] == WORKING_TABS
+    assert [s.name for s in om.note_sections] == NOTE_SECTIONS
+    assert len(om.working_tabs) == 7 and len(om.note_sections) == 10
+
+
+def test_unknown_field_ref_rejected(tmp_path):
+    p = _variant(
+        tmp_path,
+        lambda d: d["working_tabs"][0]["rows"].append({"label": "x", "ref": "field:issuer.nope"}),
+    )
+    with pytest.raises(ValueError, match="unknown field ref"):
+        _load(p)
+
+
+def test_unknown_rule_ref_rejected(tmp_path):
+    p = _variant(
+        tmp_path, lambda d: d["note_sections"][8]["verified_facts"].append("rule:IP/EQ/9.9.9")
+    )
+    with pytest.raises(ValueError, match="unknown rule ref"):
+        _load(p)
+
+
+def test_unknown_source_section_rejected(tmp_path):
+    p = _variant(tmp_path, lambda d: d["note_sections"][1]["source_sections"].append("nope"))
+    with pytest.raises(ValueError, match="unknown source section"):
+        _load(p)
+
+
+def test_period_on_point_in_time_field_rejected(tmp_path):
+    p = _variant(
+        tmp_path,
+        lambda d: d["working_tabs"][0]["rows"].append(
+            {"label": "x", "ref": "field:issuer.cin@FY2026"}
+        ),
+    )
+    with pytest.raises(ValueError, match="takes no period"):
+        _load(p)
+
+
+def test_recommendation_has_no_narrative_topics(tmp_path):
+    om = _load()
+    assert om.note_sections[-1].narrative_topics == []
+    p = _variant(tmp_path, lambda d: d["note_sections"][9].update(narrative_topics=["invest"]))
+    with pytest.raises(ValueError, match="Recommendation"):
+        _load(p)
+
+
+def test_every_critical_field_is_referenced():
+    om = _load()
+    critical = {s.id for s in CATALOG.fields if s.mandatory == "critical"}
+    assert critical <= om.field_ids()
+
+
+def test_metric_ids_cover_policy_metric_inputs():
+    om = _load()
+    policy = {i.split(".", 1)[1] for r in RULES.rules for i in r.inputs if i.startswith("metric.")}
+    assert policy <= om.metric_ids()

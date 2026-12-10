@@ -9,6 +9,7 @@ import yaml
 from saakshya.catalog import load_field_catalog
 from saakshya.domain import IssueProfile
 from saakshya.groundtruth import GroundTruthEntry, load_ground_truth
+from saakshya.output_map import load_output_map
 from saakshya.policy.rules import load_policy_rules
 from saakshya.verify.gates import quote_on_page, value_in_quote
 
@@ -36,6 +37,7 @@ class CheckReport:
     coverage: float = 0.0
     verified_count: int = 0
     config_errors: list[str] = field(default_factory=list)
+    metrics: list[str] = field(default_factory=list)  # Phase 3 to-do: metric ids to define
 
     @property
     def ok(self) -> bool:
@@ -89,10 +91,22 @@ def run_check(case_dir: Path, config_dir: Path) -> CheckReport:
     docs: list[dict] = manifest.get("documents", [])
     report = CheckReport(verified_count=len(gt.scorable()))
     rules_path = Path(config_dir) / "policy_rules.yaml"
+    metrics: set[str] = set()
+    rules = None
     try:
-        load_policy_rules(rules_path, case_dir, config_dir)
+        rules = load_policy_rules(rules_path, case_dir, config_dir)
     except (OSError, ValueError) as exc:
         report.config_errors.append(f"policy_rules.yaml: {exc}")
+    if rules is not None:
+        metrics |= {
+            i.split(".", 1)[1] for r in rules.rules for i in r.inputs if i.startswith("metric.")
+        }
+        try:
+            om = load_output_map(Path(config_dir) / "output_map.yaml", catalog, rules)
+            metrics |= om.metric_ids()
+        except (OSError, ValueError) as exc:
+            report.config_errors.append(f"output_map.yaml: {exc}")
+    report.metrics = sorted(metrics)
     open_docs: dict[Path, pymupdf.Document] = {}
 
     try:
