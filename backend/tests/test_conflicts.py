@@ -137,3 +137,44 @@ def test_rounding_difference_keeps_phase2_classification(db):  # noqa: F811
     # the values agree under rounding, so no conflict; gate 5 still wants exact agreement
     assert f.status == "REVIEW" and f.value == "362.648" and f.candidate_id == a.id
     assert any(r.startswith("gate 5") for r in f.reasons)
+
+
+@pytest.mark.parametrize("order", [(0, 1, 2), (2, 1, 0), (1, 0, 2), (1, 2, 0)])
+def test_conflict_is_pairwise_and_order_independent(order):
+    vals = ["852.1", "852.15", "852.2"]  # 852.1~852.15 and 852.15~852.2 agree; 852.1/852.2 differ
+    assert values_agree("852.1", "852.15", Unit.INR_crore, "x.y", M)
+    assert values_agree("852.15", "852.2", Unit.INR_crore, "x.y", M)
+    assert not values_agree("852.1", "852.2", Unit.INR_crore, "x.y", M)
+    from saakshya.analyse.facts import _any_pair_disagrees
+
+    assert _any_pair_disagrees([vals[i] for i in order], Unit.INR_crore, "x.y", M)
+
+
+def test_pairwise_conflict_in_resolve(db):  # noqa: F811
+    session, case, rhp, _ = db
+    _add(session, case, rhp, REV, "FY2026", "362.648", QUOTE)
+    for i, (v, t) in enumerate([("362.65", "3,626.5"), ("362.7", "3,627")]):
+        d = _rival(session, case, "3,626.48", t, name=f"f{i}.pdf", rank=2 + i)
+        _add(session, case, d, REV, "FY2026", v, f"Revenue from Operations 360.08 {t}")
+    f = _facts(session, case)[(REV, "FY2026")]
+    assert f.status == "CONFLICT" and len(f.alternatives) == 3
+
+
+@pytest.mark.parametrize(("a", "b", "agree"), [
+    ("1.2E+2", "125", False),
+    ("1.2E+2", "120", True),
+    ("852", "852.18", False),
+    ("852", "852.004", False),
+    ("852.004", "852", False),
+    ("852", "852", True),
+    ("-852.18", "-852.2", True),
+    ("-852.18", "-852.09", False),
+])  # fmt: skip
+def test_precision_normalised_and_integers_fail_closed(a, b, agree):
+    assert values_agree(a, b, Unit.INR_crore, "x.y", M) is agree
+
+
+def test_rel_pct_uses_larger_magnitude():
+    rel = Materiality(M.defaults, {"x.y": {"rel_pct": "1"}})
+    assert values_agree("100", "100.99", Unit.INR_crore, "x.y", rel)  # 0.99 <= 1% of 100.99
+    assert not values_agree("100", "101.02", Unit.INR_crore, "x.y", rel)

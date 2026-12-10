@@ -60,6 +60,7 @@ def values_agree(a: str, b: str, unit: Unit, field_id: str, materiality: Materia
         da, db = Decimal(a), Decimal(b)
     except InvalidOperation:
         return a == b
+    da, db = Decimal(format(da, "f")), Decimal(format(db, "f"))  # no E-notation precision
     diff = abs(da - db)
     override = materiality.fields.get(field_id)
     if override:
@@ -68,5 +69,8 @@ def values_agree(a: str, b: str, unit: Unit, field_id: str, materiality: Materia
         return diff <= Decimal(override["rel_pct"]) / 100 * max(abs(da), abs(db))
     if materiality.defaults.get(unit.value, "exact") != "rounding":
         return da == db
-    exp = max(da.as_tuple().exponent, db.as_tuple().exponent)  # the less precise one
+    ea, eb = da.as_tuple().exponent, db.as_tuple().exponent
+    # The less precise one sets the tolerance. Canonical values drop trailing zeros ("100.00"
+    # is stored "100"), so an integer beside a decimal is ambiguous: use the more precise one.
+    exp = min(ea, eb) if (ea >= 0) != (eb >= 0) else max(ea, eb)
     return diff <= Decimal(5).scaleb(exp - 1)

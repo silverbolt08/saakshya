@@ -2,4 +2,4 @@
 # last decimal place of the LESS precise one (852.18 vs 852.2 agree; 852.18 vs 852.09 do not).
 defaults: {INR_crore: rounding, INR_per_share: rounding, percent: rounding, ratio: rounding,
            shares: exact, count: exact, date: exact, text: same_text}
-fields: {}   # per-field override: {abs: "<decimal>"} or {rel_pct: "<decimal>"}
+fields: {}   # per-field override: {abs: "<decimal>"} or {rel_pct: "<decimal>"}; rel_pct is a share of the LARGER magnitude of the two values

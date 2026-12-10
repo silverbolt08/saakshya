@@ -142,15 +142,7 @@ def _conflict(spec, period, group: list[Scored], mat: Materiality) -> Fact | Non
     src = [s for s in group if s.evidenced and _gate_ok(s, 3)]
     if any(s.candidate.basis != "standalone" for s in src):
         src = [s for s in src if s.candidate.basis != "standalone"]
-    groups: list[list[Scored]] = []
-    for s in src:
-        for g in groups:
-            if values_agree(s.candidate.value, g[0].candidate.value, spec.unit, spec.id, mat):
-                g.append(s)
-                break
-        else:
-            groups.append([s])
-    if len(groups) < 2:
+    if not _any_pair_disagrees([s.candidate.value for s in src], spec.unit, spec.id, mat):
         return None
     ordered = sorted(src, key=_rank_key)
     alts = tuple(
@@ -165,6 +157,15 @@ def _conflict(spec, period, group: list[Scored], mat: Materiality) -> Fact | Non
         suggested_candidate_id=ordered[0].candidate.id,
         reasons=(f"sources disagree beyond materiality: {shown}",),
     )  # fmt: skip
+
+
+def _any_pair_disagrees(values: list[str], unit: Unit, field_id: str, mat: Materiality) -> bool:
+    """Pairwise, so the answer never depends on candidate order (agreement is not transitive)."""
+    return any(
+        not values_agree(a, b, unit, field_id, mat)
+        for i, a in enumerate(values)
+        for b in values[i + 1 :]
+    )
 
 
 def _gate_ok(s: Scored, gate: int) -> bool:
@@ -193,11 +194,20 @@ def _fact(spec, period, best: Scored, group: list[Scored], docs, case, rules) ->
         stale, why = is_stale(doc.retrieved_at, case.as_of, rules)
         if stale:
             reasons.append(f"stale: {why}")
+    mixed = c.basis == "standalone" and any(
+        s.evidenced and s.candidate.basis == "consolidated" for s in group
+    )
+    if mixed:
+        status = "REVIEW"
+        reasons.append("mixed basis: standalone chosen beside consolidated")
     alts = tuple(
         Alternative(s.candidate.value, s.candidate.document_id, s.candidate.page_no, s.rank,
                     s.candidate.id)
         for s in group
-        if s.evidenced and not same_value(s.candidate.value, c.value, spec.unit)
+        if s.evidenced and (
+            not same_value(s.candidate.value, c.value, spec.unit)
+            or (mixed and s.candidate.basis == "consolidated")
+        )
     )  # fmt: skip
     return Fact(
         spec.id, period, status, c.value, spec.unit,

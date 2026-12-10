@@ -237,3 +237,32 @@ def test_basis_chosen_consolidated_beats_standalone_but_is_flagged(db):
     f = _basis_fact(session, case, rhp, "consolidated", "standalone")
     assert (f.basis, f.basis_source) == ("consolidated", "column")
     assert "mixed basis among candidates" in f.reasons
+
+
+def test_standalone_chosen_beside_consolidated_is_review(db):
+    session, case, rhp, _snap = db
+    sa = _add(session, case, rhp, REV, "FY2026", "362.648", QUOTE, basis="standalone")
+    co = _add(session, case, rhp, REV, "FY2026", "362.648", QUOTE, basis="consolidated",
+              extractor="llm:ollama:q")  # fmt: skip
+    f = _facts(session, case)[(REV, "FY2026")]
+    assert f.candidate_id == sa.id and f.value == "362.648"
+    assert f.status == "REVIEW" and f.suggested_candidate_id == sa.id
+    assert "mixed basis: standalone chosen beside consolidated" in f.reasons
+    assert [a.candidate_id for a in f.alternatives] == [co.id]
+
+
+def test_standalone_beside_untagged_stays_ok(db):
+    session, case, rhp, _snap = db
+    _add(session, case, rhp, REV, "FY2026", "362.648", QUOTE, basis="standalone")
+    _add(session, case, rhp, REV, "FY2026", "362.648", QUOTE, extractor="llm:ollama:q")
+    f = _facts(session, case)[(REV, "FY2026")]
+    assert f.status == "OK" and f.basis == "standalone"
+
+
+def test_standalone_only_stays_ok(db):
+    session, case, rhp, _snap = db
+    _add(session, case, rhp, REV, "FY2026", "362.648", QUOTE, basis="standalone")
+    _add(session, case, rhp, REV, "FY2026", "362.648", QUOTE, basis="standalone",
+         extractor="llm:ollama:q")  # fmt: skip
+    f = _facts(session, case)[(REV, "FY2026")]
+    assert f.status == "OK" and f.basis == "standalone" and not f.alternatives
