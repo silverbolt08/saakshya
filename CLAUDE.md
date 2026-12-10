@@ -80,7 +80,8 @@ LLM: Ollama 0.40 installed (`%LOCALAPPDATA%/Programs/Ollama/ollama.exe`, model q
   - **Phase 3 must know:** "latest run" = latest run_id with an `extraction.run_finished` audit event; FieldValue rows are rebuilt per run (key overrides by run/field/period, not id); the 7B model loops on ~1 in 6 calls and misreads scale; THE OFFER prompts change whenever catalog aliases change (re-record).
 - **User to-do (added):** put `GEMINI_API_KEY=...` in `backend/.env` to enable the Gemini bake-off row.
   - **Final review (opus) open items for Phase 3:** (1) `FieldValue.basis` is NULL for consolidated columns without their own heading — NULL means unknown; build a case-level period→basis map before any cross-period growth check (first Phase 3 task); (2) admissibility is not applied: values from post-as_of snapshots can be usable; (3) gate 5 n/a = unconfirmed, not confirmed; (4) a field routed to a confidential doc makes Gemini runs abort (ResidencyError) — needs a local provider or per-group skip.
-- **Next:** write the Phase 3 plan (Compute and draft).
+- **Phase 3 (Compute and draft): PLAN WRITTEN 2026-12-11**, `docs/superpowers/plans/2026-12-11-saakshya-phase-3-compute-and-draft.md` (10 tasks) on branch `saakshya-phase-3`. The user approved the packages python-docx, reportlab and pycel (add each when its task needs it).
+- **Next:** the user reviews the Phase 3 plan, then execute it subagent-driven.
 
 ## Conventions (binding)
 - **Field and value formats:**
