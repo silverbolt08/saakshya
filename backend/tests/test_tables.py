@@ -226,19 +226,23 @@ def test_label_wrapped_and_values_below_label():
         (60, 230, "Other Equity - attributable to owners of the"),
         (60, 240, "Company"), (250, 240, "17"),
         (right(350, "5,270.81"), 240, "5,270.81"), (right(420, "5,417.03"), 240, "5,417.03"),
+        (right(490, "4,894.05"), 240, "4,894.05"), (right(560, "1,689.87"), 240, "1,689.87"),
         (60, 260, "Payments for purchase of property, plant and equipment"),
         (right(350, "(8.63)"), 271, "(8.63)"), (right(420, "(47.88)"), 271, "(47.88)"),
+        (right(490, "(216.10)"), 271, "(216.10)"), (right(560, "(26.85)"), 271, "(26.85)"),
     ]  # fmt: skip
     words, text = _stmt_page(_STACKED_HEADER, extra)
     cols = find_period_columns(words, text)
     assert row_values(words, r"other equity - attributable to owners of the company", cols) == {
-        "Q1FY2027": "5,270.81", "FY2026": "5,417.03",
+        "Q1FY2027": "5,270.81", "FY2026": "5,417.03", "FY2025": "4,894.05", "FY2024": "1,689.87",
     }  # fmt: skip
     rows = find_rows(words, r"payments for purchase of property, plant and equipment", cols)
     assert len(rows) == 1
     assert {p: w.text for p, w in rows[0].cells.items()} == {
         "Q1FY2027": "(8.63)",
         "FY2026": "(47.88)",
+        "FY2025": "(216.10)",
+        "FY2024": "(26.85)",
     }
 
 
@@ -374,3 +378,50 @@ def test_standalone_column_needs_a_consolidated_column_or_caption():
     )
     cols = find_period_columns(words, text)
     assert [(c.period, c.basis) for c in cols][-1] == ("FY2024", "standalone")
+
+
+def test_consolidated_inside_a_sentence_does_not_admit_standalone_columns():
+    note = "The following figures are not comparable with our Restated Consolidated Financial Information."
+    words, text = _basis_page(["Standalone", "Standalone", "Standalone", "Standalone"], note)
+    assert find_period_columns(words, text) == []
+    words, text = _basis_page(["", "", "", "Standalone"], note)
+    assert "FY2024" not in {c.period for c in find_period_columns(words, text)}
+
+
+def test_standalone_statement_title_makes_every_column_standalone_and_refused():
+    words, text = _basis_page(
+        ["", "", "", ""], "RESTATED STANDALONE STATEMENT OF ASSETS AND LIABILITIES"
+    )
+    assert find_period_columns(words, text) == []
+    # a consolidated column header still admits the block
+    words, text = _basis_page(
+        ["Consolidated", "Consolidated", "Consolidated", "Standalone"],
+        "RESTATED STANDALONE AND CONSOLIDATED STATEMENT OF ASSETS",
+    )
+    assert [c.basis for c in find_period_columns(words, text)] == [
+        "consolidated", "consolidated", "consolidated", "standalone",
+    ]  # fmt: skip
+
+
+def test_label_only_title_line_ends_the_table_unless_a_full_row_follows():
+    extra = [
+        (60, 220, "Capitalisation Statement"),
+        (60, 234, "Total Borrowings"),
+        (right(350, "963.58"), 234, "963.58"), (right(420, "970.00"), 234, "970.00"),
+    ]  # fmt: skip
+    words, text = _stmt_page(_STACKED_HEADER, extra)
+    cols = find_period_columns(words, text)
+    assert row_values(words, r"total borrowings", cols) == {}
+    # a section heading followed by a full row is still inside the table
+    extra = [
+        (60, 220, "Current assets"),
+        (60, 234, "Total Borrowings"),
+        *[
+            (right(x1, v), 234, v)
+            for x1, v in zip(_COLS, ["1.00", "2.00", "-", "4.00"], strict=True)
+        ],
+    ]
+    words, text = _stmt_page(_STACKED_HEADER, extra)
+    assert row_values(words, r"total borrowings", find_period_columns(words, text)) == {
+        "Q1FY2027": "1.00", "FY2026": "2.00", "FY2024": "4.00",
+    }  # fmt: skip

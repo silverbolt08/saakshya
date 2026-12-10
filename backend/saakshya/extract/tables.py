@@ -210,6 +210,12 @@ def clean_label(label: str) -> tuple[str, str | None]:
 
 Basis = Literal["consolidated", "standalone"]
 _BASIS_WORD = re.compile(r"\b(consolidated|standalone)\b")
+# A statement title at the start of a line ("RESTATED CONSOLIDATED STATEMENT OF ...",
+# "Restated Standalone Financial Information"), not the word inside a sentence.
+_BASIS_TITLE = re.compile(
+    r"^\s*restated\s+(consolidated|standalone)\s+(?:summary\s+)?"
+    r"(?:statements?|summary|financial\s+(?:information|statements?))\b"
+)
 
 
 @dataclass(frozen=True)
@@ -397,9 +403,14 @@ def _block_columns(
     for hd in headers:
         found = set(_BASIS_WORD.findall(normalise_text(hd)))
         bases.append(found.pop() if len(found) == 1 else None)  # type: ignore[arg-type]
-    caption_ids = range(max(region[0] - 3, 0), region[-1] + 1)
-    caption = normalise_text(" ".join(w.text for i in caption_ids for w in lines[i].words))
-    consolidated = "consolidated" in bases or "consolidated" in caption
+    titles = set()
+    for i in range(max(region[0] - 3, 0), region[-1] + 1):
+        m = _BASIS_TITLE.match(normalise_text(" ".join(w.text for w in lines[i].words)))
+        if m:
+            titles.add(m[1])
+    if "standalone" in titles and "consolidated" not in bases:
+        bases = ["standalone"] * len(bases)  # a standalone statement: every column is standalone
+    consolidated = "consolidated" in bases or "consolidated" in titles
     periods: list[str | None] = []
     for hd, b in zip(headers, bases, strict=True):
         both = len(set(_BASIS_WORD.findall(normalise_text(hd)))) > 1
@@ -485,27 +496,48 @@ _MARKER = re.compile(r"^(?:[*#^†‡]+|\(\s*(?:\d{1,2}|[a-z]{1,4})\s*\)[*#^]*)$
 
 def _block_end(lines: list[Line], cols: list[Column], h: float) -> float:
     """Where the table under a header block ends: at a vertical gap of more than 2.5 line
-    heights, or at a line with text inside the columns' span (a new header row such as
-    "Pre-Offer | As adjusted", or prose running across the table). Numbers, blanks ("-",
-    "NA"), footnote markers and unit statements do not end it."""
+    heights; at a line with text inside the columns' span (a new header row such as
+    "Pre-Offer | As adjusted", or prose running across the table); or at a label-only line
+    whose next line with cells does not fill every column (a new table titled only in the
+    label area). Numbers, blanks ("-", "NA"), footnote markers and unit statements do not
+    end it."""
     x0, x1 = min(c.x0 for c in cols), max(c.x1 for c in cols)
     top = cols[0].y1
+    below = [ln for ln in lines if ln.y0 >= top - 1 and ln.y1 > top + 1]  # after the header
+
+    def inside(ln: Line) -> list[WordBox]:
+        return [w for w in ln.words if x0 <= (w.x0 + w.x1) / 2 <= x1]
+
+    def full(ln: Line) -> bool:
+        """Every column has a token nearest to it (a looser test than cell assignment: this
+        only asks whether the row spans the whole table)."""
+        right = [w for w in ln.words if (w.x0 + w.x1) / 2 >= x0]  # values may overhang x1
+        hit = set()
+        for w in right:
+            best = max(cols, key=lambda c: _overlap(w.x0, w.x1, c.x0, c.x1))
+            if _overlap(w.x0, w.x1, best.x0, best.x1) <= 0:
+                best = min(cols, key=lambda c: abs(c.center - (w.x0 + w.x1) / 2))
+            hit.add(best.period)
+        return all(c.period in hit for c in cols)
+
     prev = top
-    for ln in lines:
-        if ln.y0 < top - 1:
-            continue
-        if ln.y1 <= top + 1:
-            continue  # part of the header block itself
+    for k, ln in enumerate(below):
         if ln.y0 - prev > 2.5 * h:
             return ln.y0
-        inside = [w for w in ln.words if x0 <= (w.x0 + w.x1) / 2 <= x1]
-        text = " ".join(w.text for w in inside)
-        unit_line = bool(inside) and _UNIT_PAREN.fullmatch(normalise_text(text)) is not None
+        ins = inside(ln)
+        text = " ".join(w.text for w in ins)
+        unit_line = bool(ins) and _UNIT_PAREN.fullmatch(normalise_text(text)) is not None
         if not unit_line:
-            for w in inside:
+            for w in ins:
                 t = w.text
                 if t.lower() in _NIL or cell_number(t) is not None or _MARKER.match(t):
                     continue
+                return ln.y0
+        if not ins:
+            # A label-only line (section heading, wrapped label, or a new table's title):
+            # still inside the table only if the next line with cells fills every column.
+            nxt = next((m for m in below[k + 1 :] if inside(m)), None)
+            if nxt is not None and nxt.y0 - ln.y1 <= 2.5 * h and not full(nxt):
                 return ln.y0
         prev = max(prev, ln.y1)
     return float("inf")
