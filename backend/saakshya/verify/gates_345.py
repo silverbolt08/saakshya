@@ -352,8 +352,8 @@ def _mentions(t: str, patterns: list[str]) -> list[re.Match]:
 
 
 def _forward(toks: list[_Tok], start: int, kinds: set[str]):
-    """After a mention: the first number of the field's kind, or (a, b) for "a to b";
-    None when something else comes first."""
+    """After a mention: the token of the first number of the field's kind, or (a, b) tokens
+    for "a to b"; None when something else comes first."""
     stepping = False
     i = next((k for k, x in enumerate(toks) if x.start >= start), len(toks))
     while i < len(toks):
@@ -395,14 +395,15 @@ def _forward(toks: list[_Tok], start: int, kinds: set[str]):
             while k < len(toks) and toks[k].kind == "cur":
                 k += 1
             if k < len(toks) and toks[k].kind == "num" and _number_kind(toks, k) in kinds:
-                return (x.value, toks[k].value)
-        return x.value
+                return (x, toks[k])
+        return x
     return None
 
 
 def _backward(toks: list[_Tok], end: int, kinds: set[str]):
-    """Before a mention: the nearest number of the field's kind with only allocation words
-    between ("not less than 15% to Non-Institutional Bidders"); None otherwise."""
+    """Before a mention: the token of the nearest number of the field's kind with only
+    allocation words between ("not less than 15% to Non-Institutional Bidders"); None
+    otherwise."""
     i = max((k for k, x in enumerate(toks) if x.end <= end), default=-1)
     while i >= 0:
         x = toks[i]
@@ -413,7 +414,7 @@ def _backward(toks: list[_Tok], end: int, kinds: set[str]):
             i -= 1
             continue
         if x.kind == "num" and _number_kind(toks, i) in kinds:
-            return x.value
+            return x
         return None
     return None
 
@@ -436,31 +437,93 @@ def _pit_row(candidate, spec: FieldSpec, patterns: list[str]) -> tuple[str, Resu
     except (InvalidOperation, TypeError):
         return ("row", "fail", f"value {candidate.value!r} is not a number")
     t = normalise_text(text)
-    toks = _tokens(t)
+    quals = _qualifiers(t)
+    masked = t
+    for _, qs, qe in quals:  # qualifier phrases are neither words nor numbers to the scan
+        masked = masked[:qs] + " " * (qe - qs) + masked[qe:]
+    toks = _tokens(masked)
     ms = _mentions(t, patterns)
     kinds = _KINDS.get(spec.unit, {"plain"})
     last = max(ms, key=lambda m: m.end())
-    fwd = _forward(toks, last.end(), kinds)
-    back = _backward(toks, ms[0].start(), kinds)
-    if isinstance(fwd, tuple):
-        if spec.id not in _PAIRS:
-            return ("row", "fail", "a range follows the field's name: which end is the value?")
-        fwd = fwd[_PAIRS[spec.id]]
-    elif fwd is not None and spec.id in _PAIRS and _SHARED_PAIR_NAME.fullmatch(last[0].strip()):
-        return ("row", "fail", f"one number after {last[0]!r}: lower or upper end?")
-    found = {v for v in (fwd, back) if v is not None}
-    if not found:
+    side = _field_side(spec)
+    own = [q for q in quals if q[0] == side and q[1] >= last.start()]
+    bound = [b for q in own if isinstance(b := _forward(toks, q[2], kinds), _Tok)]
+    if side is not None and bound:
+        # the field's own qualifier ("pre-Offer 65.23%") binds the number right after it
+        found_toks = {id(x): x for x in bound}
+        how = "value follows its own pre/post qualifier"
+    else:
+        fwd = _forward(toks, last.end(), kinds)
+        back = _backward(toks, ms[0].start(), kinds)
+        if isinstance(fwd, tuple):
+            if spec.id not in _PAIRS:
+                return ("row", "fail", "a range follows the field's name: which end is the value?")
+            fwd = fwd[_PAIRS[spec.id]]
+        elif fwd is not None and spec.id in _PAIRS and _SHARED_PAIR_NAME.fullmatch(last[0].strip()):
+            return ("row", "fail", f"one number after {last[0]!r}: lower or upper end?")
+        found_toks = {id(x): x for x in (fwd, back) if x is not None}
+        how = f"value follows {last[0]!r}" if fwd is not None else "value precedes the field's name"
+    if not found_toks:
         return ("row", "fail", "no number of the field's kind right after (or before) its name")
-    if len(found) > 1:
-        return ("row", "fail", "numbers on both sides of the field's name: order ambiguous")
-    n = found.pop()
+    if len({x.value for x in found_toks.values()}) > 1:
+        return ("row", "fail", "several numbers could be the field's: order ambiguous")
+    tok = next(iter(found_toks.values()))
+    n = tok.value
     if to_canonical(n, candidate.scale or "none", spec.unit) != target:  # type: ignore[arg-type]
         return ("row", "fail", f"the field's number in the quote is {n}, not the value")
-    return (
-        "row",
-        "pass",
-        f"value follows {last[0]!r}" if fwd is not None else "value precedes the field's name",
-    )
+    if side is not None:
+        ok, why = _binds_to(side, tok, toks, quals)
+        if not ok:
+            return ("row", "fail", why)
+    return ("row", "pass", how)
+
+
+_PRE_Q = re.compile(r"\bpre\s*-?\s*(?:offer|issue|ipo)\b|\bbefore\s+the\s+(?:offer|issue)\b")
+_POST_Q = re.compile(
+    r"\bpost\s*-?\s*(?:offer|issue|ipo)\b|\bafter\s+the\s+(?:offer|issue)\b|\bas\s+adjusted\b"
+)
+_SIDE = re.compile(r"\b(pre|post)[_\- ](?:issue|offer)\b")
+
+
+def _field_side(spec: FieldSpec) -> str | None:
+    """ "pre" / "post" when the field's id or label says pre-/post-issue (or -offer)."""
+    m = _SIDE.search(spec.id) or _SIDE.search(normalise_text(spec.label))
+    return m[1] if m else None
+
+
+def _qualifiers(t: str) -> list[tuple[str, int, int]]:
+    out = [("pre", m.start(), m.end()) for m in _PRE_Q.finditer(t)]
+    out += [("post", m.start(), m.end()) for m in _POST_Q.finditer(t)]
+    return sorted(out, key=lambda q: q[1])
+
+
+def _binds_to(side: str, tok: _Tok, toks: list[_Tok], quals) -> tuple[bool, str]:
+    """The pre/post qualifier nearest the value (its "%" and scale word included) must be
+    the field's own side; no qualifier at all is fine; equally near pre and post: unclear."""
+    if not quals:
+        return True, ""
+    s, e = tok.start, tok.end
+    i = toks.index(tok) + 1
+    while i < len(toks) and (toks[i].kind == "pct" or toks[i].text in _SCALE_WORDS):
+        e = toks[i].end
+        i += 1
+
+    def dist(q) -> int:
+        _, qs, qe = q
+        return qs - e if qs >= e else s - qe if qe <= s else 0
+
+    near = {sd: min((dist(q) for q in quals if q[0] == sd), default=None) for sd in ("pre", "post")}
+    mine, other = near[side], near["post" if side == "pre" else "pre"]
+    if other is None:
+        return True, ""
+    if mine is None or mine > other:
+        return (
+            False,
+            f"the value is bound to a {'post' if side == 'pre' else 'pre'}-offer qualifier",
+        )
+    if mine == other:
+        return False, "pre- and post-offer qualifiers are equally near the value: binding unclear"
+    return True, ""
 
 
 _YEAR = re.compile(r"(?<![\d,.])(?:19|20)\d{2}(?![\d,.])")

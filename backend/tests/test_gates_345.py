@@ -585,3 +585,48 @@ def test_gate3_llm_text_read_must_name_the_field_in_a_short_quote():
     assert gate3(long, page, spec).result == "fail"
     # rule text reads are unchanged
     assert gate3(_pit(spec.id, "Offer for Sale", q, extractor="rule:x"), page, spec).result == "n/a"
+
+
+# --- fix round 2: pre- / post-offer qualifiers ---------------------------------------------
+
+PRE = CATALOG.get("issuer.promoter_group_holding_pre_issue")
+POST = CATALOG.get("issuer.promoter_group_holding_post_issue")
+
+
+def test_gate3_post_offer_holding_is_not_the_pre_issue_holding():
+    q = "Promoters and Promoter Group: 48.10% (post-Offer)"
+    page = _page(_lines([q]))
+    r = gate3(_pit(PRE.id, "48.1", q), page, PRE)
+    assert r.result == "fail" and "post" in r.detail
+    assert gate3(_pit(POST.id, "48.1", q), page, POST).result == "pass"
+
+
+@pytest.mark.parametrize(
+    ("spec", "right", "wrong"), [(PRE, "65.23", "48.1"), (POST, "48.1", "65.23")]
+)
+def test_gate3_qualifier_nearest_the_value_decides_pre_or_post(spec, right, wrong):
+    q = "Promoters and Promoter Group: Pre-Offer 65.23% and post-Offer 48.10%"
+    page = _page(_lines([q]))
+    good = gate3(_pit(spec.id, right, q), page, spec)
+    assert good.result == "pass", good.detail
+    assert gate3(_pit(spec.id, wrong, q), page, spec).result == "fail"
+
+
+def test_gate3_unclear_qualifier_binding_fails():
+    # the value sits between a pre and a post qualifier at the same distance
+    q = "Promoters and Promoter Group pre-Offer 65.23% post-Offer"
+    page = _page(_lines([q]))
+    assert gate3(_pit(PRE.id, "65.23", q), page, PRE).result == "fail"
+
+
+def test_gate3_share_capital_before_and_after_the_offer():
+    pre = CATALOG.get("issue.pre_issue_share_capital")
+    post = CATALOG.get("issue.post_issue_share_capital")
+    page = _page(_lines(["x"]))
+    q_pre = "SHARE CAPITAL BEFORE THE OFFER 1. 57,282,100 Equity Shares"
+    assert gate3(_pit(pre.id, "57282100", q_pre, extractor="rule:x"), page, pre).result == "pass"
+    q_post = "SHARE CAPITAL AFTER THE OFFER* 1. 57,282,100 Equity Shares"
+    assert gate3(_pit(post.id, "57282100", q_post, extractor="rule:x"), page, post).result == "pass"
+    # a pre-issue field read from the after-the-offer line
+    assert gate3(_pit(pre.id, "57282100", q_post, row_label="Share Capital before the Offer"),
+                 page, pre).result == "fail"  # fmt: skip
