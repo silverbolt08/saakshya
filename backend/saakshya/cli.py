@@ -7,6 +7,7 @@ from sqlalchemy import select
 
 from saakshya.audit import verify_chain
 from saakshya.db import init_db, make_engine, make_session_factory
+from saakshya.groundtruth import load_ground_truth
 from saakshya.models import Case
 from saakshya.settings import get_settings
 
@@ -23,6 +24,8 @@ def _utf8_console() -> None:
 
 groundtruth_app = typer.Typer(help="Gold-set tools", no_args_is_help=True)
 app.add_typer(groundtruth_app, name="groundtruth")
+eval_app = typer.Typer(help="Evaluation against the gold set", no_args_is_help=True)
+app.add_typer(eval_app, name="eval")
 
 
 @app.command()
@@ -56,7 +59,13 @@ def verify_audit(case: str | None = typer.Option(None, "--case", help="Case slug
 
 
 @app.command()
-def seed(slug: str, no_jobs: bool = typer.Option(False, "--no-jobs", help="Register only")) -> None:
+def seed(
+    slug: str,
+    no_jobs: bool = typer.Option(False, "--no-jobs", help="Register only"),
+    allow_missing: bool = typer.Option(
+        False, "--allow-missing", help="Report missing required files and carry on (exit 0)"
+    ),
+) -> None:
     """Seed a case from data/cases/<slug>/manifest.yaml; exit 2 if required files are missing."""
     from saakshya.ingest.manifest import seed_case
 
@@ -65,10 +74,11 @@ def seed(slug: str, no_jobs: bool = typer.Option(False, "--no-jobs", help="Regis
     if not manifest_path.is_file():
         typer.echo(f"No manifest at {manifest_path}", err=True)
         raise typer.Exit(2)
+    settings.storage_dir.mkdir(parents=True, exist_ok=True)
     engine = make_engine(settings.db_url)
     init_db(engine)
     with make_session_factory(engine)() as session:
-        report = seed_case(session, settings, manifest_path, run_jobs=not no_jobs)
+        report = seed_case(session, settings, manifest_path, run_jobs=not no_jobs, allow_missing=allow_missing)
     engine.dispose()
     typer.echo(f"case {report.case_id}: registered {report.registered}")
     if report.case_drift:
@@ -79,10 +89,92 @@ def seed(slug: str, no_jobs: bool = typer.Option(False, "--no-jobs", help="Regis
         )
     for p in report.skipped_missing_optional:
         typer.echo(f"skipped optional (missing): {p}")
+    for p in report.skipped_required_missing:
+        typer.echo(f"skipped required (missing): {p}")
     for p in report.missing_required:
         typer.echo(f"MISSING required: {p}", err=True)
     if report.missing_required:
         raise typer.Exit(2)
+
+
+PROVIDERS = ("ollama", "gemini", "replay", "none")
+_MARK = {"pass": "✓", "fail": "✗", "n/a": "n/a"}
+
+
+def _shown(value: str | None, unit: str | None) -> str:
+    if value is None:
+        return "-"
+    if unit == "INR_crore":
+        return f"₹{value} Cr"
+    if unit == "INR_per_share":
+        return f"₹{value}"
+    if unit == "percent":
+        return f"{value}%"
+    return value
+
+
+@app.command()
+def extract(
+    slug: str,
+    provider: str | None = typer.Option(
+        None, "--provider", help="ollama | gemini | replay | none (default: settings)"
+    ),
+    record: bool = typer.Option(False, "--record", help="Record LLM calls to data/replay"),
+) -> None:
+    """Extract and verify every catalog field for a case; print values with their gates."""
+    import json
+
+    from saakshya.llm import ResidencyError
+    from saakshya.models import FieldCandidate, FieldValue
+    from saakshya.pipeline.extract_job import run_extraction
+
+    if provider is not None and provider not in PROVIDERS:
+        typer.echo(f"Unknown provider {provider!r}; use one of {', '.join(PROVIDERS)}", err=True)
+        raise typer.Exit(2)
+    settings = get_settings()
+    resolved = provider or settings.llm_provider
+    if record and resolved in ("replay", "none"):
+        typer.echo(f"--record does not apply to provider {resolved!r}", err=True)
+        raise typer.Exit(2)
+    if record:
+        settings = settings.model_copy(update={"replay_mode": "record"})
+    engine = make_engine(settings.db_url)
+    init_db(engine)
+    try:
+        with make_session_factory(engine)() as session:
+            if session.scalar(select(Case.id).where(Case.slug == slug)) is None:
+                typer.echo(f"Unknown case: {slug}", err=True)
+                raise typer.Exit(2)
+            try:
+                rep = run_extraction(session, settings, slug, provider)
+            except ResidencyError as exc:
+                typer.echo(f"REFUSED: {exc}", err=True)
+                raise typer.Exit(1) from exc
+            rows = session.execute(
+                select(FieldValue, FieldCandidate.page_no)
+                .outerjoin(FieldCandidate, FieldValue.candidate_id == FieldCandidate.id)
+                .where(FieldValue.run_id == rep.run_id)
+                .order_by(FieldValue.field_id, FieldValue.period)
+            ).all()
+            typer.echo(f"{'field':<45} {'period':<9} {'status':<10} {'value':<28} {'page':<6} gates")
+            for v, page_no in rows:
+                gates = "".join(_MARK.get(g["result"], "?") for g in json.loads(v.gates_json))
+                unit = v.unit.value if v.unit is not None else None
+                typer.echo(
+                    f"{v.field_id:<45} {v.period or '-':<9} {v.status:<10} "
+                    f"{_shown(v.value, unit)[:28]:<28} "
+                    f"{f'p.{page_no}' if page_no is not None else '-':<6} {gates or '-'}"
+                )
+    finally:
+        engine.dispose()
+    typer.echo(
+        f"run {rep.run_id}: {rep.seconds:.1f} s; "
+        + ", ".join(f"{k} {n}" for k, n in rep.counts_by_status.items())
+        + f"; gap hunt found {rep.gap_hunt_found}"
+    )
+    typer.echo(
+        "candidates: " + ", ".join(f"{k} {n}" for k, n in rep.candidates_by_extractor.items())
+    )
 
 
 @groundtruth_app.command("check")
@@ -116,3 +208,61 @@ def groundtruth_check(slug: str) -> None:
     )
     if not report.ok:
         raise typer.Exit(1)
+
+
+@eval_app.command("extraction")
+def eval_extraction(
+    slug: str,
+    run: str | None = typer.Option(None, "--run", help="Run id (default: latest finished run)"),
+    include_unverified: bool = typer.Option(
+        False, "--include-unverified", help="Also score gold entries nobody has verified yet"
+    ),
+) -> None:
+    """Score a run's field values against the gold set (verified entries only by default)."""
+    from saakshya.eval.extraction import score_extraction
+
+    settings = get_settings()
+    gt_path = settings.data_dir / "cases" / slug / "ground_truth.yaml"
+    if not gt_path.is_file():
+        typer.echo(f"No ground_truth.yaml at {gt_path}", err=True)
+        raise typer.Exit(2)
+    try:
+        gold = load_ground_truth(gt_path, slug)
+    except (OSError, ValueError) as exc:
+        typer.echo(f"INPUT problem: {exc}", err=True)
+        raise typer.Exit(2) from exc
+    engine = make_engine(settings.db_url)
+    init_db(engine)
+    try:
+        with make_session_factory(engine)() as session:
+            try:
+                sc = score_extraction(
+                    session, slug, run, gold, include_unverified=include_unverified
+                )
+            except ValueError as exc:
+                typer.echo(str(exc), err=True)
+                raise typer.Exit(2) from exc
+    finally:
+        engine.dispose()
+    if include_unverified:
+        typer.echo("UNVERIFIED GOLD: the answer key has not been hand-checked; treat as provisional.")
+    if sc.n == 0:
+        typer.echo(
+            f"run {sc.run_id}: no verified gold entries to score. "
+            "Pass --include-unverified to score against the unverified pre-fill."
+        )
+        return
+    typer.echo(
+        f"run {sc.run_id}: accuracy {sc.accuracy * 100:.1f}% ({sc.correct}/{sc.n} correct); "
+        f"wrong {sc.wrong} (usable {sc.wrong_usable}, review {sc.wrong_review}); "
+        f"flagged {sc.flagged}; missed {sc.missed}"
+    )
+    for cat, c in sorted(sc.by_category.items()):
+        typer.echo(
+            f"  {cat:<14} n {c['n']:<4} correct {c['correct']:<4} wrong {c['wrong']:<3} "
+            f"flagged {c['flagged']:<3} missed {c['missed']}"
+        )
+    for w in sc.wrong_rows:
+        typer.echo(
+            f"  WRONG [{w.status}] {w.field_id} {w.period or '-'}: got {w.got!r}, gold {w.expected!r}"
+        )

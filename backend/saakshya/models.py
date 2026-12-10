@@ -1,6 +1,7 @@
 from datetime import date, datetime
 
 from sqlalchemy import (
+    DDL,
     Boolean,
     CheckConstraint,
     Date,
@@ -8,10 +9,13 @@ from sqlalchemy import (
     Enum,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
     UniqueConstraint,
+    event,
+    func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -23,6 +27,7 @@ from saakshya.domain import (
     LifecycleStage,
     ParseStatus,
     Role,
+    Unit,
 )
 
 
@@ -62,15 +67,15 @@ class Document(Base):
     source_url: Mapped[str | None] = mapped_column(String(2000))
     hierarchy_rank: Mapped[int | None] = mapped_column(Integer)
     page_count: Mapped[int | None] = mapped_column(Integer)
-    parse_status: Mapped[ParseStatus] = mapped_column(_enum(ParseStatus), default=ParseStatus.pending)
+    parse_status: Mapped[ParseStatus] = mapped_column(
+        _enum(ParseStatus), default=ParseStatus.pending
+    )
     parse_error: Mapped[str | None] = mapped_column(Text)
     duplicate_of: Mapped[int | None] = mapped_column(ForeignKey("documents.id"))
     is_synthetic: Mapped[bool] = mapped_column(Boolean, default=False)
 
     case: Mapped[Case] = relationship(back_populates="documents")
-    pages: Mapped[list["Page"]] = relationship(
-        back_populates="document", order_by="Page.page_no"
-    )
+    pages: Mapped[list["Page"]] = relationship(back_populates="document", order_by="Page.page_no")
     sections: Mapped[list["SectionSpan"]] = relationship(back_populates="document")
 
 
@@ -87,6 +92,8 @@ class Page(Base):
     words_json: Mapped[str] = mapped_column(Text, default="[]")
     is_scanned: Mapped[bool] = mapped_column(Boolean, default=False)
     ocr_confidence: Mapped[float | None] = mapped_column(Float)
+    ocr_b_text: Mapped[str] = mapped_column(Text, default="")
+    ocr_b_confidence: Mapped[float | None] = mapped_column(Float)
     printed_page_no: Mapped[int | None] = mapped_column(Integer)
     image_path: Mapped[str] = mapped_column(String(1000), default="")
 
@@ -95,7 +102,9 @@ class Page(Base):
 
 class SectionSpan(Base):
     __tablename__ = "section_spans"
-    __table_args__ = (CheckConstraint("method IN ('toc', 'header_scan')", name="ck_section_method"),)
+    __table_args__ = (
+        CheckConstraint("method IN ('toc', 'header_scan')", name="ck_section_method"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     document_id: Mapped[int] = mapped_column(ForeignKey("documents.id"), index=True)
@@ -131,5 +140,87 @@ class AuditEvent(Base):
     reason: Mapped[str | None] = mapped_column(Text)
     version: Mapped[int | None] = mapped_column(Integer)
     ts: Mapped[datetime] = mapped_column(DateTime, default=utc_now)  # naive UTC
-    prev_hash: Mapped[str] = mapped_column(String(64), unique=True)  # one successor per tail: forks rejected
+    prev_hash: Mapped[str] = mapped_column(
+        String(64), unique=True
+    )  # one successor per tail: forks rejected
     hash: Mapped[str] = mapped_column(String(64))
+
+
+class FieldCandidate(Base):
+    """One extracted value with its evidence. Append-only: the pipeline never updates or
+    deletes a candidate (enforced by SQLite triggers below)."""
+
+    __tablename__ = "field_candidates"
+    __table_args__ = (
+        CheckConstraint("status IN ('found', 'not_found', 'error')", name="ck_candidate_status"),
+        CheckConstraint("status != 'found' OR value IS NOT NULL", name="ck_candidate_found_value"),
+        Index("ix_field_candidates_case_field", "case_id", "field_id", "period"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    case_id: Mapped[int] = mapped_column(ForeignKey("cases.id"))
+    field_id: Mapped[str] = mapped_column(String(100))
+    period: Mapped[str | None] = mapped_column(String(20))
+    value: Mapped[str | None] = mapped_column(Text)
+    unit: Mapped[Unit] = mapped_column(_enum(Unit))
+    scale: Mapped[str] = mapped_column(String(16), default="none")
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id"), index=True)
+    page_no: Mapped[int | None] = mapped_column(Integer)
+    quote: Mapped[str | None] = mapped_column(Text)
+    row_label: Mapped[str | None] = mapped_column(Text)
+    # "consolidated" | "standalone" when the source column states it; None when it does not.
+    # A standalone period beside consolidated ones is not comparable (NON_COMPARABLE_PERIOD).
+    basis: Mapped[str | None] = mapped_column(String(16))
+    extractor: Mapped[str] = mapped_column(String(200))  # "rule:<name>" | "llm:<provider>:<model>"
+    status: Mapped[str] = mapped_column(String(16))
+    error: Mapped[str | None] = mapped_column(Text)
+    run_id: Mapped[str] = mapped_column(String(64), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+
+
+for _op in ("UPDATE", "DELETE"):
+    event.listen(
+        FieldCandidate.__table__,
+        "after_create",
+        DDL(
+            f"CREATE TRIGGER field_candidates_no_{_op.lower()} BEFORE {_op} ON field_candidates "
+            "BEGIN SELECT RAISE(ABORT, 'field_candidates is append-only'); END"
+        ).execute_if(dialect="sqlite"),
+    )
+
+
+class FieldValue(Base):
+    """The value chosen for one field and period in one run, with its five gate results."""
+
+    __tablename__ = "field_values"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('usable', 'review', 'exception', 'missing')", name="ck_field_value_status"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    case_id: Mapped[int] = mapped_column(ForeignKey("cases.id"), index=True)
+    field_id: Mapped[str] = mapped_column(String(100))
+    period: Mapped[str | None] = mapped_column(String(20))
+    run_id: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(16))
+    value: Mapped[str | None] = mapped_column(Text)
+    unit: Mapped[Unit | None] = mapped_column(_enum(Unit))
+    candidate_id: Mapped[int | None] = mapped_column(ForeignKey("field_candidates.id"))
+    basis: Mapped[str | None] = mapped_column(String(16))  # from the chosen candidate
+    gates_json: Mapped[str] = mapped_column(Text, default="[]")  # [{gate, result, detail}] x5
+    gates_passed: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+
+
+# Unique on (case, field, period, run). A NULL period must collide with another NULL period,
+# which a plain UNIQUE constraint does not do in SQLite, hence the coalesce expression index.
+Index(
+    "uq_field_values_case_field_period_run",
+    FieldValue.case_id,
+    FieldValue.field_id,
+    func.coalesce(FieldValue.period, ""),
+    FieldValue.run_id,
+    unique=True,
+)

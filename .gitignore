@@ -6,3 +6,6 @@ __pycache__/
 node_modules/
 .pytest_cache/
 .superpowers/
+
+# Recorded LLM responses for internal/confidential documents
+data/replay_private/

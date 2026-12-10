@@ -237,3 +237,15 @@ def test_not_applicable_requires_reason():
     assert entry(**kw, reason="pure Offer for Sale").reason == "pure Offer for Sale"
     with pytest.raises(ValidationError):
         entry(**{**kw, "page": 3}, reason="x")
+
+
+def test_same_text_value_ignores_commas_semicolons_and_line_breaks():
+    from saakshya.groundtruth import same_text_value
+
+    gold = "No.3 Chikkayellappa Tower-II, 1st C Main, Bengaluru 560 034, Karnataka, India"
+    read = "No.3 Chikkayellappa Tower-II 1st C Main,\nBengaluru 560 034 Karnataka, India"
+    assert same_text_value(read, gold)
+    assert same_text_value("Ankit Kumar; Cecilia D’Souza", "ankit kumar, Cecilia D'Souza")
+    assert not same_text_value("No.3 Tower-II", "No.4 Tower-II")
+    assert not same_text_value("BSE", "BSE and NSE")
+    assert not same_text_value(None, "x")

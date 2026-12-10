@@ -124,3 +124,12 @@ def test_real_catalog_corrections():
     assert "unrated" not in cat.get("rating.rating").notes.lower()
     top = cat.get("risk.top_customer_concentration")
     assert top.periods == "annual_3_plus_stub" and "top 10" in top.notes
+
+
+def test_every_multi_period_field_has_aliases():
+    cat = load_field_catalog(CATALOG, SECTIONS)
+    for f in cat.fields:
+        if f.periods == "annual_3_plus_stub":
+            assert f.aliases, f.id
+            assert all(a.strip() for a in f.aliases), f.id
+    assert "Revenue from Operations" in cat.get("financial.revenue_from_operations").aliases

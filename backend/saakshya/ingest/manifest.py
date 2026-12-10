@@ -60,6 +60,7 @@ class SeedReport(BaseModel):
     registered: int
     skipped_missing_optional: list[str]
     missing_required: list[str]
+    skipped_required_missing: list[str] = []  # missing required files tolerated by allow_missing
     case_drift: list[str] = []  # case fields where the manifest differs from the stored case
 
 
@@ -130,7 +131,8 @@ def _expand(base: Path, entry: ManifestDocument, report_missing: list[str], repo
 
 
 def seed_case(
-    session: Session, settings: Settings, manifest_path: Path, *, run_jobs: bool = True
+    session: Session, settings: Settings, manifest_path: Path, *, run_jobs: bool = True,
+    allow_missing: bool = False,
 ) -> SeedReport:
     manifest = load_manifest(manifest_path)
     base = manifest_path.parent
@@ -176,10 +178,14 @@ def seed_case(
     if run_jobs:
         for doc_id in new_ids:
             run_ingest_job(session, settings, doc_id)
+    skipped_required: list[str] = []
+    if allow_missing:
+        skipped_required, missing_required = missing_required, []
     return SeedReport(
         case_id=case.id,
         registered=len(new_ids) - retried,
         skipped_missing_optional=skipped_optional,
         missing_required=missing_required,
+        skipped_required_missing=skipped_required,
         case_drift=drift,
     )

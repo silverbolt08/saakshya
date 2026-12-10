@@ -133,3 +133,35 @@ def test_encrypted_pdf_marks_failed(session, settings, case, tmp_path):
     assert parse_document(session, settings, doc) == []
     assert doc.parse_status == ParseStatus.failed
     assert doc.parse_error
+
+
+def test_dual_ocr_fills_b_on_scanned_pages_only(session, settings, case, tmp_path):
+    pdf = make_mixed_pdf(tmp_path / "m.pdf", [("Typed text page " * 6, False), ("Scanned words", True)])
+    doc = _register(session, settings, case, pdf)
+
+    class B:
+        text = "engine B text"
+        mean_confidence = 77.0
+        words = ()
+
+    pages = parse_document(session, settings, doc, ocr=lambda p: FakeOcr(), ocr_b=lambda p: B())
+    scanned = [p for p in pages if p.is_scanned]
+    text_pages = [p for p in pages if not p.is_scanned]
+    assert scanned and text_pages
+    assert all(p.text == FakeOcr.text and p.ocr_b_text == "engine B text" for p in scanned)
+    assert all(p.ocr_b_confidence == 77.0 for p in scanned)
+    assert all(p.ocr_b_text == "" and p.ocr_b_confidence is None for p in text_pages)
+
+
+def test_ocr_b_failure_does_not_fail_document(session, settings, case, tmp_path):
+    pdf = make_mixed_pdf(tmp_path / "f.pdf", [("Typed text page " * 6, False), ("Scanned words", True)])
+    doc = _register(session, settings, case, pdf)
+
+    def boom(_p):
+        raise RuntimeError("engine B unavailable")
+
+    pages = parse_document(session, settings, doc, ocr=lambda p: FakeOcr(), ocr_b=boom)
+    assert len(pages) == 2
+    scanned = pages[1]
+    assert scanned.text == FakeOcr.text
+    assert scanned.ocr_b_text == "" and scanned.ocr_b_confidence is None

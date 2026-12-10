@@ -1,0 +1,59 @@
+# Gate 4: the arithmetic holds.
+#
+# Each rule says  target = op(terms) [/ divide_by]  and is checked on canonical values
+# (INR_crore, shares, INR_per_share, ...). The difference may be at most `tolerance`, stated in
+# the scale the target number is written in (0.01 on a "(₹ in million)" table is ₹0.01 million).
+#
+# A rule is n/a for a candidate when any other field in it has no eligible candidate (one that
+# passes gates 1-3) for the same period (per_period: true) or as a point-in-time value
+# (per_period: false). With several eligible values for a field, the rule passes if any
+# combination holds and fails only if none does (disagreements are gate 5's job).
+#
+# One rule names a field the catalog does not have yet (financial.other_income); it stays n/a
+# until that field is added. tests/test_gates_345.py pins that list so a typo in a field id
+# cannot hide here.
+validators:
+  - id: total_income_is_revenue_plus_other_income
+    target: financial.total_income
+    op: sum
+    terms: [financial.revenue_from_operations, financial.other_income]
+    per_period: true
+    tolerance: "0.01"
+
+  - id: anchor_amount_is_shares_times_price
+    target: anchor.anchor_amount
+    op: product
+    terms: [anchor.anchor_portion_shares, anchor.anchor_price]
+    divide_by: "10000000"  # shares x ₹ per share = rupees; the target is in ₹ crore
+    per_period: false
+    tolerance: "0.01"
+
+  - id: pre_issue_capital_value_is_shares_times_face_value
+    target: issue.pre_issue_share_capital_value
+    op: product
+    terms: [issue.pre_issue_share_capital, issue.face_value]
+    divide_by: "10000000"
+    per_period: false
+    tolerance: "0.01"
+
+  - id: post_issue_capital_value_is_shares_times_face_value
+    target: issue.post_issue_share_capital_value
+    op: product
+    terms: [issue.post_issue_share_capital, issue.face_value]
+    divide_by: "10000000"
+    per_period: false
+    tolerance: "0.01"
+
+  - id: total_issue_shares_is_fresh_plus_ofs
+    target: issue.total_issue_shares
+    op: sum
+    terms: [issue.fresh_issue_shares, issue.ofs_shares]
+    per_period: false
+    tolerance: "0.01"
+
+  - id: total_issue_size_is_fresh_plus_ofs
+    target: issue.total_issue_size_at_upper
+    op: sum
+    terms: [issue.fresh_issue_size, issue.ofs_size]
+    per_period: false
+    tolerance: "0.01"

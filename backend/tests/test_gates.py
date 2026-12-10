@@ -176,3 +176,12 @@ def test_ocr_numeric_tokens_whole():
     assert not quote_on_page("total 500.25 crore", "total 1,500.25 crore", ocr=True)
     assert not quote_on_page("margin 5 per cent", "margin 2.5 per cent", ocr=True)
     assert quote_on_page("total 500.25 crore", "total 500.25 crore", ocr=True)
+
+
+def test_ocr_engines_agree_is_exact():
+    from saakshya.verify.gates import ocr_engines_agree
+
+    assert ocr_engines_agree("852.18", Unit.INR_crore, "crore", "Total 852.18 crore")
+    assert not ocr_engines_agree("852.18", Unit.INR_crore, "crore", "Total 852.13 crore")
+    assert not ocr_engines_agree("852.18", Unit.INR_crore, "crore", "1852.18 crore")
+    assert ocr_engines_agree("852.18", Unit.INR_crore, "crore", "Total 852.18 crore")
