@@ -1,3 +1,5 @@
+import sys
+
 import typer
 import uvicorn
 from sqlalchemy import select
@@ -8,6 +10,16 @@ from saakshya.models import Case
 from saakshya.settings import get_settings
 
 app = typer.Typer(help="Saakshya IPO-note automation", no_args_is_help=True)
+
+
+@app.callback()
+def _utf8_console() -> None:
+    """Print ₹ and other non-ASCII text on Windows consoles (cp1252) instead of crashing."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
+
 groundtruth_app = typer.Typer(help="Gold-set tools", no_args_is_help=True)
 app.add_typer(groundtruth_app, name="groundtruth")
 

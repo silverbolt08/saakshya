@@ -1621,8 +1621,7 @@ entries:
   page: null
   quote: null
   expected_status: missing
-  reason: RHP pp.452-457 describe each matter but state no total count; only tax proceedings are tabulated
-    (p.456)
+  reason: the category summary tables (pp.62-63 and p.456) give counts per category and party but no grand total, and the same matter is listed against several parties, so a total cannot be read off the page
   verified_by: null
   verified_at: null
 - field_id: risk.litigation_amount
@@ -1633,7 +1632,7 @@ entries:
   page: null
   quote: null
   expected_status: missing
-  reason: RHP pp.452-457 state no total amount involved; only tax proceedings carry an aggregate (p.456)
+  reason: the summary tables (pp.62-63 and p.456) quantify only matters against the Company (35.62 ₹ million); no total amount across all parties is stated
   verified_by: null
   verified_at: null
 - field_id: financial.debt_equity

@@ -33,6 +33,10 @@ Indian companies' financial year runs April to March, so "FY2026" is April 2025 
 For a table entry, the quote runs up to and including the number for that period, so **the last
 number in the quote is the value**. `period: null` means a single fact, not a yearly figure.
 
+**Important:** the automatic check proves only that the quote is on the page and that the number is
+in the quote. It cannot tell whether the number came from the right row or the right period
+column. Check the row label and the column header by eye for every table entry.
+
 ## 3. Unit and scale
 
 - `unit` is what the value means: `INR_crore` (rupees, in crore; 1 crore = 10,000,000 rupees),
@@ -81,7 +85,7 @@ Every row must still say PASS. Tick the box in the checklist below as you go.
   (₹5.78m and ₹2.54m) are listed separately as "not provided for".
 - **Reserves and surplus** uses "Other Equity" from the balance sheet (p.332).
 - **Total borrowings FY2024** is left out: p.396 shows 956.26 (after an Ind AS adjustment) and
-  p.397 shows 963.58 for the same date.
+  the same page also shows 963.58 in the Borrowings row for that date.
 - **Credit rating** (p.75, Risk Factors, risk factor 49): Tonbo's bank facilities are rated
   BBB+/Stable (long term) and A2 (short term) by Crisil Ratings Limited, so Tonbo is **not**
   unrated (an earlier assumption said it was). This rating is of the company's bank loans. The
@@ -105,7 +109,8 @@ open the page named in the reason and confirm that it says what the reason claim
   no money (p.139). So the fields about a fresh issue and about how proceeds are used (the
   `objects.*` fields) do not apply. Minimum subscription is also stated as not applicable (p.481).
 - `missing`: the field applies, but the RHP never states it and no other document will. These are
-  the total litigation count and amount (pp.452-457 describe each case but give no total), and the
+  the total litigation count and amount (the summary tables on pp.62-63 and p.456 give counts per
+  category and party but no grand total, and only matters against the Company carry an amount), and the
   debt-to-equity ratio for FY2026, FY2025 and FY2024 (only the 30-Jun-2026 ratio is stated, on
   p.449).
 

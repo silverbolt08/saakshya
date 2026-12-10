@@ -93,6 +93,14 @@ def test_coverage_and_verified(tmp_path):
     assert 0 < rep.coverage < 1 and rep.verified_count == 1
 
 
+def test_coverage_ignores_failing_entries(tmp_path):
+    good, _ = _status(tmp_path / "a", [_entry()])
+    bad, _ = _status(tmp_path / "b", [_entry(value="1")])
+    assert good.coverage > 0 and bad.coverage == 0
+    skipped, _ = _status(tmp_path / "c", [_entry(doc_type="anchor_filing")])
+    assert skipped.coverage == good.coverage
+
+
 def test_real_tonbo_case_passes():
     rep = run_check(ROOT / "data" / "cases" / "tonbo", ROOT / "config")
     assert rep.ok and not [r for r in rep.rows if r.status.startswith("FAIL")]
