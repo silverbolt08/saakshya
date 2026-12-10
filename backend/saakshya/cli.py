@@ -56,7 +56,13 @@ def verify_audit(case: str | None = typer.Option(None, "--case", help="Case slug
 
 
 @app.command()
-def seed(slug: str, no_jobs: bool = typer.Option(False, "--no-jobs", help="Register only")) -> None:
+def seed(
+    slug: str,
+    no_jobs: bool = typer.Option(False, "--no-jobs", help="Register only"),
+    allow_missing: bool = typer.Option(
+        False, "--allow-missing", help="Report missing required files and carry on (exit 0)"
+    ),
+) -> None:
     """Seed a case from data/cases/<slug>/manifest.yaml; exit 2 if required files are missing."""
     from saakshya.ingest.manifest import seed_case
 
@@ -65,10 +71,11 @@ def seed(slug: str, no_jobs: bool = typer.Option(False, "--no-jobs", help="Regis
     if not manifest_path.is_file():
         typer.echo(f"No manifest at {manifest_path}", err=True)
         raise typer.Exit(2)
+    settings.storage_dir.mkdir(parents=True, exist_ok=True)
     engine = make_engine(settings.db_url)
     init_db(engine)
     with make_session_factory(engine)() as session:
-        report = seed_case(session, settings, manifest_path, run_jobs=not no_jobs)
+        report = seed_case(session, settings, manifest_path, run_jobs=not no_jobs, allow_missing=allow_missing)
     engine.dispose()
     typer.echo(f"case {report.case_id}: registered {report.registered}")
     if report.case_drift:
@@ -79,6 +86,8 @@ def seed(slug: str, no_jobs: bool = typer.Option(False, "--no-jobs", help="Regis
         )
     for p in report.skipped_missing_optional:
         typer.echo(f"skipped optional (missing): {p}")
+    for p in report.skipped_required_missing:
+        typer.echo(f"skipped required (missing): {p}")
     for p in report.missing_required:
         typer.echo(f"MISSING required: {p}", err=True)
     if report.missing_required:

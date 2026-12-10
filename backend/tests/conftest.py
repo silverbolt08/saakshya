@@ -10,6 +10,7 @@ def settings(tmp_path) -> Settings:
     storage.mkdir(parents=True, exist_ok=True)
     return Settings(
         repo_root=tmp_path,
+        tessdata_dir=None,
         storage_dir=storage,
         db_url=f"sqlite:///{(storage / 'test.db').as_posix()}",
     )

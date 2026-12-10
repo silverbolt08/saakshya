@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy import select
 
+from saakshya.audit import append_event
 from saakshya.db import utc_now
 from saakshya.domain import Confidentiality, DocType, IssueProfile, LifecycleStage
 from saakshya.ingest.registry import DocumentMeta, register_document
@@ -222,3 +223,62 @@ def test_section_map_queries_pages_not_a_stale_relationship(session, settings, c
     result = build_section_map(session, settings, doc)
     assert result.offset == 2
     assert result.spans
+
+
+def test_toc_line_with_replacement_char_apostrophe_maps_to_mdna():
+    from saakshya.parse.sections import _norm, _toc_match
+
+    line = "MANAGEMENT�S DISCUSSION AND ANALYSIS OF FINANCIAL CONDITION AND RESULTS OF OPERATIONS ..... 405"
+    key, _title, printed = _toc_match(line, {
+        _norm("MANAGEMENT'S DISCUSSION AND ANALYSIS OF FINANCIAL CONDITION AND RESULTS OF OPERATIONS"): "mdna"
+    })
+    assert key == "mdna" and printed == 405
+    assert _norm("MANAGEMENT’S") == _norm("MANAGEMENT'S") == "MANAGEMENT'S"
+
+
+def test_section_map_does_not_hold_a_read_snapshot_while_computing(
+    settings, engine, case, tmp_path, monkeypatch
+):
+    from saakshya.db import make_session_factory
+    from saakshya.parse import sections as sections_mod
+
+    factory = make_session_factory(engine)
+    with factory() as s:
+        meta = DocumentMeta(
+            doc_type=DocType.rhp, source_owner="Issuer", confidentiality=Confidentiality.public
+        )
+        doc = register_document(
+            s, settings, s.get(Case, case.id), make_rhp_like_pdf(tmp_path / "rhp.pdf"), meta
+        )
+        s.commit()
+        doc_id = doc.id
+    with factory() as s:
+        parse_document(s, settings, s.get(type(doc), doc_id))
+
+    real = sections_mod._toc_starts
+
+    def toc_with_concurrent_writer(*args, **kwargs):
+        with factory() as other:  # another connection commits while the map is computing
+            append_event(
+                other, case_id=case.id, actor="x", action="noise", entity_type="x", entity_id="1"
+            )
+            other.commit()
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(sections_mod, "_toc_starts", toc_with_concurrent_writer)
+    with factory() as s:
+        result = build_section_map(s, settings, s.get(type(doc), doc_id))  # must not raise 517
+    assert result.spans
+
+
+def test_heading_wrapped_over_two_lines_is_recognised():
+    from types import SimpleNamespace
+
+    from saakshya.parse.sections import _heading_keys, _norm
+
+    alias = {_norm("MANAGEMENT'S DISCUSSION AND ANALYSIS OF FINANCIAL CONDITION AND RESULTS OF OPERATIONS"): "mdna"}
+    page = SimpleNamespace(
+        text="405 \nMANAGEMENT�S DISCUSSION AND ANALYSIS OF FINANCIAL CONDITION AND RESULTS OF \n"
+        "OPERATIONS \nThe following discussion is intended"
+    )
+    assert "mdna" in _heading_keys(page, alias, 5)

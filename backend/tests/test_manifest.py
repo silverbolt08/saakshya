@@ -270,3 +270,38 @@ def test_cli_seed_warns_on_case_drift(settings, monkeypatch):
     res = runner.invoke(app, ["seed", "demo", "--no-jobs"])
     assert res.exit_code == 0
     assert "WARNING" in res.output and "issuer_name" in res.output
+
+
+def test_seed_allow_missing_cli(settings, monkeypatch, tmp_path):
+    from typer.testing import CliRunner
+
+    from saakshya.cli import app
+
+    monkeypatch.setattr("saakshya.cli.get_settings", lambda: settings)
+    runner = CliRunner()
+    case_dir = settings.data_dir / "cases" / "demo"
+    (case_dir / "public").mkdir(parents=True)
+    anchor = {
+        "path": "public/anchor.pdf",
+        "meta": {"doc_type": "market_snapshot", "source_owner": "BSE", "confidentiality": "public",
+                 "retrieved_at": "2026-10-14T00:00:00+00:00", "source_url": "https://x.test/a"},
+    }
+    (case_dir / "manifest.yaml").write_text(
+        yaml.safe_dump({**HEADER, "documents": [RHP, anchor]}), encoding="utf-8"
+    )
+    make_text_pdf(case_dir / "public" / "rhp.pdf", ["x"])
+    assert runner.invoke(app, ["seed", "demo"]).exit_code == 2
+    res = runner.invoke(app, ["seed", "demo", "--allow-missing"])
+    assert res.exit_code == 0, res.output
+    assert "skipped required (missing): public/anchor.pdf" in res.output
+    assert "MISSING required" not in res.output
+
+
+def test_seed_case_allow_missing_flag(session, settings, tmp_path):
+    _pdf(tmp_path, "public/rhp.pdf")
+    other = {**RHP, "path": "public/other.pdf"}
+    manifest = _write(tmp_path, [RHP, other])
+    report = seed_case(session, settings, manifest, allow_missing=True)
+    assert report.registered == 1
+    assert report.missing_required == []
+    assert report.skipped_required_missing == ["public/other.pdf"]

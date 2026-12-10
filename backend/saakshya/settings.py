@@ -2,14 +2,17 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from pydantic import model_validator
+from pydantic import AliasChoices, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _DEFAULT_REPO_ROOT = Path(__file__).resolve().parents[2]
+_ENV_FILE = Path(__file__).resolve().parents[1] / ".env"  # backend/.env, whatever the cwd
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="SAAKSHYA_")
+    model_config = SettingsConfigDict(
+        env_prefix="SAAKSHYA_", env_file=_ENV_FILE, env_file_encoding="utf-8", extra="ignore"
+    )
 
     repo_root: Path = _DEFAULT_REPO_ROOT
     config_dir: Path
@@ -17,6 +20,10 @@ class Settings(BaseSettings):
     storage_dir: Path
     db_url: str
     tesseract_cmd: str | None = None
+    tessdata_dir: Path | None = None
+    gemini_api_key: str | None = Field(
+        default=None, validation_alias=AliasChoices("SAAKSHYA_GEMINI_API_KEY", "GEMINI_API_KEY")
+    )
 
     @model_validator(mode="before")
     @classmethod

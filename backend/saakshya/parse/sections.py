@@ -2,6 +2,7 @@ import json
 import re
 from collections import Counter
 from dataclasses import dataclass
+from itertools import pairwise
 
 import yaml
 from sqlalchemy import delete, select
@@ -10,6 +11,7 @@ from sqlalchemy.orm import Session
 from saakshya.audit import append_event
 from saakshya.models import Document, Page, SectionSpan
 from saakshya.settings import Settings
+from saakshya.verify.gates import normalise_text
 
 FOOTER_FRACTION = 0.92
 TOC_SEARCH_PAGES = 20
@@ -32,8 +34,7 @@ class SectionMapResult:
 
 
 def _norm(text: str) -> str:
-    text = text.replace("’", "'").replace("‘", "'")
-    return re.sub(r"\s+", " ", text).strip().upper()
+    return normalise_text(text).upper()  # folds U+FFFD and curly quotes to '; collapses whitespace
 
 
 def _load_aliases(settings: Settings) -> tuple[list[str], dict[str, str]]:
@@ -115,7 +116,8 @@ def _heading_keys(page: Page, alias_to_key: dict[str, str], n_lines: int) -> dic
     """key -> title for aliases that equal one of the page's first n text lines."""
     lines = [ln for ln in page.text.splitlines() if ln.strip()][:n_lines]
     keys: dict[str, str] = {}
-    for line in lines:
+    candidates = list(lines) + [f"{a} {b}" for a, b in pairwise(lines)]  # wrapped
+    for line in candidates:
         title = _line_title(line)
         key = alias_to_key.get(title)
         if key:
@@ -163,6 +165,8 @@ def build_section_map(session: Session, settings: Settings, document: Document) 
         )
     )
     page_count = document.page_count or len(pages)
+    document_id, case_id = document.id, document.case_id
+    session.commit()  # end the read transaction: no stale snapshot while computing (SQLite 517)
     all_keys, alias_to_key = _load_aliases(settings)
 
     printed = detect_printed_page_numbers(pages)
@@ -187,12 +191,12 @@ def build_section_map(session: Session, settings: Settings, document: Document) 
         starts.setdefault(key, (title, page_no, "header_scan"))
 
     ordered = sorted(starts.items(), key=lambda kv: kv[1][1])
-    session.execute(delete(SectionSpan).where(SectionSpan.document_id == document.id))
+    session.execute(delete(SectionSpan).where(SectionSpan.document_id == document_id))
     spans: list[SectionSpan] = []
     for i, (key, (title, start, span_method)) in enumerate(ordered):
         end = ordered[i + 1][1][1] - 1 if i + 1 < len(ordered) else page_count
         span = SectionSpan(
-            document_id=document.id,
+            document_id=document_id,
             section_key=key,
             title_as_found=title,
             start_page=start,
@@ -204,11 +208,11 @@ def build_section_map(session: Session, settings: Settings, document: Document) 
     missing = [k for k in all_keys if k not in starts]
     append_event(
         session,
-        case_id=document.case_id,
+        case_id=case_id,
         actor="system",
         action="section_map_built",
         entity_type="document",
-        entity_id=str(document.id),
+        entity_id=str(document_id),
         after={"method": method, "offset": offset, "found": len(spans), "missing": missing},
     )
     session.commit()

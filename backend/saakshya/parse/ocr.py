@@ -25,15 +25,22 @@ def _configure() -> None:
         pytesseract.pytesseract.tesseract_cmd = cmd
 
 
+def _tessdata_config() -> str:
+    d = get_settings().tessdata_dir
+    # Forward slashes and no quotes: pytesseract splits with shlex(posix=False) on Windows,
+    # which keeps quote characters in the argument. Paths with spaces are not supported.
+    return f"--tessdata-dir {d.as_posix()}" if d else ""
+
+
 @lru_cache
-def _installed_langs(cmd: str | None) -> frozenset[str]:
-    return frozenset(pytesseract.get_languages(config=""))
+def _installed_langs(cmd: str | None, config: str = "") -> frozenset[str]:
+    return frozenset(pytesseract.get_languages(config=config))
 
 
 def available_langs() -> set[str]:
     """Installed Tesseract languages; cached per tesseract command (one subprocess, not one per page)."""
     _configure()
-    return set(_installed_langs(get_settings().tesseract_cmd))
+    return set(_installed_langs(get_settings().tesseract_cmd, _tessdata_config()))
 
 
 def ocr_image(image_path: Path, langs: str = "eng+hin") -> OcrResult:
@@ -51,7 +58,9 @@ def ocr_image(image_path: Path, langs: str = "eng+hin") -> OcrResult:
         logger.warning("OCR languages not installed, skipping: %s", ", ".join(dropped))
 
     with Image.open(image_path) as img:
-        data = pytesseract.image_to_data(img, lang="+".join(usable), output_type=Output.DICT)
+        data = pytesseract.image_to_data(
+            img, lang="+".join(usable), output_type=Output.DICT, config=_tessdata_config()
+        )
 
     words: list[WordBox] = []
     confs: list[float] = []
