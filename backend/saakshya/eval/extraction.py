@@ -91,9 +91,11 @@ def run_seconds(session: Session, case_slug: str, run_id: str) -> float | None:
     return float(sec) if sec is not None else None
 
 
-def _equal(entry: GroundTruthEntry, got: str | None) -> bool:
+def _equal(entry: GroundTruthEntry, got: str | None, got_unit: Unit | None = None) -> bool:
     if got is None or entry.value is None:
         return False
+    if got_unit is not None and got_unit != entry.unit:
+        return False  # a number in another unit is never silently equal
     if entry.unit in _NUMERIC:
         try:
             return Decimal(got) == Decimal(entry.value)
@@ -141,7 +143,7 @@ def score_extraction(
             if status == "missing":
                 outcome = "missed"
             else:
-                outcome = "correct" if _equal(e, got) else "wrong"
+                outcome = "correct" if _equal(e, got, v.unit if v is not None else None) else "wrong"
         else:
             outcome = "correct" if status == "missing" else "wrong"
         if outcome == "wrong":

@@ -152,3 +152,10 @@ def test_cli_errors(settings, monkeypatch, tmp_path, session, case):
     # no finished run
     assert CliRunner().invoke(app, ["eval", "extraction", "t"]).exit_code == 2
     assert CliRunner().invoke(app, ["eval", "extraction", "nope"]).exit_code == 2
+
+
+def test_unit_mismatch_is_wrong_not_equal(session, case):
+    _fv(session, case, R, "a.u", "usable", "10", Unit.INR_per_share)
+    gold = GroundTruth(case="t", entries=[_gold("a.u", "10", Unit.INR_crore)])
+    s = score_extraction(session, "t", R, gold, include_unverified=False)
+    assert (s.correct, s.wrong, s.wrong_usable) == (0, 1, 1)
