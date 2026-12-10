@@ -9,6 +9,7 @@ import yaml
 from saakshya.catalog import load_field_catalog
 from saakshya.domain import IssueProfile
 from saakshya.groundtruth import GroundTruthEntry, load_ground_truth
+from saakshya.policy.rules import load_policy_rules
 from saakshya.verify.gates import quote_on_page, value_in_quote
 
 PASS = "PASS"
@@ -34,10 +35,15 @@ class CheckReport:
     unknown_ids: list[str] = field(default_factory=list)
     coverage: float = 0.0
     verified_count: int = 0
+    config_errors: list[str] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
-        return not self.unknown_ids and not any(r.status in _FAILS for r in self.rows)
+        return (
+            not self.unknown_ids
+            and not self.config_errors
+            and not any(r.status in _FAILS for r in self.rows)
+        )
 
 
 def _has_glob(path: str) -> bool:
@@ -82,6 +88,11 @@ def run_check(case_dir: Path, config_dir: Path) -> CheckReport:
     gt = load_ground_truth(case_dir / "ground_truth.yaml")
     docs: list[dict] = manifest.get("documents", [])
     report = CheckReport(verified_count=len(gt.scorable()))
+    rules_path = Path(config_dir) / "policy_rules.yaml"
+    try:
+        load_policy_rules(rules_path, case_dir, config_dir)
+    except (OSError, ValueError) as exc:
+        report.config_errors.append(f"policy_rules.yaml: {exc}")
     open_docs: dict[Path, pymupdf.Document] = {}
 
     try:

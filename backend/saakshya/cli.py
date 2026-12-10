@@ -99,6 +99,8 @@ def groundtruth_check(slug: str) -> None:
         typer.echo(f"{r.status:<26} {r.field_id:<40} {r.period or '-':<10} {r.detail}")
     for fid in report.unknown_ids:
         typer.echo(f"UNKNOWN field_id: {fid}", err=True)
+    for msg in report.config_errors:
+        typer.echo(f"POLICY problem: {msg}", err=True)
     typer.echo(
         f"{len(report.rows)} entries, {report.verified_count} verified, "
         f"critical coverage {report.coverage:.0%}, "

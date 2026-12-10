@@ -1,0 +1,147 @@
+# Bank Investment Policy (fictional), Equity & IPO chapter, transcribed once.
+# clause_text is quoted verbatim from the policy markdown (markdown ** removed); loading fails
+# if it is not found there. source_path is relative to the CASE directory (data/cases/<slug>/);
+# source_text_path is relative to the REPO ROOT (the parent of config/), as the markdown is shared by all cases.
+# Inputs: bare ids are field-catalog ids; metric.<id> is computed in Phase 3; cme.<id> comes
+# from the CME workbook (Holdings / Limits sheets); proposal.bid_amount is the what-if amount
+# in INR crore. Amounts are decimal strings. Sign-off stays null until a person signs.
+policy_id: IP-EQ
+version: "3.2"
+effective_date: 2026-04-01
+source_path: synthetic/investment_policy_scanned.pdf
+source_text_path: data/cases/_synthetic/investment_policy.md
+signed_off_by: null
+signed_off_at: null
+
+rules:
+  - id: IP/EQ/4.2.1
+    title: Credit rating
+    kind: check
+    clause_text: >-
+      The issue or the issuer must carry a credit rating of BBB- or better, assigned by a
+      credit rating agency registered with the market regulator, with a Stable outlook. A
+      rating on watch, or with a Negative or Developing outlook, does not satisfy this clause.
+    inputs: [rating.rating, rating.rating_outlook, rating.rating_agency]
+    comparator: rating_at_least
+    threshold: "BBB-"
+    unit: text
+    manual_review_when: ["no rating", "rating licence not cleared"]
+    judgement_call: >-
+      Tonbo is a pure Offer for Sale and the Offer itself is unrated; only its bank facilities
+      are rated (BBB+/Stable by Crisil, RHP p.75). Whether a bank-facility rating counts as
+      "the issuer" carrying a rating, and whether the rating rationale may be used under its
+      licence, are for a person to decide. Policy 8.2 says an unrated issuer must not be
+      treated as having met this clause.
+
+  - id: IP/EQ/4.2.2
+    title: Size
+    kind: check
+    clause_text: >-
+      The post-issue market capitalisation at the upper band must be at least ₹2,000 crore.
+      The calculation must use the upper band and the post-issue share count disclosed in the
+      offer documents, and the working must be shown in the note.
+    inputs: [issue.price_band_upper, issue.post_issue_share_capital]
+    comparator: ">="
+    threshold: "2000"
+    unit: INR_crore
+
+  - id: IP/EQ/4.2.3
+    title: Profitability
+    kind: check
+    clause_text: >-
+      The issuer must have reported restated PAT greater than zero in each of the three
+      financial years immediately preceding the date of the offer. A year in which restated
+      PAT is exactly zero does not satisfy this clause.
+    inputs: [financial.pat]
+    comparator: all_positive
+    unit: INR_crore
+    judgement_call: >-
+      Tonbo's three-month stub period to 30-Jun-2026 shows a loss while the three full
+      financial years are positive. Policy 3.6 says partial-period results must not
+      substitute for a complete financial year, so the stub should not decide this clause;
+      a person confirms that reading and whether the interim loss is to be flagged to the IC.
+
+  - id: IP/EQ/4.2.4
+    title: Free float
+    kind: check
+    clause_text: >-
+      The post-issue free float must be at least 10% of the post-issue paid-up equity capital.
+    inputs: [metric.free_float_pct]
+    comparator: ">="
+    threshold: "10"
+    unit: percent
+
+  - id: IP/EQ/4.2.5
+    title: Holding
+    kind: check
+    clause_text: >-
+      The Bank's holding after allotment, together with any existing holding of the Bank in
+      the same issuer, must be less than 1% of the post-issue paid-up capital of the issuer.
+    inputs:
+      - cme.issuer_existing_holding
+      - proposal.bid_amount
+      - issue.market_capitalisation_at_upper
+    comparator: "<"
+    threshold: "1"
+    unit: percent
+
+  - id: IP/EQ/4.3.1
+    title: Industry exposure
+    kind: check
+    clause_text: >-
+      The Bank's industry or group allotment exposure, being the existing exposure to the
+      industry plus the proposed allotment, must not exceed ₹50 crore.
+    inputs: [cme.industry_exposure_existing, proposal.bid_amount]
+    comparator: "<="
+    threshold: "50"
+    unit: INR_crore
+    manual_review_when: ["industry mapping to the Bank's taxonomy not confirmed"]
+
+  - id: IP/EQ/4.4.1
+    title: Single-issuer limit
+    kind: limit
+    clause_text: >-
+      The Bank's aggregate IPO investment in any single issuer must not exceed ₹25 crore.
+    inputs: [cme.issuer_utilised, proposal.bid_amount]
+    comparator: "<="
+    threshold: "25"
+    unit: INR_crore
+
+  - id: IP/EQ/4.4.2
+    title: Annual limit
+    kind: limit
+    clause_text: >-
+      The aggregate of all IPO investments made by the Bank in a financial year must not
+      exceed ₹300 crore.
+    inputs: [cme.annual_ipo_utilised, proposal.bid_amount]
+    comparator: "<="
+    threshold: "300"
+    unit: INR_crore
+
+  - id: IP/EQ/4.4.3
+    title: Overall sub-limit
+    kind: limit
+    clause_text: >-
+      IPO investments form part of the Bank's equity capital market exposure, and the overall
+      equity CME must not exceed ₹1,000 crore. This sub-limit is tested on the CME
+      as reported by the Risk Management Department, after adding the proposed investment.
+    inputs: [cme.equity_cme_utilised, proposal.bid_amount]
+    comparator: "<="
+    threshold: "1000"
+    unit: INR_crore
+
+  - id: IP/EQ/5.1.1
+    title: Stop-loss
+    kind: check
+    status: CONDITIONAL
+    clause_text: >-
+      The stop-loss on each IPO Investment is set at 5% below the acquisition price. When the
+      market price closes at or below the stop-loss level, the Head of Treasury & Investments
+      must place the position before the IC within two working days, with a recommendation to
+      exit or to hold.
+    inputs: [metric.stop_loss_level]
+    comparator: monitor
+    threshold: "5"
+    unit: percent
+    conditional_when:
+      - "applies after allotment: the stop-loss is set and monitored once shares are held, so it cannot pass or fail at the proposal stage"

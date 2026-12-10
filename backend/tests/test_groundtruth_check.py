@@ -116,3 +116,20 @@ def test_not_applicable_skipped_and_covers(tmp_path):
     )
     rep, st = _status(tmp_path, [ent])
     assert st == ["SKIPPED_NOT_APPLICABLE"] and rep.ok and rep.coverage > 0
+
+
+def test_policy_problem_reported_as_not_ok(tmp_path):
+    import shutil
+
+    cfg = tmp_path / "config"
+    shutil.copytree(ROOT / "config", cfg)
+    shutil.copytree(
+        ROOT / "data" / "cases" / "_synthetic", tmp_path / "data" / "cases" / "_synthetic"
+    )
+    text = (cfg / "policy_rules.yaml").read_text(encoding="utf-8")
+    (cfg / "policy_rules.yaml").write_text(
+        text.replace("BBB- or better", "BB or better", 1), "utf-8"
+    )
+    rep = run_check(ROOT / "data" / "cases" / "tonbo", cfg)
+    assert not rep.ok
+    assert any("clause_text not found" in e for e in rep.config_errors)
