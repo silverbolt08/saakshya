@@ -1,89 +1,85 @@
-# Saakshya Roadmap (all plans)
+# Saakshya Roadmap (four phases, from the submitted idea deck)
 
-> **For agentic workers:** this is the index of the whole build. Each plan below is executed on its own with superpowers:subagent-driven-development or superpowers:executing-plans. Only Plan 1 is written in full detail now. Each later plan is written in full **when the previous one finishes**, because it depends on facts that plan discovers: the real RHP's structure, the model bake-off winner, the shape of the extraction output.
+> **For agentic workers:** this is the index of the whole build. Run each phase with superpowers:subagent-driven-development or superpowers:executing-plans. A phase's detailed plan is written when the phase before it finishes, because it depends on facts that phase discovers.
 
-**Spec:** `docs/specs/2026-12-09-saakshya-design.md` (approved 2026-12-09)
-
-**Why split:** the spec covers seven subsystems. Each plan ends in working, tested software and a demoable checkpoint, so the project is never in a "nothing works yet" state.
+**Spec:** `docs/specs/2026-12-09-saakshya-design.md`. Its §0 amendments (2026-12-10) are binding and override later sections.
+**Deck:** `pitch/Saakshya_Idea_Deck.pptx` (slide 11 is this roadmap).
 
 ---
 
-## Plans
+## Done before the phases
 
-| # | Plan | Demoable checkpoint | Spec sections |
+**Foundation** (plan: `2026-12-09-saakshya-plan-1-foundation.md`), merged 2026-12-09. It delivers:
+- the document registry with checksum and metadata;
+- PyMuPDF parsing and Tesseract OCR;
+- the RHP section map, which found 30/32 sections on the real RHP;
+- the hash-chained audit log;
+- the synthetic policy and CME files;
+- the ground-truth file format and loader;
+- the case/document API.
+
+## Phases
+
+| # | Phase | Demoable checkpoint | Spec |
 |---|---|---|---|
-| 1 | **Foundation, data pack & ingestion** (detailed: `2026-12-09-saakshya-plan-1-foundation.md`) | `saakshya seed tonbo` registers every document with checksum and metadata, parses and OCRs the scanned files, builds the RHP section map, and serves pages over the API. Synthetic policy and exposure summary exist. Ground-truth file exists | §5, §5A, §6, §7.1–7.3, §8 (audit core) |
-| 2 | **Extraction & verification** | `saakshya extract tonbo` fills about 80 fields with quote, page and confidence, and prints accuracy vs ground truth for each provider (Gemini, Ollama, replay) | §7.4–7.6, §11 (LLM), bake-off |
-| 3 | **Reconciliation, calculations & policy** | `saakshya analyse tonbo` lists conflicts, stale or inadmissible data, every metric with its lineage, and the 7 checks plus limits with statuses and gating | §5A, §7.7–7.9 |
-| 4 | **Narrative & outputs** | `saakshya render tonbo` writes the Excel Working (live formulas, recalc-verified), the IC Note .docx/.pdf, the Exception Report and the Audit export as version v1 | §7.10–7.11 |
-| 5 | **Review workflow & governance (API)** | Scripted API test: correct a value with a reason, resolve a conflict, regenerate to v2, see the diff, have maker-checker block self-approval, approve, verify the audit chain | §8 |
-| 6 | **Frontend** | The full UI from spec §9, with click-to-source PDF highlights, and a Playwright E2E run of the review loop | §9, §13 |
-| 7 | **Eval, generalisation & ship** | Rubric scorecard in the app for Tonbo and an SME case; docker one-command demo on replay fixtures; CI green; README, ADRs, pitch deck, backup video. Stretch: live run on an unseen RHP | §10, §12–§15, Phase 10 |
+| 1 | **Ground truth** | Four configs exist, and `saakshya groundtruth check tonbo` validates them and prints coverage. The four configs: `field_catalog.yaml` (the mandatory fields), `ground_truth.yaml` (gold values with page and quote, ≥ 75 scorable after the user verifies), `policy_rules.yaml` (clauses quoted, version pinned, awaiting sign-off), and `output_map.yaml` (every Working cell and IC Note section → field/metric → source). | §0 A7, A8, A10; §5.3; §7.4 |
+| 2 | **Read and verify** | `saakshya extract tonbo` builds the full-page index and routes deep parsing. It runs the rule extractor and the LLM extractor (Gemini / Ollama / replay), two-engine OCR, the five gates and the gap hunt. It then prints accuracy against the gold set for each provider. | §0 A2–A4; §7.2–7.6; §11 |
+| 3 | **Compute and draft** | `saakshya analyse tonbo` plus `saakshya render tonbo`. The first produces conflicts, time rules, metrics with lineage and refusal codes, and the policy checks plus limits with gating and the what-if. The second writes the 7-tab Working (live formulas, recalculation verified), the 10-section IC Note, the exception report and the audit export as v1. | §0 A5–A8; §7.7–7.11 |
+| 4 | **Review and prove** | The reviewer workspace UI includes click-to-verify highlights, the conflict resolver, corrections that create versions, maker-checker and a verifiable audit chain. A rubric scorecard runs on Tonbo and a second SME IPO. Also: the docker demo on replay fixtures, CI, README, and a backup video. | §8–§10, §12–§13 |
 
-### Plan 2: Extraction & verification (task outline)
-1. Canonical units & Indian-number normaliser (`lakh`, `crore`, `₹ in million`, bracket negatives).
-2. `config/field_catalog.yaml` (about 80 fields) + catalog loader/validator.
-3. `LLMProvider` interface + `ReplayProvider` (request-hash cache) + `OllamaProvider` + `GeminiProvider`.
-4. Section-scoped BM25 retrieval over pages.
-5. Rule extractors (cover page, The Offer, capital structure, price-band ad, anchor filing).
-6. LLM extractor with JSON-schema output, batched per page group.
-7. Verification checks (quote on page, value in quote, unit/period header, arithmetic validators).
-8. Confidence scorer with explainable breakdown; `field_candidates` / `field_values` tables.
-9. OCR second-opinion pass (vision model) for low-confidence scanned pages.
-10. Model bake-off script + results table.
+### Phase 1: Ground truth (task outline)
+1. `config/field_catalog.yaml` plus a loader/validator. Each field has:
+   - id, label, category, unit;
+   - a period rule;
+   - mandatory: critical | non_critical;
+   - applies_to;
+   - target sections;
+   - eligible doc types.
+   The fields cover the problem statement's categories: issuer, issue, financial, valuation, market, risk, objects and anchor. The catalog is the single list that the gold set, extraction and outputs share.
+2. `ground_truth.yaml` pre-filled from the real RHP pages, with page and verbatim quote, and `verified_by: null`. A checker confirms that each quote is on its page and each value is in its quote, which reuses gates 1–2 as a library. **The user then verifies by hand (about 2–3 h).**
+3. `config/policy_rules.yaml`. It is transcribed from the synthetic policy extract and covers the 7 checks plus the issuer, annual and CME limits. Each rule has:
+   - the clause text quoted;
+   - the policy version pinned;
+   - statuses and gating;
+   - `signed_off_by: null`.
+4. `config/output_map.yaml`. It maps the 7 Working tabs and 10 IC Note sections, and each row or line, to the field or metric IDs and their source sections. A validator checks that every ID it references exists.
+5. Pending user inputs:
+   - the anchor, NSE and price-band files, fetched in a browser;
+   - `hin.traineddata`, after asking first;
+   - the second OCR engine, after asking first.
 
-### Plan 3: Reconciliation, calculations & policy (task outline)
-1. Admissibility by `as_of` / lifecycle stage; freshness SLA → STALE / INADMISSIBLE exceptions.
-2. Conflict detection with materiality tolerance per field → CONFLICT status, no silent pick.
-3. `exceptions` table + exception generators (missing critical/non-critical, low confidence).
-4. Safe expression DSL (parse → AST → Decimal evaluation, no `eval`).
-5. `config/metrics.yaml` + metric engine with guards (÷0, negative denominator, non-comparable period, unit mismatch) and lineage.
-6. Proposed-investment input (reviewer-entered, audited).
-7. `config/policy_rules.yaml` (7 mandatory checks + issuer / annual / CME limits) + policy engine + gating → BLOCKED conclusion.
+### Phase 2: Read and verify (task outline)
+1. Fix the parked residual: `build_section_map` holds a stale read snapshot. Also normalise U+FFFD and curly punctuation (the MD&A miss).
+2. Full-page index (BM25 over every page) plus routing of deep parsing by section.
+3. Canonical units and the Indian-number normaliser.
+4. The `LLMProvider` interface plus Replay, Ollama and Gemini providers. Internal documents are hard-routed to local only (A9).
+5. Rule extractors for structured fields, plus a JSON-schema LLM extractor that allows `not_found`.
+6. Two-engine OCR on scanned pages.
+7. The five gates as pure functions, plus gate-count confidence and the `field_candidates` / `field_values` tables.
+8. Gap hunt for missing mandatory fields across the full index.
+9. Accuracy against the gold set for each provider (the bake-off).
 
-### Plan 4: Narrative & outputs (task outline)
-1. Note-section builder (verified facts + calculated facts per section, conditional on Mainboard/SME, anchor present, fresh issue/OFS).
-2. Narrative generator (JSON sentences with fact IDs) + deterministic critic + fallback.
-3. Excel Working renderer (sheets, live formulas from the DSL, colour legend, cell comments, hyperlinks).
-4. LibreOffice headless recalculation check (engine == Excel, cell by cell).
-5. IC Note .docx (docxtpl) + .pdf conversion, with citation footnotes and EXTRACTED/CALCULATED/AI NARRATIVE tags.
-6. Exception Report + Audit Trail export.
-7. `output_artifacts` versioning (v1, v2…) with an inputs hash.
+### Phase 3: Compute and draft (task outline)
+1. Admissibility and the time rules (24 h STALE warning, post-`as_of` rejected).
+2. Conflict engine with per-field materiality: CONFLICT, no silent pick, dependent values BLOCKED.
+3. Exceptions table in six categories; hard blocks cannot be bulk-dismissed.
+4. Safe expression DSL with Decimal evaluation, `config/metrics.yaml`, refusal codes, lineage, and both RoNW methods.
+5. Policy engine with gating to a BLOCKED conclusion, plus the audited what-if bid input.
+6. Generators: the 7-tab Working with live formulas and recalculation verified, the 10-section IC Note in docx and pdf (placeholders, a critic, the provenance tags), the exception report in pdf and json, and the audit trail in csv and json. Outputs are versioned v1, v2 and so on.
 
-### Plan 5: Review workflow & governance (task outline)
-1. Users, roles (Analyst / Reviewer / Approver / Viewer), JWT auth.
-2. Overrides (correct / verify / reject a field) that never mutate candidates.
-3. Conflict resolution endpoint (value + source + rationale).
-4. Comments on any entity.
-5. Output state machine (Draft → In Review → Changes Requested → Approved) + maker-checker.
-6. Regenerate (re-runs stages 6–10) + version diff.
-7. Confidentiality masking + prototype redaction.
-
-### Plan 6: Frontend (task outline)
-Vite + React + TS + Tailwind + shadcn scaffold → API client → case dashboard → documents registry → PDF viewer with bounding-box highlight → fields split view → conflict resolver → metrics lineage → policy page with gauges and gating banner → IC Note view with click-to-source → outputs, versions and diff → audit log with integrity check → design pass with the frontend-design skill → Playwright E2E.
-
-### Plan 7: Eval, generalisation & ship (task outline)
-Eval harness + scorecard (API + UI) → second case (an SME IPO: data pack + ~25-field ground truth) → final Gemini run recorded to replay fixtures → docker-compose + `scripts/demo.ps1` → GitHub Actions CI → `docs/architecture.md` + ADRs → pitch deck → backup video → stretch: live unseen-RHP run.
+### Phase 4: Review and prove (task outline)
+1. Roles and JWT, with tiers public / internal / DCM-only and masking.
+2. Overrides that create versions, conflict resolution with a written reason, comments, the output state machine and maker-checker.
+3. React workspace: the case dashboard, click-to-verify on the PDF highlight, the gate breakdown, the conflict resolver, metric lineage, the policy page with the what-if, the IC Note view, version diffs and the audit chain check.
+4. A second SME IPO case, the eval harness and the in-app rubric scorecard.
+5. Docker demo on replay fixtures, CI, README with ADRs, and a backup video.
 
 ---
 
-## Contracts fixed in Plan 1 that every later plan relies on
+## Contracts every phase relies on
 
-- **Field IDs:** `<category>.<snake_name>`, with category ∈ `issuer, issue, financial, valuation, market, risk, objects, anchor, rating`. The period is a separate attribute, never part of the ID.
-- **Period labels:** `FY2024`, `FY2025`, `FY2026` (Indian FY, Apr–Mar), stub periods like `Q1FY2027`, or `null` for point-in-time facts.
-- **Canonical units:** `INR_crore`, `INR_per_share`, `shares`, `percent`, `ratio`, `count`, `date`, `text`. Amounts are stored as decimal **strings** (never floats).
-- **Page numbers:** 1-based PDF page index everywhere. The printed page number is stored separately when known.
-- **Every state change goes through** `saakshya.audit.append_event(...)`.
-
-## Suggested schedule (solo, ~16 working days + buffer)
-
-| Days | Work |
-|---|---|
-| 1–2 | Plan 1 + collect the public files + hand-verify ground truth (user) |
-| 3–5 | Plan 2 |
-| 6–7 | Plan 3 |
-| 8–9 | Plan 4 |
-| 10–11 | Plan 5 |
-| 12–14 | Plan 6 |
-| 15–16 | Plan 7 |
-| buffer | Stretch goal, rehearsals |
+- **Field IDs** are `<category>.<snake_name>`, with category ∈ `issuer, issue, financial, valuation, market, risk, objects, anchor, rating`. The period is a separate attribute.
+- **Periods** are `FY2024`, `FY2025`, `FY2026`, stub periods like `Q1FY2027`, or `null`.
+- **Units** are `INR_crore`, `INR_per_share`, `shares`, `percent`, `ratio`, `count`, `date` or `text`. Amounts are stored as decimal strings.
+- **Pages** are 1-based PDF page numbers. The printed page number is stored separately.
+- **Every state change** goes through `saakshya.audit.append_event(...)`.

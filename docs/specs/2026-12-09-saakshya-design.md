@@ -6,6 +6,83 @@
 
 ---
 
+## 0. Amendments from the submitted idea deck (2026-12-10, binding)
+
+The idea deck `pitch/Saakshya_Idea_Deck.pptx` was submitted to the hackathon, and the build now follows it. Where this section and a later section disagree, **this section wins**.
+
+**A1 Name.** The product is **Saakshya** (साक्ष्य, "evidence"). The tagline is *"Every number in the IC note carries its evidence."* The closing line is *"Decision support, never decision making."*
+
+**A2 Verification: five gates replace the weighted score in §7.6.** A candidate value is checked against five gates:
+1. **Quote on page.** Text pages need an exact match after whitespace and punctuation normalisation (U+FFFD and curly quotes are folded). On OCR pages, loose matching is allowed for **words only**.
+2. **Every number matches exactly.** Every digit, decimal point and sign in the value must appear in the quote after unit normalisation. There is no fuzzy tolerance on numbers: 852.13 never matches 852.18.
+3. **Right row, right column, right unit.** The quote's row label matches the field. The column period matches the field's period. The table's unit header ("₹ in million") converts to the canonical unit.
+4. **The arithmetic holds.** Validators such as totals and shares × price = amount pass, or no validator applies to the field.
+5. **Independent sources agree.** The rule parser agrees with the LLM, and documents agree with each other.
+
+**Confidence is the number of gates passed, never the model's own opinion:**
+
+| Gates passed | Result |
+|---|---|
+| 5 of 5 | **usable** |
+| 4 | **review** |
+| 3 or fewer | **exception** |
+
+A gate that cannot apply, for example gate 4 when no validator exists, counts as passed and is shown as "n/a". The UI lists each gate with ✓ / ✗ / n/a.
+
+**A3 Coverage: index everything, deep-parse what matters, hunt for gaps.** Stage 2 indexes all pages of every document. Key sections get deep table parsing; these are routed by the section map. Any mandatory field still missing after extraction is **hunted** across the full page index, and is never filled in by inference.
+
+**A4 Two-engine OCR.** Scanned pages are read by two independent OCR engines. Engine A is Tesseract. Engine B is chosen in Phase 2: a vision model or a second local OCR engine. A number on which the two engines disagree fails gate 2. The value is blocked, and the reviewer sees the page crop.
+
+**A5 Market-data time rules.** Every changeable figure shows its retrieval time.
+- A figure older than **24 hours** relative to `as_of` raises a STALE **warning**.
+- A figure captured after `as_of` is **rejected** (INADMISSIBLE).
+
+**A6 Calculations.**
+- **Refusal codes.** The engine refuses rather than computes in four cases:
+  - `DIV_BY_ZERO`
+  - `NEGATIVE_DENOMINATOR`
+  - `NON_COMPARABLE_PERIOD`
+  - `UNIT_MISMATCH`
+  A refused metric shows "N/M" with its reason. For example, a quarter's loss makes an annualised P/E meaningless.
+- **Two methods for return on net worth.** RoNW is computed on both average and closing net worth, then matched to the method the prospectus uses.
+- **Lineage.** Every metric shows its inputs with their sources, the exact unrounded result, the displayed value and the equivalent Excel formula.
+
+**A7 Policy.**
+- **Statuses:** PASS / FAIL / CONDITIONAL / MANUAL REVIEW.
+- **Rules are transcribed once.** They come from the scanned policy extract, with each clause's text quoted and the policy version pinned. They carry a `signed_off_by` / `signed_off_at` pair for the policy owner, and stay unsigned in the prototype until the user signs them.
+- **Two judgement calls stay with people:**
+  - whether a rating rationale may be used under its licence;
+  - whether an interim loss matters under the three-year profitability rule. An interim loss is flagged separately.
+- **The what-if** recomputes, for every proposed bid:
+  - bank holding = bid ÷ post-issue market cap;
+  - industry exposure = existing + bid.
+
+**A8 Outputs.**
+- **IPO Working:** **7 tabs**, finalised in Phase 1. Every tab has live formulas, and each input cell has a source-page note.
+- **IC Note draft:** **10 sections**, as listed in the problem statement. Every line is tagged Extracted, Calculated or AI narrative.
+- **Exception report:** six categories, each with a severity, in `.pdf` + `.json`. **Hard blocks cannot be dismissed in bulk.** The six categories are:
+  - missing fields
+  - conflicting values
+  - stale market data
+  - unsupported calculations
+  - low-confidence items
+  - policy breaches
+- **Audit trail:** `.csv` + `.json`, hash-chained.
+- **Provenance colours** are shared by the app and every output: blue extracted, green calculated, violet AI, amber exception.
+
+**A9 Data residency.**
+- Public documents may go to a cloud or a local model.
+- **The internal policy extract and the exposure summary go only to an on-premises open-weight model.** The prototype's policy rules are transcribed by hand, so no LLM reads them at all.
+- Access tiers are **public / internal / DCM-only**, replacing Public / Internal / Confidential. They map one-to-one.
+
+**A10 Build plan: four phases** (replaces §14; see the roadmap):
+1. **Ground truth.** Map the Working and IC note to their Tonbo sources, build the gold set, and transcribe the policy rules for owner sign-off.
+2. **Read and verify.** Registration, the full-page index, routed parsing, two extractors, two-engine OCR and the five gates.
+3. **Compute and draft.** The Decimal engine, policy and limit rules, the conflict engine, and generators for all four outputs.
+4. **Review and prove.** The reviewer workspace, maker-checker and the audit chain, tested on Tonbo and on a second SME IPO.
+
+**Not available yet.** The organisers list a sample IPO Working, a sample IC Note and a "Detailed Data Document" as provided inputs, but we do not have them. Phase 1 therefore maps our own 7-tab and 10-section layouts to the Tonbo sources. If the samples arrive, the mapping is redone against them, and only config changes (§15, last row).
+
 ## 1. Intent and why
 
 AU Bank's DCM team turns a ~550-page Red Herring Prospectus (RHP), an anchor allocation filing, a scanned Investment Policy and market snapshots into two artefacts by hand: an **IPO Working** (Excel) and an **Investment Committee (IC) Note** (Word). We build a decision-support tool that produces the first drafts of both, plus an **Exception Report** and an **Audit Trail**. Every fact must cite its source page. Every calculation must be deterministic. Every policy rule must be tested. A human approves everything.
