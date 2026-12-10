@@ -441,3 +441,63 @@ def test_label_only_line_needs_every_value_to_overlap_its_column():
     words, text = _stmt_page(_STACKED_HEADER, extra)
     cols = find_period_columns(words, text)
     assert row_values(words, r"total borrowings", cols) == {}
+
+
+def _p332_page(headings):
+    """Header words at the x positions printed on RHP p.332: a basis word over FY2026 and
+    over FY2024 only, "As at" and the dates stacked above/below under all four columns."""
+    items = [(65, 100, "RESTATED CONSOLIDATED STATEMENT OF ASSETS AND LIABILITIES")]
+    items += [(x, 136, t) for x, t in headings]
+    for x, y, t in [(310, 146, "As at"), (362, 146, "As at"), (419, 146, "As at"), (478, 146, "As at"),
+                    (305, 157, "June 30,"), (354, 157, "March 31,"), (411, 157, "March 31,"),
+                    (471, 157, "March 31,"),
+                    (311, 167, "2026"), (363, 167, "2026"), (420, 167, "2025"), (480, 167, "2024"),
+                    (65, 162, "Particulars")]:  # fmt: skip
+        items.append((x, y, t))
+    items += [(65, 190, "Total Assets")]
+    items += [(x, 190, v) for x, v in [(317, "7,828.65"), (372, "7,824.98"), (430, "7,263.58"),
+                                       (494, "5,746.81")]]  # fmt: skip
+    return make_page(items)
+
+
+def test_basis_heading_spans_its_columns():
+    words, text = _p332_page([(351, "Consolidated"), (474, "Standalone")])
+    cols = find_period_columns(words, text)
+    assert [(c.period, c.basis) for c in cols] == [
+        ("Q1FY2027", "consolidated"), ("FY2026", "consolidated"),
+        ("FY2025", "consolidated"), ("FY2024", "standalone"),
+    ]  # fmt: skip
+    rows = find_rows(words, r"total assets", cols)
+    assert rows[0].basis["Q1FY2027"] == "consolidated"
+
+
+def test_single_basis_heading_applies_to_whole_block():
+    words, text = _p332_page([(351, "Consolidated")])
+    cols = find_period_columns(words, text)
+    assert len(cols) == 4 and {c.basis for c in cols} == {"consolidated"}
+
+
+def test_no_basis_heading_leaves_none():
+    words, text = _p332_page([])
+    cols = find_period_columns(words, text)
+    assert len(cols) == 4 and {c.basis for c in cols} == {None}
+
+
+def test_year_only_headers_cover_right_aligned_values_p417():
+    """RHP p.417: the year words (358-376, 421-439) are narrower than the values under them
+    (361-393, 440-456); the table must still read as full, so ROCE is found."""
+    items = [(65, 160, "Particulars")]
+    items += [(220, 173, "As of/ For the three months"), (245, 184, "ended June 30,")]
+    items += [(360, 173, "As of/ For the year ended March 31,")]  # one phrase over 3 columns
+    items += [(264, 195, "2026"), (358, 195, "2026"), (421, 195, "2025"), (483, 195, "2024")]
+    items += [(77, 206, "Revenue from Operations(1)")]  # label wraps: next line has cells
+    items += [(77, 217, "Revenue Growth %")]
+    items += [(right(x1, v, 8), 217, v) for x1, v in [(330, "NA"), (393, "(22.69)"),
+                                                   (456, "9.55"), (518, "342.22")]]  # fmt: skip
+    items += [(77, 228, "ROCE %(9)")]
+    items += [(right(x1, v, 8), 228, v) for x1, v in [(331, "(4.31)*"), (393, "14.54"),
+                                                   (456, "27.41"), (518, "67.76")]]  # fmt: skip
+    words, text = make_page(items, size=8)
+    cols = find_period_columns(words, text)
+    assert [c.period for c in cols] == ["Q1FY2027", "FY2026", "FY2025", "FY2024"]
+    assert row_values(words, r"\bROCE\b", cols)["FY2026"] == "14.54"
