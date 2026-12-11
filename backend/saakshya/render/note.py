@@ -32,6 +32,7 @@ _PLACEHOLDER = re.compile(r"\{\{\s*([^{}]*?)\s*\}\}")
 _BULLET = re.compile(r"^-\s*(.*?):\s*(\{\{[^{}]*\}\})\s*$")
 _IST = timedelta(hours=5, minutes=30)
 MAX_TEXT = 700
+TRUNCATED = "\u2026 (truncated; see source)"
 MAX_MEASURE = 160
 _SHOWN_UNITS = (Unit.INR_crore, Unit.INR_per_share, Unit.percent, Unit.ratio)
 NOT_AVAILABLE = "[not available]"
@@ -45,6 +46,14 @@ TAG_NAMES: dict[str, str] = {
 IC_COLOUR = "555555"
 
 
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+
+
+def clean(text: str) -> str:
+    """Drop control characters that neither Word nor the PDF font can carry."""
+    return _CONTROL.sub("", text)
+
+
 @dataclass
 class NoteLine:
     tag: LineTag
@@ -52,6 +61,11 @@ class NoteLine:
     text: str
     citations: tuple[str, ...] = ()
     exception: bool = False
+
+    def __post_init__(self) -> None:
+        self.text = clean(self.text)
+        self.label = None if self.label is None else clean(self.label)
+        self.citations = tuple(clean(c) for c in self.citations)
 
 
 @dataclass
@@ -104,7 +118,7 @@ def show_value(value: str, unit: Unit | str) -> str:
     """Display text of an extracted value: grouped and rounded to 2 places (display only)."""
     unit = Unit(unit)
     if unit in (Unit.date, Unit.text):
-        return value if len(value) <= MAX_TEXT else value[: MAX_TEXT - 1] + "\u2026"
+        return value if len(value) <= MAX_TEXT else value[:MAX_TEXT] + TRUNCATED
     n = _num(value, unit)
     if n is None:
         return value
@@ -124,6 +138,10 @@ def _period_key(p: str | None) -> tuple:
     return (1, 0, 0) if m is None else (0, int(m.group(2)), int(m.group(1) or 0) + (1 if m.group(1) else 0))
 
 
+_ID_REF = re.compile(r"\b(field|metric):([a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?)(?:@(\w+))?")
+_SUFFIX = {"latest_fy": "latest FY", "prev": "previous period"}
+
+
 class _Filler:
     def __init__(self, analysis, lookups: Lookups | None, catalog, specs):
         self.a = analysis
@@ -135,6 +153,19 @@ class _Filler:
             (m.metric_id, m.period): m for m in analysis.metrics
         }
         self.rules = {r.rule_id: r for r in analysis.policy.results}
+
+    def humanise(self, text: str) -> str:
+        """Replace raw ``field:``/``metric:`` ids with their labels (period kept in brackets)."""
+
+        def sub(m: re.Match) -> str:
+            kind, ident, period = m.groups()
+            label = self.field_label(ident) if kind == "field" else self.metric_label(ident)
+            return f"{label} ({_SUFFIX.get(period, period)})" if period else label
+
+        return _ID_REF.sub(sub, text)
+
+    def ref_label(self, ref: str) -> str:
+        return self.humanise(ref)
 
     # labels
     def field_label(self, fid: str) -> str:
@@ -152,9 +183,8 @@ class _Filler:
         label = self.lk.doc_labels.get(f.document_id, f"Doc {f.document_id}")
         return f"{label} p.{f.page_no}" if f.page_no is not None else label
 
-    @staticmethod
-    def metric_cite(m: MetricResult) -> str:
-        return f"Saakshya calculation ({m.formula})"
+    def metric_cite(self, m: MetricResult) -> str:
+        return f"Saakshya calculation ({self.humanise(m.formula)})"
 
     @staticmethod
     def metric_text(m: MetricResult) -> str:
@@ -174,7 +204,7 @@ class _Filler:
             txt = show_value(f.value, f.unit)
             if f.status == "REVIEW":
                 return f"{txt} (under review)", True, self.fact_cite(f)
-            return txt, False, self.fact_cite(f)
+            return txt, TRUNCATED in txt, self.fact_cite(f)
         if kind == "metric":
             m = self.metrics.get((ident, period))
             if m is None or m.status not in _USABLE or m.result is None:
@@ -184,13 +214,15 @@ class _Filler:
             return self.metric_text(m), False, self.metric_cite(m)
         return NOT_AVAILABLE, True, None
 
-    def fill(self, text: str) -> tuple[str, bool, list[str]]:
+    def fill(self, text: str, reviews: list[str] | None = None) -> tuple[str, bool, list[str]]:
         exc = False
         cites: list[str] = []
 
         def sub(m: re.Match) -> str:
             nonlocal exc
             t, e, c = self.resolve(m.group(1))
+            if reviews is not None and t.endswith("(under review)"):
+                reviews.append(self.humanise(m.group(1)))
             exc = exc or e
             if c and c not in cites:
                 cites.append(c)
@@ -210,7 +242,8 @@ class _Filler:
                      for (i, _), m in self.metrics.items() if i == ident]  # fmt: skip
         else:
             return False
-        return bool(items) and all(ok and f"{kind}:{ident}" + (f"@{p}" if p else "") in ids for ok, p in items)
+        keys = [(ok, f"{kind}:{ident}" + (f"@{p}" if p else "")) for ok, p in items]
+        return any(k in ids for _, k in keys) and all(k in ids or not ok for ok, k in keys)
 
     # ---- lines from refs ----
     def field_line(self, ref: str) -> NoteLine:
@@ -223,15 +256,19 @@ class _Filler:
             why = facts[0].status if facts else "MISSING"
             return NoteLine("EXTRACTED", label, f"{NOT_AVAILABLE} \u2013 {why}", (), True)
         parts, cites, exc = [], [], len(usable) < len(facts)
-        for f in usable:
-            txt = show_value(f.value, f.unit)  # type: ignore[arg-type]
-            if f.status == "REVIEW":
-                txt += " (under review)"
-                exc = True
-            parts.append(f"{f.period} {txt}" if f.period and len(usable) > 1 else txt)
-            c = self.fact_cite(f)
-            if c and c not in cites:
-                cites.append(c)
+        for f in facts:
+            if f not in usable:
+                txt = NOT_AVAILABLE
+            else:
+                txt = show_value(f.value, f.unit)  # type: ignore[arg-type]
+                exc = exc or TRUNCATED in txt
+                if f.status == "REVIEW":
+                    txt += " (under review)"
+                    exc = True
+                c = self.fact_cite(f)
+                if c and c not in cites:
+                    cites.append(c)
+            parts.append(f"{f.period} {txt}" if f.period and len(facts) > 1 else txt)
         return NoteLine("EXTRACTED", label, " \u00b7 ".join(parts), tuple(cites), exc)
 
     def metric_line(self, ref: str) -> NoteLine:
@@ -245,7 +282,7 @@ class _Filler:
         parts, cites, exc = [], [], False
         for m in results:
             ok = m.status in _USABLE and m.result is not None
-            txt = self.metric_text(m) if ok else _text_for(m)
+            txt = self.metric_text(m) if ok else self.humanise(_text_for(m))
             if m.status == "REVIEW":
                 txt += " (under review)"
             exc = exc or m.status != "OK"
@@ -275,26 +312,31 @@ def conclusion_text(analysis) -> str:
     return f"Policy screen: {p.conclusion}{tail}"
 
 
-def _narrative_lines(res: NarrativeResult, fl: _Filler) -> list[NoteLine]:
+def _narrative_lines(res: NarrativeResult, fl: _Filler, source: str = "RHP") -> list[NoteLine]:
     out: list[NoteLine] = []
     for s in res.sentences:
-        out.extend(_sentence_lines(s, fl))
+        out.extend(_sentence_lines(s, fl, source))
     return out
 
 
-def _sentence_lines(s: NarrativeSentence, fl: _Filler) -> list[NoteLine]:
+def _sentence_lines(s: NarrativeSentence, fl: _Filler, source: str = "RHP") -> list[NoteLine]:
     first, *rest = s.text.split("\n")
-    text, exc, cites = fl.fill(first)
+    reviews: list[str] = []
+    text, exc, cites = fl.fill(first, reviews)
     notice = first == FALLBACK_TEXT
     for fid in [] if notice else s.fact_ids:
-        _, e, c = fl.resolve(fid)
+        t, e, c = fl.resolve(fid)
+        if t.endswith("(under review)") and fl.humanise(fid) not in reviews:
+            reviews.append(fl.humanise(fid))
         if c and c not in cites:
             cites.append(c)
         exc = exc or e
     for p in [] if notice else s.source_pages:
-        c = f"RHP p.{p}"
+        c = f"{source} p.{p}"
         if c not in cites:
             cites.append(c)
+    if reviews:
+        text += f" [cites under-review: {', '.join(reviews)}]"
     lines = [NoteLine("AI_NARRATIVE", None, text, tuple(cites), exc)]
     for extra in rest:
         if not extra.strip():
@@ -322,13 +364,14 @@ def build_note(
     lookups: Lookups | None = None,
     catalog=None,
     specs=None,
+    narrative_source: str = "RHP",
 ) -> Note:
     fl = _Filler(analysis, lookups, catalog, specs)
     conclusion = conclusion_text(analysis)
     sections: list[NoteSectionModel] = []
     for sec in output_map.note_sections:
-        res = narratives.get(sec.name)
-        lines = _narrative_lines(res, fl) if res is not None else []
+        res = narratives.get(sec.name) if sec.narrative_topics else None
+        lines = _narrative_lines(res, fl, narrative_source) if res is not None else []
         shown = (
             {m.group(1) for s in res.sentences for m in _PLACEHOLDER.finditer(s.text)}
             if res is not None and res.status == "fallback" else set()

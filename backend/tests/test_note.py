@@ -189,3 +189,100 @@ def test_percent_metric_shows_unit_and_fallback_bullets_are_not_repeated():
     assert next(x for x in fa if FALLBACK_TEXT in x.text).citations == ()
     assert len([x for x in fa if x.label == "PAT"]) == 4  # bullets only ...
     assert not any(x.label == "Profit after tax" for x in fa)  # ... not repeated as a grouped line
+
+
+# --- fix round 1 -----------------------------------------------------------------------------
+
+
+def with_facts(over):
+    """analysis() with facts replaced: over maps (field, period) -> dict of Fact changes."""
+    from dataclasses import replace
+
+    a = analysis()
+    a.facts = [replace(f, **over[(f.field_id, f.period)]) if (f.field_id, f.period) in over else f for f in a.facts]
+    return a
+
+
+REV = "financial.revenue_from_operations"
+
+
+def bare(a):
+    return build_note(a, OMAP, {}, version=1, synthetic=False, catalog=CATALOG, lookups=LK)
+
+
+def test_multi_period_field_labels_every_part_and_missing_period():
+    a = with_facts({(REV, "FY2024"): {"status": "MISSING", "value": None}})
+    ln = next(x for x in lines(bare(a), "Financial Analysis") if x.label == "Revenue from operations")
+    assert "FY2024 [not available]" in ln.text and "FY2026 " in ln.text and ln.exception
+    a = with_facts({(REV, "FY2026"): {"status": "MISSING", "value": None}})
+    ln = next(x for x in lines(bare(a), "Financial Analysis") if x.label == "Revenue from operations")
+    assert ln.text.startswith("FY2024 ")  # first part labelled even when the others are missing
+
+
+def test_raw_ids_are_rewritten_to_labels():
+    n = make()
+    for s in n.sections:
+        for ln in s.lines:
+            for t in (ln.text, *ln.citations):
+                assert "field:" not in t and "metric:" not in t, (s.name, t)
+    cites = [c for ln in lines(n, "Financial Analysis") for c in ln.citations if c.startswith("Saakshya")]
+    assert any("Revenue from operations" in c for c in cites)
+    assert any("(previous period)" in c or "(latest FY)" in c for c in cites)
+
+
+def test_review_cite_suffix_on_ai_sentence():
+    a = with_facts({(REV, "FY2026"): {"status": "REVIEW"}})
+    filled = next(x for x in lines(make(a), "Executive Summary") if x.text.startswith("Revenue for FY2026"))
+    assert filled.text.endswith("[cites under-review: Revenue from operations (FY2026)]")
+
+
+def test_control_characters_are_stripped(tmp_path):
+    s = NarrativeSentence("Cap\x0bital\x00 plan\x01.", [], [])
+    res = NarrativeResult(SECTIONS["Strengths"], [s], "ok", 1)
+    n = build_note(analysis(), OMAP, {"Strengths": res}, version=1, synthetic=True, catalog=CATALOG)
+    ln = lines(n, "Strengths")[0]
+    assert ln.text == "Capital plan."
+    write_docx(n, tmp_path / "c.docx")
+    write_pdf(n, tmp_path / "c.pdf")
+    assert "Capital plan." in "".join(p.text for p in Docx(str(tmp_path / "c.docx")).paragraphs)
+    assert "Capital plan." in "".join(p.get_text() for p in fitz.open(tmp_path / "c.pdf")).replace("\n", " ")
+
+
+def test_truncated_text_is_marked_and_amber():
+    from saakshya.analyse.facts import Fact
+    from saakshya.domain import Unit
+
+    a = analysis()
+    a.facts = [f for f in a.facts if f.field_id != "issuer.business_description"]
+    a.facts.append(Fact("issuer.business_description", None, "OK", "x" * 900, Unit.text, document_id=1, page_no=3))
+    ln = next(x for x in lines(make(a), "Company & Industry Profile") if x.label == "Business description")
+    assert ln.text.endswith("\u2026 (truncated; see source)") and ln.exception
+
+
+def test_fallback_bullets_cover_missing_periods_too():
+    a = with_facts({(REV, "FY2024"): {"status": "MISSING", "value": None}})
+    usable = [f for f in a.facts if f.field_id == REV and f.status == "OK"]
+    body = "\n".join(f"- Revenue: {{{{field:{REV}@{f.period}}}}}" for f in usable)
+    fb = NarrativeResult(
+        SECTIONS["Financial Analysis"], [NarrativeSentence(FALLBACK_TEXT + "\n" + body, [], [])], "fallback", 3
+    )
+    n = build_note(a, OMAP, {"Financial Analysis": fb}, version=1, synthetic=False, catalog=CATALOG)
+    assert not any(x.label == "Revenue from operations" for x in lines(n, "Financial Analysis"))
+
+
+def test_only_sections_with_topics_get_narrative():
+    s = NarrativeSentence("Thermal imaging.", [], [3])
+    rec = NarrativeResult(SECTIONS["Recommendation"], [s], "ok", 1)
+    n = build_note(analysis(), OMAP, {"Recommendation": rec}, version=1, synthetic=True, catalog=CATALOG)
+    assert all(x.tag == "IC" for x in lines(n, "Recommendation"))
+    assert next(x for x in n.sections if x.name == "Recommendation").narrative_status is None
+
+
+def test_narrative_page_citation_uses_source_label():
+    s = NarrativeSentence("Thermal imaging.", [], [3])
+    res = NarrativeResult(SECTIONS["Strengths"], [s], "ok", 1)
+    n = build_note(
+        analysis(), OMAP, {"Strengths": res}, version=1, synthetic=True, catalog=CATALOG,
+        narrative_source="Offer document",
+    )  # fmt: skip
+    assert lines(n, "Strengths")[0].citations == ("Offer document p.3",)
