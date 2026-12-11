@@ -739,10 +739,10 @@ def draft_narrative(
     if section.name in DETERMINISTIC_SECTIONS:
         # templated text only; nothing goes to a model
         allowed = allowed_facts(section, analysis, catalog, specs)
-        sentences = deterministic_sentences(allowed, analysis)
-        if sentences:
-            return NarrativeResult(section, sentences, "ok", 0, rejections)
-        return NarrativeResult(section, [fallback_sentence(allowed)], "fallback", 0, rejections)
+        # Nothing templatable (e.g. an unparsed rating) gives no sentences, never the "AI
+        # narrative unavailable" stub: no model was asked, and the section's own field, metric
+        # and rule lines still show every value.
+        return NarrativeResult(section, deterministic_sentences(allowed, analysis), "ok", 0, rejections)
     documents = _fact_documents(session, analysis, rhp_doc)
     allowed = allowed_facts(section, analysis, catalog, specs, documents=documents)
     # every cited fact's document goes to generate_for with the RHP: residency by origin

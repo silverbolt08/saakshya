@@ -788,3 +788,17 @@ def test_confidential_field_fact_never_reaches_prompt(world, session, monkeypatc
     assert "field:financial.pat@FY2026" not in prompt
     assert "field:financial.pat@FY2025" in prompt
     assert seen and all(doc.id != conf.id for doc in seen[0]) and seen[0][0].id == d.id
+
+
+def test_deterministic_section_with_nothing_to_template_is_empty_not_ai_fallback():
+    from dataclasses import replace
+
+    a = analysis()
+    a.facts = [
+        replace(f, value="see the rating rationale") if f.field_id == "rating.rating"
+        else replace(f, status="MISSING", value=None) if f.field_id.startswith("rating.") else f
+        for f in a.facts
+    ]  # fmt: skip
+    a.metrics = []
+    r = draft_narrative(SECTIONS["Compliance Status"], a, None, None, None, catalog=CATALOG)
+    assert (r.status, r.sentences, r.attempts) == ("ok", [], 0)
