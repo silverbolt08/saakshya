@@ -137,7 +137,9 @@ BARE = {"sentences": [{"text": "It sells 40 thermal imaging cameras.", "fact_ids
 def test_prompt_has_no_cme_values(world, session):
     p = FakeProvider([GOOD])
     run(world, session, p, "Compliance Status")
-    run(world, session, FakeProvider([GOOD]), "Valuation")
+    assert p.calls == []  # Compliance Status is deterministic: nothing is sent at all
+    p = FakeProvider([GOOD])
+    run(world, session, p, "Anchor Assessment")
     prompts = [c[1] for c in p.calls]
     assert prompts
     for pr in prompts:
@@ -309,7 +311,7 @@ def test_excerpts_masked_in_prompt_but_critic_sees_digits(world, session):
     d, idx = world
     session.add(Page(document_id=d.id, page_no=5, width_pt=1.0, height_pt=1.0,
                      text="Thermal imaging cameras revenue FY2026 was 12,174,046 units"))
-    session.add(SectionSpan(document_id=d.id, section_key="industry_overview", title_as_found="x",
+    session.add(SectionSpan(document_id=d.id, section_key="our_business", title_as_found="x",
                             start_page=5, end_page=5, method="toc"))
     session.commit()
     idx = PageIndex.build(session, d.case_id)
@@ -453,7 +455,7 @@ def test_direction_word_in_cited_label_is_a_noun():
 def test_evaluative_words_need_the_page(w):
     s = S(f"The company has a {w} thermal imaging business.", pages=[3])
     assert critic(s, set(), PAGE) == f"unsupported evaluation: {w}"
-    on_page = {3: f"The company has a {w} thermal imaging business."}
+    on_page = {3: f"A {w} thermal imaging business."}
     assert critic(s, set(), on_page) is None
 
 
@@ -469,7 +471,7 @@ def test_period_must_be_cited_or_on_page():
     assert critic(s, REV, {}) == "unverified period: FY2025"
     s = S("Thermal cameras were sold in FY2025 by the company.", pages=[3])
     assert critic(s, set(), PAGE) == "unverified period: FY2025"
-    assert critic(s, set(), {3: "Thermal cameras were sold in FY2025 by the company."}) is None
+    assert critic(s, set(), {3: "thermal cameras were sold in FY2025 by company"}) is None
     s = S("The company reported revenue for Q1FY2027.", ids=IDS)
     assert critic(s, REV, {}) == "unverified period: Q1FY2027"
 
@@ -477,7 +479,7 @@ def test_period_must_be_cited_or_on_page():
 @pytest.mark.parametrize("w", ["undergone", "completed", "achieved"])
 def test_completed_offer_verbs(w):
     s = S(f"The company has {w} thermal imaging cameras.", pages=[3])
-    assert critic(s, set(), {3: s.text}) == f"unsupported claim: {w}"
+    assert critic(s, set(), {3: "thermal"}) == f"unsupported claim: {w}"
 
 
 def test_mask_hides_blank_markers():
@@ -499,3 +501,79 @@ def test_direction_verified_end_to_end(world, session):
                          "fact_ids": ["field:financial.pat@FY2026"], "source_pages": []}]}
     r = run(world, session, FakeProvider([up]), "Financial Analysis")
     assert r.status == "ok" and r.sentences[0].text == up["sentences"][0]["text"]
+
+
+# --- hardening round 3 ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("w", ["we", "our", "us", "ourselves", "We", "Our"])
+def test_first_person_rejected(w):
+    s = S(f"{w} design thermal imaging cameras for defence customers.", pages=[3])
+    assert critic(s, set(), {3: s.text}) == "first-person copy"
+
+
+def test_verbatim_eight_word_run_rejected():
+    page = {3: "Thermal imaging cameras are designed for defence customers across many regions"}
+    s = S("Thermal imaging cameras are designed for defence customers, reportedly.", pages=[3])
+    assert critic(s, set(), page) == "verbatim copy"
+    short = S("Thermal imaging cameras are designed for defence.", pages=[3])  # 7-word run
+    assert critic(short, set(), page) is None
+
+
+def test_multiple_sentences_rejected():
+    s = S("Thermal imaging cameras serve defence. Customers value night vision.", pages=[3])
+    assert critic(s, set(), {3: "thermal imaging cameras serve defence customers night vision"}) == "multiple sentences"
+    one = S("Thermal imaging cameras serve defence customers.", pages=[3])
+    assert critic(one, set(), PAGE) is None
+
+
+@pytest.mark.parametrize("w", ["justified", "justify", "fair", "attractive", "reasonable",
+                               "undervalued", "overvalued", "cheap", "expensive"])
+def test_self_justification_rejected(w):
+    s = S(f"The offer price is {w} thermal imaging cameras.", pages=[3])
+    assert critic(s, set(), {3: s.text}) == "issuer self-justification"
+
+
+def test_generic_label_words_do_not_make_a_fact_relevant():
+    allowed = {"field:risk.top_risk_factors": "Top risk factors: x"}
+    s = S("The company faces risk from thermal imaging cameras.", ids=["field:risk.top_risk_factors"], pages=[3])
+    assert critic(s, allowed, {3: s.text}) == "irrelevant fact: field:risk.top_risk_factors"
+    allowed = {"field:x.total": "Total amount: 5"}
+    t = "The company reported the issuer total amount {{field:x.total}}."
+    assert critic(S(t, ids=["field:x.total"]), allowed, {}) is None  # nothing specific to check
+
+
+def test_duplicate_sentence_dropped(world, session):
+    a = {"text": "Thermal imaging cameras serve defence customers.", "fact_ids": [], "source_pages": [3]}
+    b = {"text": "Defence customers use thermal imaging cameras.", "fact_ids": [], "source_pages": [3]}
+    c = {"text": "Night vision systems serve defence customers.", "fact_ids": [], "source_pages": [3]}
+    page3 = "thermal imaging cameras night vision systems serve defence customers"
+    d, _ = world
+    from saakshya.models import Page
+    session.query(Page).filter_by(document_id=d.id, page_no=3).update({"text": page3})
+    session.commit()
+    r = run(world, session, FakeProvider([{"sentences": [a, b, c]}]))
+    assert [s.text for s in r.sentences] == [a["text"], c["text"]]
+    assert any("duplicate" in x for x in r.rejections)
+
+
+def test_compliance_status_is_deterministic():
+    a = analysis()
+    p = FakeProvider([])
+    r = draft_narrative(SECTIONS["Compliance Status"], a, None, None, p, catalog=CATALOG)
+    assert (r.status, r.attempts) == ("ok", 0) and p.calls == []
+    texts = [s.text for s in r.sentences]
+    assert ("Credit rating of the issuer's bank facilities (the Offer itself is unrated): "
+            "{{field:rating.rating}}.") in texts
+    rating = next(s for s in r.sentences if "field:rating.rating" in s.fact_ids)
+    assert rating.fact_ids == ["field:rating.rating"] and rating.source_pages == [10]
+    assert not any("rule:" in f or "cme" in f for s in r.sentences for f in s.fact_ids)
+
+
+def test_provider_none_still_deterministic_for_compliance():
+    r = draft_narrative(SECTIONS["Compliance Status"], analysis(), None, None, None, catalog=CATALOG)
+    assert r.status == "ok"
+
+
+def test_strengths_use_company_sections_only():
+    assert SECTIONS["Strengths"].source_sections == ["our_business"]

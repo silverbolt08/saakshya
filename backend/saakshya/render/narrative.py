@@ -103,6 +103,20 @@ _DOWN = frozenset(
 _EVALUATIVE = frozenset(
     ["strong", "weak", "significant", "significantly", "robust", "effective", "effectively", "balanced", "extensive", "valuable", "key", "advanced", "sustained", "healthy", "leading", "major", "substantial", "notable", "impressive"]
 )
+_SELF_JUSTIFY = frozenset(
+    ["justified", "justify", "fair", "attractive", "reasonable", "undervalued", "overvalued", "cheap", "expensive"]
+)
+_FIRST_PERSON = frozenset(["we", "our", "us", "ourselves"])
+_GENERIC_LABEL = frozenset(
+    ["risk", "risks", "total", "company", "issuer", "details", "information", "amount", "number"]
+)
+VERBATIM_RUN = 8
+DUPLICATE_JACCARD = 0.7
+DETERMINISTIC_SECTIONS = frozenset({"Compliance Status"})
+RATING_TEXT = (
+    "Credit rating of the issuer's bank facilities (the Offer itself is unrated): "
+    "{{field:rating.rating}}."
+)
 _COMPLETED = frozenset(["undergone", "completed", "achieved"])
 _UNITS = frozenset(["₹", "rs", "inr", "%", "million", "crore", "crores", "cr", "lakh", "lakhs", "billion", "mn", "bn"])
 _BLANKS = ("\u25cf", "[", "]", "#")
@@ -257,6 +271,16 @@ def _label_of(ref: str, allowed) -> str:
     return str(allowed[ref]).split(":")[0] if isinstance(allowed, Mapping) and ref in allowed else ""
 
 
+def _specific_label_words(ref: str, allowed) -> set[str]:
+    """Content words of a fact's label, without the generic ones (risk, total, company, ...)."""
+    return _content_words(_label_of(ref, allowed)) - {_stem(g) for g in _GENERIC_LABEL}
+
+
+def _runs(text: str) -> set[tuple[str, ...]]:
+    w = re.findall(r"[a-z]+", text.lower())
+    return {tuple(w[i : i + VERBATIM_RUN]) for i in range(len(w) - VERBATIM_RUN + 1)}
+
+
 def _series_ok(sign: int, ids, series: dict[str, list[Decimal]] | None) -> bool:
     """Is any cited fact's annual series strictly monotonic in the direction asked?"""
     for i in ids:
@@ -294,6 +318,13 @@ def critic(
     bare = _bare_token(text)
     if bare is not None:
         return f"bare number '{bare}'"
+    plain_lower = re.findall(r"[a-z]+", _PLACEHOLDER_RE.sub(" ", text).lower())
+    if _FIRST_PERSON & set(plain_lower):
+        return "first-person copy"
+    if _SELF_JUSTIFY & set(plain_lower):
+        return "issuer self-justification"
+    if re.search(r"[.!?]\s+\S", _PLACEHOLDER_RE.sub(" ", text).strip()):
+        return "multiple sentences"
     placeholders = _PLACEHOLDER_RE.findall(text)
     for ref in [*placeholders, *sentence.fact_ids]:
         if ref not in allowed:
@@ -305,7 +336,7 @@ def critic(
         if not t.startswith("{{"):
             continue
         ref = _PLACEHOLDER_RE.match(t).group(1)  # type: ignore[union-attr]
-        label = _content_words(_label_of(ref, allowed))
+        label = _specific_label_words(ref, allowed)
         window = toks[max(0, i - 8) : i] + toks[i + 1 : i + 9]
         if label and not label & _content_words(" ".join(x for x in window if not x.startswith("{{"))):
             return f"placeholder out of context: {ref}"
@@ -314,11 +345,13 @@ def critic(
     for ref in sentence.fact_ids:
         if ref in placeholders:
             continue
-        if not _content_words(_label_of(ref, allowed)) & sentence_words:
+        if not _specific_label_words(ref, allowed) & sentence_words:
             return f"irrelevant fact: {ref}"
     page_text = " ".join(excerpts[p] for p in sentence.source_pages)
     page_words = _all_words(page_text)
     page_tokens = set(re.findall(r"[a-z]+", page_text.lower()))
+    if _runs(_PLACEHOLDER_RE.sub(" ", text)) & _runs(page_text):
+        return "verbatim copy"
     for w in words_lower:
         if w in _COMPLETED:
             return f"unsupported claim: {w}"
@@ -508,6 +541,23 @@ def fallback_sentence(allowed: dict[str, str]) -> NarrativeSentence:
     )
 
 
+def deterministic_sentences(allowed: dict[str, str], analysis) -> list[NarrativeSentence]:
+    """One templated sentence per allowed fact: "<Label>: {{id}}." citing the fact (and its
+    RHP page when the fact has one). No model is involved."""
+    pages = {
+        _fact_id("field", f.field_id, f.period): f.page_no
+        for f in analysis.facts
+        if f.page_no is not None
+    }
+    out = []
+    for fid, text in allowed.items():
+        label = text.split(":")[0]
+        body = RATING_TEXT if fid == "field:rating.rating" else f"{label}: {{{{{fid}}}}}."
+        page = pages.get(fid)
+        out.append(NarrativeSentence(body, [fid], [page] if page is not None else []))
+    return out
+
+
 def draft_narrative(
     section: NoteSection,
     analysis,
@@ -528,6 +578,11 @@ def draft_narrative(
     """
     allowed = allowed_facts(section, analysis, catalog, specs)
     rejections: list[str] = []
+    if section.name in DETERMINISTIC_SECTIONS:
+        sentences = deterministic_sentences(allowed, analysis)
+        if sentences:
+            return NarrativeResult(section, sentences, "ok", 0, rejections)
+        return NarrativeResult(section, [fallback_sentence(allowed)], "fallback", 0, rejections)
     if provider is None:
         rejections.append("no provider")
         return NarrativeResult(section, [fallback_sentence(allowed)], "fallback", 0, rejections)
@@ -568,6 +623,13 @@ def draft_narrative(
             if s.text in seen:
                 continue
             why = critic(s, allowed, excerpts, series)
+            if not why:
+                mine = _content_words(_PLACEHOLDER_RE.sub(" ", s.text))
+                for k in kept:
+                    theirs = _content_words(_PLACEHOLDER_RE.sub(" ", k.text))
+                    if mine and theirs and len(mine & theirs) / len(mine | theirs) >= DUPLICATE_JACCARD:
+                        why = "duplicate"
+                        break
             if why:
                 rejected.append((s.text, why))
                 rejections.append(f"attempt {attempt}: \"{s.text[:80]}\": {why}")

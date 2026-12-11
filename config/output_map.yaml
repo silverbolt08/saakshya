@@ -269,7 +269,7 @@ note_sections:
     verified_facts: []
     calculated_facts: []
     narrative_topics: ["competitive strengths from the RHP", "financial strengths", "strengths of the issue structure"]
-    source_sections: ["our_business", "industry_overview"]
+    source_sections: ["our_business"]
   - name: "Risks"
     verified_facts: ["field:risk.top_risk_factors", "field:risk.outstanding_litigation_count", "field:risk.litigation_amount", "field:risk.top_customer_concentration", "field:risk.related_party_transactions", "field:financial.contingent_liabilities"]
     calculated_facts: []
