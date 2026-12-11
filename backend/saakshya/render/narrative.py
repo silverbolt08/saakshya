@@ -8,7 +8,9 @@ re-requested (up to ``max_attempts`` in all) and then falls back to a reviewer s
 
 Residency: only ``field:`` facts and metrics derived purely from them may appear. Anything
 computed from the CME workbook, the proposed bid or a policy threshold is never offered to the
-model, nor are policy rule results. Only the public RHP's pages are sent.
+model, nor are policy rule results. A field fact (or a metric built on one) whose document is
+not public is dropped, and every cited fact's document goes to `generate_for` with the RHP, so
+residency is checked by origin. Only the public RHP's pages are sent.
 """
 
 from __future__ import annotations
@@ -25,7 +27,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from saakshya.analyse.metrics import MetricResult
-from saakshya.domain import DocType, Unit
+from saakshya.analyse.policy import rating_grade
+from saakshya.domain import Confidentiality, DocType, Unit
 from saakshya.index.page_index import PageIndex, route_pages
 from saakshya.llm import LLMError, generate_for
 from saakshya.models import Document, Page
@@ -95,10 +98,14 @@ _ABSOLUTES = frozenset(
     ["no", "not", "none", "never", "without", "zero", "all", "always", "guaranteed", "only", "sole", "largest", "leading", "first"]
 )
 _UP = frozenset(
-    ["increase", "increases", "increased", "increasing", "grow", "grows", "grew", "grown", "growing", "growth", "rise", "rises", "rose", "risen", "rising", "improve", "improves", "improved", "improving"]
+    ["increase", "increases", "increased", "increasing", "grow", "grows", "grew", "grown", "growing", "growth", "rise", "rises", "rose", "risen", "rising", "improve", "improves", "improved", "improving",
+     # comparisons are direction claims too
+     "higher", "greater", "more", "above", "exceed", "exceeds", "exceeded", "better",
+     "improvement", "up"]
 )
 _DOWN = frozenset(
-    ["decrease", "decreases", "decreased", "decreasing", "decline", "declines", "declined", "declining", "fall", "falls", "fell", "fallen", "falling", "deteriorate", "deteriorates", "deteriorated", "deteriorating", "drop", "drops", "dropped", "dropping"]
+    ["decrease", "decreases", "decreased", "decreasing", "decline", "declines", "declined", "declining", "fall", "falls", "fell", "fallen", "falling", "deteriorate", "deteriorates", "deteriorated", "deteriorating", "drop", "drops", "dropped", "dropping",
+     "lower", "less", "fewer", "below", "worse", "down"]
 )
 _EVALUATIVE = frozenset(
     ["strong", "weak", "significant", "significantly", "robust", "effective", "effectively", "balanced", "extensive", "valuable", "key", "advanced", "sustained", "healthy", "leading", "major", "substantial", "notable", "impressive"]
@@ -162,8 +169,9 @@ def _fact_id(kind: str, ident: str, period: str | None) -> str:
     return f"{kind}:{ident}" + (f"@{period}" if period else "")
 
 
-def _tainted(results: dict[tuple[str, str | None], MetricResult]):
-    """Memoised: does a metric depend, at any depth, on CME, the proposal or a threshold?"""
+def _tainted(results: dict[tuple[str, str | None], MetricResult], field_ok=None):
+    """Memoised: does a metric depend, at any depth, on CME, the proposal, a threshold or (when
+    `field_ok` is given) a field input that `field_ok` refuses?"""
     memo: dict[tuple[str, str | None], bool] = {}
 
     def check(key: tuple[str, str | None]) -> bool:
@@ -177,6 +185,9 @@ def _tainted(results: dict[tuple[str, str | None], MetricResult]):
         for i in m.inputs:
             if i.ref.startswith(_CONFIDENTIAL_KINDS):
                 bad = True
+            elif i.ref.startswith("field:") and field_ok is not None:
+                fid, _, period = i.ref[len("field:") :].partition("@")
+                bad = bad or not field_ok(fid, period or None)
             elif i.ref.startswith("metric:"):
                 name, _, period = i.ref[len("metric:") :].partition("@")
                 bad = bad or check((name, period or None))
@@ -186,16 +197,35 @@ def _tainted(results: dict[tuple[str, str | None], MetricResult]):
     return check
 
 
-def allowed_facts(section: NoteSection, analysis, catalog=None, specs=None) -> dict[str, str]:
+def _is_public(doc) -> bool:
+    return doc is not None and doc.confidentiality == Confidentiality.public
+
+
+def allowed_facts(
+    section: NoteSection, analysis, catalog=None, specs=None, *, documents=None
+) -> dict[str, str]:
     """Fact id -> "label: display" for the facts a section's narrative may cite.
 
     Only ``field:`` refs and ``metric:`` refs that depend on no ``cme:``, ``proposal:`` or
     ``threshold:`` input (at any depth). ``rule:`` refs and policy_conclusion never. Only
     usable (OK or REVIEW) values are offered, one id per period.
+
+    `documents` (document id -> Document) turns on residency by origin, as `generate_for`
+    judges it: a field fact whose document is not public (or not in the mapping) is dropped,
+    and so is any metric that uses such a fact at any depth. Every model-bound caller passes it.
     """
     metric_labels = {s.id: s.label for s in (specs or [])}
     results = {(m.metric_id, m.period): m for m in analysis.metrics}
-    tainted = _tainted(results)
+    facts_by = {(f.field_id, f.period): f for f in analysis.facts}
+
+    def origin_ok(f) -> bool:
+        return documents is None or _is_public(documents.get(f.document_id))
+
+    def field_ok(fid: str, period: str | None) -> bool:
+        f = facts_by.get((fid, period))
+        return f is None or origin_ok(f)
+
+    tainted = _tainted(results, field_ok if documents is not None else None)
     out: dict[str, str] = {}
     for ref in [*section.verified_facts, *section.calculated_facts]:
         kind, _, rest = ref.partition(":")
@@ -205,7 +235,7 @@ def allowed_facts(section: NoteSection, analysis, catalog=None, specs=None) -> d
             for f in analysis.facts:
                 if f.field_id != fid or (period and f.period != period):
                     continue
-                if f.status not in _USABLE or f.value is None:
+                if f.status not in _USABLE or f.value is None or not origin_ok(f):
                     continue
                 shown = f"{label} ({f.period})" if f.period else label
                 out[_fact_id("field", fid, f.period)] = f"{shown}: {_show(f.value, f.unit)}"
@@ -281,8 +311,18 @@ def _runs(text: str) -> set[tuple[str, ...]]:
     return {tuple(w[i : i + VERBATIM_RUN]) for i in range(len(w) - VERBATIM_RUN + 1)}
 
 
-def _series_ok(sign: int, ids, series: dict[str, list[Decimal]] | None) -> bool:
-    """Is any cited fact's annual series strictly monotonic in the direction asked?"""
+_STUP_RE = re.compile(r"\bQ[1-4]FY\d{4}\b")
+
+
+def _series_ok(
+    sign: int, ids, series: dict[str, list[Decimal]] | None, text: str = ""
+) -> bool:
+    """Is any cited fact's annual series strictly monotonic in the direction asked?
+
+    Never when a stub period (Q1FY2027, ...) is cited or named: a stub value is not
+    comparable with a full year, so it never supports a direction claim."""
+    if any(_STUP_RE.search(i) for i in ids) or _STUP_RE.search(text):
+        return False
     for i in ids:
         vals = (series or {}).get(i.split("@")[0], [])
         if len(vals) >= 2 and all((b - a) * sign > 0 for a, b in pairwise(vals)):
@@ -363,7 +403,7 @@ def critic(
     verified_dir: set[str] = set()
     for w in words_lower:
         if w in _UP | _DOWN:
-            if w in label_tokens or _series_ok(1 if w in _UP else -1, cited, series):
+            if w in label_tokens or _series_ok(1 if w in _UP else -1, cited, series, text):
                 verified_dir.add(_stem(w))
             else:
                 return f"unverified direction: {w}"
@@ -392,6 +432,8 @@ POST_FILTER_PHRASES = (
     "led by", "headed by", "under the leadership", "highlighting", "highlights", "showcasing",
     "showcases", "demonstrating", "demonstrates", "reflecting", "reflects", "contributing to",
     "contributes to", "underscoring", "underscores", "testament", "commitment to",
+    # causal claims and statements about absent data are inferences the facts cannot carry
+    "due to", "because", "owing to", "as a result", "not provided",
 )
 _POST_FILTER_RES = [
     (p, re.compile(r"\b" + r"\s+".join(map(re.escape, p.split())) + r"\b", re.IGNORECASE))
@@ -653,12 +695,25 @@ def deterministic_sentences(allowed: dict[str, str], analysis) -> list[Narrative
         for f in analysis.facts
         if f.page_no is not None
     }
+    rating = next((f.value for f in analysis.facts if f.field_id == "rating.rating"), None)
     out = []
     for fid, text in allowed.items():
+        if fid == "field:rating.rating" and rating_grade(rating) is None:
+            continue  # the raw text is shown as the extracted field line, never in a sentence
         label = text.split(":")[0]
         body = RATING_TEXT if fid == "field:rating.rating" else f"{label}: {{{{{fid}}}}}."
         page = pages.get(fid)
         out.append(NarrativeSentence(body, [fid], [page] if page is not None else []))
+    return out
+
+
+def _fact_documents(session: Session | None, analysis, rhp_doc: Document) -> dict[int, Document]:
+    """Document id -> Document for the RHP and every document a fact cites (from the session
+    when there is one; without a session only the RHP is known, so other facts are dropped)."""
+    out: dict[int, Document] = {rhp_doc.id: rhp_doc}
+    ids = {f.document_id for f in analysis.facts if f.document_id is not None} - set(out)
+    if session is not None and ids:
+        out.update({d.id: d for d in session.scalars(select(Document).where(Document.id.in_(ids)))})
     return out
 
 
@@ -680,13 +735,24 @@ def draft_narrative(
     After `max_attempts` the paragraph is "ok" when at least 2 sentences were accepted,
     otherwise it falls back. An LLM error or an invalid response ends the loop the same way.
     """
-    allowed = allowed_facts(section, analysis, catalog, specs)
     rejections: list[str] = []
     if section.name in DETERMINISTIC_SECTIONS:
+        # templated text only; nothing goes to a model
+        allowed = allowed_facts(section, analysis, catalog, specs)
         sentences = deterministic_sentences(allowed, analysis)
         if sentences:
             return NarrativeResult(section, sentences, "ok", 0, rejections)
         return NarrativeResult(section, [fallback_sentence(allowed)], "fallback", 0, rejections)
+    documents = _fact_documents(session, analysis, rhp_doc)
+    allowed = allowed_facts(section, analysis, catalog, specs, documents=documents)
+    # every cited fact's document goes to generate_for with the RHP: residency by origin
+    sent = [rhp_doc, *(
+        documents[f.document_id]
+        for f in analysis.facts
+        if f.document_id in documents and f.document_id != rhp_doc.id
+        and _fact_id("field", f.field_id, f.period) in allowed
+    )]  # fmt: skip
+    sent = list({d.id: d for d in sent}.values())
     if provider is None:
         rejections.append("no provider")
         return NarrativeResult(section, [fallback_sentence(allowed)], "fallback", 0, rejections)
@@ -714,7 +780,7 @@ def draft_narrative(
         attempts = attempt
         prompt = build_prompt(section, allowed, excerpts, kept, rejected)
         try:
-            resp = generate_for(provider, [rhp_doc], SYSTEM_PROMPT, prompt, schema)
+            resp = generate_for(provider, sent, SYSTEM_PROMPT, prompt, schema)
         except LLMError as exc:
             rejections.append(f"attempt {attempt}: {type(exc).__name__}: {exc}")
             return finish(True)

@@ -80,7 +80,11 @@ class LoadedAnalysis:
     exceptions: list[tuple[int, ExceptionItem]]
 
 
-_BID_RE = re.compile(r"^\d{1,6}(\.\d{1,2})?$")
+_BID_RE = re.compile(r"[0-9]{1,6}(?:\.[0-9]{1,2})?")  # ASCII digits only, used with fullmatch
+
+
+class UnknownRunError(ValueError):
+    """The named extraction run does not exist or never finished (an input error)."""
 
 
 def parse_bid(value: object) -> Decimal:
@@ -93,7 +97,7 @@ def parse_bid(value: object) -> Decimal:
         text = value
     else:
         raise ValueError(f"bid must be a decimal string, not {type(value).__name__}")  # noqa: TRY004
-    if not _BID_RE.match(text):
+    if not _BID_RE.fullmatch(text):
         raise ValueError(
             f"bid {text!r} must be a plain number of crore like 10 or 15.5 (up to 6 digits, 2 decimals)"
         )
@@ -211,7 +215,7 @@ def run_analysis(
             raise ValueError(f"case {case_slug!r} has no finished extraction run; run extract first")
         extraction_run = runs[-1]
     elif extraction_run not in runs:
-        raise ValueError(f"case {case_slug!r} has no finished extraction run {extraction_run!r}")
+        raise UnknownRunError(f"case {case_slug!r} has no finished extraction run {extraction_run!r}")
     if bid is not None:
         bid = parse_bid(bid)
     case_id, as_of, stage = case.id, case.as_of, case.lifecycle_stage

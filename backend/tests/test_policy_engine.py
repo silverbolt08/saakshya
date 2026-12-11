@@ -331,11 +331,32 @@ def test_profit_duplicate_gap_and_basis():
         drop={("financial.pat", "FY2024")},
     )
     r = by(run(mixed))["IP/EQ/4.2.3"]
-    assert r.status == "MANUAL_REVIEW" and "basis" in " ".join(r.reasons)
+    # 4.2.3 is a sign test: a mixed basis is reported, it does not block
+    assert r.status == "PASS"
+    assert any(
+        "basis: FY2024 standalone, FY2025\u2013FY2026 consolidated (sign test unaffected)" == x
+        for x in r.reasons
+    ), r.reasons
     unknown = pat_facts(
         [fact("financial.pat", "FY2024", "68.543", basis=None)], drop={("financial.pat", "FY2024")}
     )
-    assert by(run(unknown))["IP/EQ/4.2.3"].status == "MANUAL_REVIEW"
+    r = by(run(unknown))["IP/EQ/4.2.3"]
+    assert r.status == "PASS" and "basis unknown for FY2024" in " ".join(r.reasons)
+    loss_mixed = pat_facts(
+        [fact("financial.pat", "FY2024", "-1", basis="standalone")],
+        drop={("financial.pat", "FY2024")},
+    )
+    r = by(run(loss_mixed))["IP/EQ/4.2.3"]
+    assert r.status == "FAIL" and "basis" in " ".join(r.reasons)
+
+
+def test_profit_rule_carries_interim_loss_reason():
+    r = by(run())["IP/EQ/4.2.3"]
+    assert r.status == "PASS"
+    assert any("interim loss" in x and "Q1FY2027" in x for x in r.reasons), r.reasons
+    no_stub = [f for f in base_facts() if (f.field_id, f.period) != ("financial.pat", "Q1FY2027")]
+    r = by(run(no_stub))["IP/EQ/4.2.3"]
+    assert not any("interim" in x for x in r.reasons)
 
 
 def test_rating_date_after_as_of_reviews():
@@ -351,3 +372,14 @@ def test_possible_issuer_holding_reason_surfaces():
     r = by(run(cme=cme))["IP/EQ/4.2.5"]
     assert r.status == "MANUAL_REVIEW"
     assert "possible issuer holding: Tonbo Imaging Holdings" in r.reasons
+
+
+def test_rating_measure_display_is_the_parsed_grade():
+    facts = base_facts({("rating.rating", None): "CRISIL BBB+/Stable (long term bank facilities)"})
+    assert by(run(facts, cfg=CLEARED))["IP/EQ/4.2.1"].measure_display == "BBB+"
+    long_text = "The Offer has not been rated; the Company's bank lines are reviewed annually"
+    r = by(run(base_facts({("rating.rating", None): long_text}), cfg=CLEARED))["IP/EQ/4.2.1"]
+    assert r.measure_display == "unparsed rating text (see exception)"
+    two = "BBB+/Stable (long term) and A2 (short term); also A (CE)"
+    r = by(run(base_facts({("rating.rating", None): two}), cfg=CLEARED))["IP/EQ/4.2.1"]
+    assert r.measure_display == "unparsed rating text (see exception)"

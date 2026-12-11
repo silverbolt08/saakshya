@@ -154,6 +154,15 @@ def _parse_rating(text: str) -> str | None:
     return grade if grade in RATING_SCALE else None
 
 
+def rating_grade(text: str | None) -> str | None:
+    """The one rating grade in a rating text (e.g. "BBB+"), or None when no grade or more than
+    one grade parses."""
+    rtext = _norm(text or "")
+    if not rtext or len(_GRADE_RE.findall(rtext)) > 1:
+        return None
+    return _parse_rating(rtext)
+
+
 def _rating_rule(rule: PolicyRule, fmap, case_cfg, as_of: datetime) -> RuleResult:
     rf = fmap.get(("rating.rating", None))
     of = fmap.get(("rating.rating_outlook", None))
@@ -215,7 +224,9 @@ def _rating_rule(rule: PolicyRule, fmap, case_cfg, as_of: datetime) -> RuleResul
         mr.append(_fact_problem(df, "rating.rating_date") or "rating date not usable")
     else:
         mr.append("rating date not available")
-    display = (rf.value if rf is not None else None) or None
+    # The measure is the parsed grade, never the raw (possibly long) rating text.
+    shown = rating_grade(rtext)
+    display = None if not rtext else (shown or "unparsed rating text (see exception)")
     base = {
         "rule_id": rule.id, "title": rule.title, "measure_display": display,
         "threshold": rule.threshold, "comparator": rule.comparator, "inputs": lines,
@@ -271,26 +282,42 @@ def _profit_rule(rule: PolicyRule, facts: list[Fact]) -> RuleResult:
     )
     if mr:
         return review(mr, shown or None)
-    bases = {pats[y].basis for y in fys}
-    if None in bases:
-        unknown = [y for y in fys if pats[y].basis is None]
-        return review([f"basis unknown for financial.pat@{y}" for y in unknown], shown)
-    if len(bases) > 1:
-        detail = ", ".join(f"{y} {pats[y].basis}" for y in sorted(fys, key=_fy_key))
-        return review([f"non-comparable basis across the three years ({detail})"], shown)
+    # 4.2.3 is a sign test (restated PAT above zero in each year), so a mixed or unknown
+    # basis does not change the answer; it is reported, never blocking.
+    notes: list[str] = []
+    chrono = sorted(fys, key=_fy_key)
+    unknown = [y for y in chrono if pats[y].basis is None]
+    if unknown:
+        notes.append(f"basis unknown for {', '.join(unknown)}")
+    known = [y for y in chrono if pats[y].basis is not None]
+    if len({pats[y].basis for y in known}) > 1:
+        runs: list[list[str]] = []
+        for y in known:
+            if runs and pats[runs[-1][-1]].basis == pats[y].basis:
+                runs[-1].append(y)
+            else:
+                runs.append([y])
+        detail = ", ".join(
+            (r[0] if len(r) == 1 else f"{r[0]}\u2013{r[-1]}") + f" {pats[r[0]].basis}" for r in runs
+        )
+        notes.append(f"basis: {detail} (sign test unaffected)")
+    loss = interim_loss(facts)
+    if loss:
+        notes.append(f"interim loss {loss} (stub period; outside the full-year test)")
     bad = [y for y in fys if Decimal(pats[y].value) <= 0]  # type: ignore[arg-type]
     if bad:
         return RuleResult(
             status="FAIL", measure_display=shown,
-            reasons=(f"restated PAT not above zero in {', '.join(bad)}",), **base,
+            reasons=(f"restated PAT not above zero in {', '.join(bad)}", *notes), **base,
         )  # fmt: skip
     return RuleResult(
         status="PASS", measure_display=shown,
-        reasons=(f"restated PAT above zero in {', '.join(sorted(fys, key=_fy_key))}",), **base,
+        reasons=(f"restated PAT above zero in {', '.join(chrono)}", *notes), **base,
     )  # fmt: skip
 
 
-def _interim_loss(facts: list[Fact]) -> str | None:
+def interim_loss(facts: list[Fact]) -> str | None:
+    """The latest stub-period loss as text, or None (the report's interim-loss flag)."""
     stubs = [
         f for f in facts
         if f.field_id == "financial.pat" and f.period and f.period.startswith("Q")
@@ -301,11 +328,6 @@ def _interim_loss(facts: list[Fact]) -> str | None:
         if v < 0:
             return f"{f.period}: {format_value(v, Unit.INR_crore)} crore"
     return None
-
-
-def interim_loss(facts: list[Fact]) -> str | None:
-    """The latest stub-period loss as text, or None (public name of the report's flag)."""
-    return _interim_loss(facts)
 
 
 def _line_value(m: MetricResult, prefix: str) -> str | None:
@@ -457,5 +479,5 @@ def evaluate_policy(
         conclusion=conclusion,
         provisional=rules.signed_off_by is None,
         reasons=flagged_reasons(results),
-        interim_loss=_interim_loss(facts),
+        interim_loss=interim_loss(facts),
     )

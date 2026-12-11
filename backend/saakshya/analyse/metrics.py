@@ -237,7 +237,7 @@ class _Meta:
     needs_basis: bool
 
 
-def _concrete(rp: str | None, current: str | None, periods: list[str]) -> str | None:
+def concrete_period(rp: str | None, current: str | None, periods: list[str]) -> str | None:
     """Resolve a symbolic period; "MISSING" when `prev` has no older period."""
     if rp is None:
         return current
@@ -295,7 +295,7 @@ def compute_metrics(
     def _compute(spec: MetricSpec, period: str | None) -> MetricResult:
         node = spec.node
         concrete: dict[Ref, str | None] = {
-            r: _concrete(r.period, period, periods) if r.kind in ("field", "metric") else None
+            r: concrete_period(r.period, period, periods) if r.kind in ("field", "metric") else None
             for r in refs(node)
         }
         hint = to_text(

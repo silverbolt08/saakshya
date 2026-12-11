@@ -22,9 +22,14 @@ from saakshya.analyse.facts import Fact
 from saakshya.analyse.metrics import MetricResult
 from saakshya.domain import Unit
 from saakshya.output_map import OutputMap
-from saakshya.render.narrative import FALLBACK_TEXT, NarrativeResult, NarrativeSentence
+from saakshya.render.narrative import (
+    DETERMINISTIC_SECTIONS,
+    FALLBACK_TEXT,
+    NarrativeResult,
+    NarrativeSentence,
+)
 from saakshya.render.style import BANNER, EXCEPTION_FILL, TAG_COLOURS, Tag
-from saakshya.render.working import Lookups, _text_for
+from saakshya.render.working import Lookups, text_for
 
 LineTag = Tag | Literal["IC"]
 _USABLE = ("OK", "REVIEW")
@@ -122,10 +127,11 @@ def show_value(value: str, unit: Unit | str) -> str:
     n = _num(value, unit)
     if n is None:
         return value
+    sign, mag = ("-", n[1:]) if n.startswith("-") else ("", n)
     if unit == Unit.INR_crore:
-        return f"\u20b9{n} Cr"
+        return f"{sign}\u20b9{mag} Cr"
     if unit == Unit.INR_per_share:
-        return f"\u20b9{n}"
+        return f"{sign}\u20b9{mag}"
     if unit == Unit.percent:
         return f"{n}%"
     if unit == Unit.ratio:
@@ -140,6 +146,16 @@ def _period_key(p: str | None) -> tuple:
 
 _ID_REF = re.compile(r"\b(field|metric):([a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?)(?:@(\w+))?")
 _SUFFIX = {"latest_fy": "latest FY", "prev": "previous period"}
+_OTHER_REF = re.compile(r"\b(cme|proposal):([a-z_][a-z0-9_]*)|\bthreshold:([A-Z]+(?:/[A-Z0-9.]*[A-Z0-9])+)")
+CME_LABELS = {
+    "issuer_existing_holding": "Existing holding in the issuer (CME)",
+    "issuer_utilised": "Issuer exposure utilised (CME)",
+    "industry_exposure_existing": "Industry exposure (CME)",
+    "annual_ipo_utilised": "Annual IPO limit utilised (CME)",
+    "equity_cme_utilised": "Equity CME utilised (CME)",
+}
+PROPOSAL_LABELS = {"bid_amount": "Proposed bid"}
+COMPLIANCE_SECTION = "Compliance Status"
 
 
 class _Filler:
@@ -155,14 +171,23 @@ class _Filler:
         self.rules = {r.rule_id: r for r in analysis.policy.results}
 
     def humanise(self, text: str) -> str:
-        """Replace raw ``field:``/``metric:`` ids with their labels (period kept in brackets)."""
+        """Replace raw ``field:``/``metric:`` ids with their labels (period kept in brackets), and
+        ``cme:``/``proposal:``/``threshold:`` refs with readable names."""
 
         def sub(m: re.Match) -> str:
             kind, ident, period = m.groups()
             label = self.field_label(ident) if kind == "field" else self.metric_label(ident)
             return f"{label} ({_SUFFIX.get(period, period)})" if period else label
 
-        return _ID_REF.sub(sub, text)
+        def other(m: re.Match) -> str:
+            kind, ident, rule = m.groups()
+            if rule:
+                return f"Policy {rule} threshold"
+            if kind == "cme":
+                return CME_LABELS.get(ident, ident.replace("_", " ").capitalize() + " (CME)")
+            return PROPOSAL_LABELS.get(ident, "Proposed " + ident.replace("_", " "))
+
+        return _OTHER_REF.sub(other, _ID_REF.sub(sub, text))
 
     def ref_label(self, ref: str) -> str:
         return self.humanise(ref)
@@ -282,7 +307,7 @@ class _Filler:
         parts, cites, exc = [], [], False
         for m in results:
             ok = m.status in _USABLE and m.result is not None
-            txt = self.metric_text(m) if ok else self.humanise(_text_for(m))
+            txt = self.metric_text(m) if ok else self.humanise(text_for(m))
             if m.status == "REVIEW":
                 txt += " (under review)"
             exc = exc or m.status != "OK"
@@ -314,9 +339,33 @@ def conclusion_text(analysis) -> str:
 
 def _narrative_lines(res: NarrativeResult, fl: _Filler, source: str = "RHP") -> list[NoteLine]:
     out: list[NoteLine] = []
+    deterministic = res.section.name in DETERMINISTIC_SECTIONS
     for s in res.sentences:
-        out.extend(_sentence_lines(s, fl, source))
+        lines = _sentence_lines(s, fl, source)
+        if deterministic:
+            # templated text, no model: tag by what the sentence cites, never AI_NARRATIVE
+            kinds = {f.partition(":")[0] for f in s.fact_ids}
+            tag: LineTag = (
+                "EXCEPTION" if s.text.startswith(FALLBACK_TEXT)
+                else "CALCULATED" if "metric" in kinds else "EXTRACTED"
+            )  # fmt: skip
+            lines = [
+                NoteLine(tag, ln.label, ln.text, ln.citations, ln.exception)
+                if ln.tag == "AI_NARRATIVE" else ln
+                for ln in lines
+            ]  # fmt: skip
+        out.extend(lines)
     return out
+
+
+def _bid_line(analysis) -> NoteLine:
+    """The bid the policy screen was run with (an input of the analysis, not a decision)."""
+    bid = analysis.run.bid_amount
+    if not bid:
+        return NoteLine("CALCULATED", "Proposed bid", "none analysed")
+    return NoteLine(
+        "CALCULATED", "Proposed bid (as analysed)", show_value(bid, Unit.INR_crore), ("analysis input",)
+    )
 
 
 def _sentence_lines(s: NarrativeSentence, fl: _Filler, source: str = "RHP") -> list[NoteLine]:
@@ -372,6 +421,8 @@ def build_note(
     for sec in output_map.note_sections:
         res = narratives.get(sec.name) if sec.narrative_topics else None
         lines = _narrative_lines(res, fl, narrative_source) if res is not None else []
+        if sec.name == COMPLIANCE_SECTION:
+            lines.append(_bid_line(analysis))
         shown = (
             {m.group(1) for s in res.sentences for m in _PLACEHOLDER.finditer(s.text)}
             if res is not None and res.status == "fallback" else set()

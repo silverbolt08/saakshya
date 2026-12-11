@@ -225,7 +225,7 @@ def analyse(
     """Compute metrics, check the policy and list exceptions; saved as one analysis run."""
     from collections import Counter
 
-    from saakshya.pipeline.analyse_job import load_analysis, run_analysis
+    from saakshya.pipeline.analyse_job import UnknownRunError, load_analysis, run_analysis
 
     amount = _bid_option(bid)
     settings = get_settings()
@@ -236,6 +236,9 @@ def analyse(
                 row = run_analysis(
                     session, slug, extraction_run=run, bid=amount, settings=settings
                 )
+            except UnknownRunError as exc:
+                typer.echo(str(exc), err=True)
+                raise typer.Exit(2) from exc
             except ValueError as exc:
                 typer.echo(str(exc), err=True)
                 raise typer.Exit(1) from exc

@@ -286,3 +286,59 @@ def test_narrative_page_citation_uses_source_label():
         narrative_source="Offer document",
     )  # fmt: skip
     assert lines(n, "Strengths")[0].citations == ("Offer document p.3",)
+
+
+# --- final review fixes ----------------------------------------------------------------------
+
+
+def test_negative_amount_sign_before_rupee():
+    from saakshya.render.note import show_value
+
+    assert show_value("-17.737", "INR_crore") == "-\u20b917.74 Cr"
+    assert show_value("-5", "INR_per_share") == "-\u20b95.00"
+    assert show_value("17.737", "INR_crore") == "\u20b917.74 Cr"
+    pat = next(x for x in lines(bare(analysis()), "Financial Analysis") if x.label == "Profit after tax")
+    assert "Q1FY2027 -\u20b917.74 Cr" in pat.text
+
+
+def test_confidential_and_threshold_refs_are_humanised():
+    n = bare(analysis())
+    for s in n.sections:
+        for ln in s.lines:
+            for t in (ln.text, *ln.citations):
+                for raw in ("cme:", "proposal:", "threshold:"):
+                    assert raw not in t, (s.name, t)
+    cites = [c for ln in lines(n, "Compliance Status") for c in ln.citations]
+    assert any("Industry exposure (CME) + Proposed bid" in c for c in cites), cites
+    assert any("Policy IP/EQ/5.1.1 threshold" in c for c in cites), cites
+
+
+def _compliance_note(a):
+    from saakshya.render.narrative import draft_narrative
+
+    res = draft_narrative(SECTIONS["Compliance Status"], a, None, None, None, catalog=CATALOG)
+    return build_note(a, OMAP, {"Compliance Status": res}, version=1, synthetic=False,
+                      catalog=CATALOG, lookups=LK, specs=SPECS)  # fmt: skip
+
+
+def test_deterministic_compliance_lines_are_not_ai_narrative():
+    cs = lines(_compliance_note(analysis()), "Compliance Status")
+    assert cs and not any(ln.tag == "AI_NARRATIVE" for ln in cs)
+    rating = next(ln for ln in cs if ln.text.startswith("Credit rating"))
+    assert rating.tag == "EXTRACTED"
+
+
+def test_compliance_status_shows_analysed_bid():
+    cs = lines(_compliance_note(analysis(bid="10")), "Compliance Status")
+    bid = [ln for ln in cs if ln.label and ln.label.startswith("Proposed bid")]
+    assert len(bid) == 1
+    assert (bid[0].tag, bid[0].label, bid[0].text) == ("CALCULATED", "Proposed bid (as analysed)", "\u20b910.00 Cr")
+    assert bid[0].citations == ("analysis input",)
+    cs = lines(_compliance_note(analysis(bid=None)), "Compliance Status")
+    bid = [ln for ln in cs if ln.label and ln.label.startswith("Proposed bid")]
+    assert [(b.label, b.text) for b in bid] == [("Proposed bid", "none analysed")]
+
+
+def test_recommendation_bid_wording():
+    rec = lines(bare(analysis()), "Recommendation")
+    assert any(ln.text == "Proposed bid amount: IC to confirm or amend" for ln in rec)

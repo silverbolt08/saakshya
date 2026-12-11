@@ -95,7 +95,7 @@ def test_analyse_cli(analysed_db, monkeypatch):  # noqa: F811
         assert want in res.output, want
     assert runner.invoke(cli_app, ["analyse", "tonbo", "--bid", "x"]).exit_code == 2
     assert runner.invoke(cli_app, ["analyse", "nope"]).exit_code == 2
-    assert runner.invoke(cli_app, ["analyse", "tonbo", "--run", "zzz"]).exit_code == 1
+    assert runner.invoke(cli_app, ["analyse", "tonbo", "--run", "zzz"]).exit_code == 2
 
 
 def test_analyse_cli_without_extraction_exits_1(session, real_cfg, monkeypatch):  # noqa: F811
@@ -131,7 +131,8 @@ def test_whatif_api(analysed_db):  # noqa: F811
 def test_bid_format():
     from saakshya.pipeline.analyse_job import parse_bid
 
-    for bad in ("1e3", "1e999999", "-5", "0", "10.123", "1000000", " 10", "1 0", "+5", "0.00", ".5"):
+    for bad in ("1e3", "1e999999", "-5", "0", "10.123", "1000000", " 10", "1 0", "+5", "0.00", ".5",
+                "10\n", "\u0661\u0660", "\uff11\uff10", "1\u06f05"):
         with pytest.raises(ValueError):
             parse_bid(bad)
     assert parse_bid("10") == Decimal(10) and parse_bid("15.5") == Decimal("15.5")

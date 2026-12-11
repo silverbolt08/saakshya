@@ -28,7 +28,7 @@ from openpyxl.worksheet.datavalidation import DataValidation
 
 from saakshya.analyse.dsl import Ref, refs, to_excel
 from saakshya.analyse.facts import Fact
-from saakshya.analyse.metrics import MetricResult, MetricSpec, _concrete
+from saakshya.analyse.metrics import MetricResult, MetricSpec, concrete_period
 from saakshya.domain import Unit
 from saakshya.output_map import OutputMap
 from saakshya.pipeline.analyse_job import LoadedAnalysis
@@ -135,7 +135,7 @@ def _cap(quote: str, n: int = 200) -> str:
     return quote if len(quote) <= n else quote[: n - 1] + "\u2026"
 
 
-def _text_for(m: MetricResult) -> str:
+def text_for(m: MetricResult) -> str:
     if m.status == "REFUSED":
         return f"N/M ({m.refusal_code}) – {m.reason}"
     return m.display
@@ -468,11 +468,11 @@ class _Builder:
         def cell_of(ref: Ref) -> str:
             if ref.kind == "field":
                 return self.field_addr(
-                    sheet_name, ref.id, _concrete(ref.period, r.period, self.newest_first)
+                    sheet_name, ref.id, concrete_period(ref.period, r.period, self.newest_first)
                 )
             if ref.kind == "metric":
                 return self.metric_addr(
-                    sheet_name, ref.id, _concrete(ref.period, r.period, self.newest_first)
+                    sheet_name, ref.id, concrete_period(ref.period, r.period, self.newest_first)
                 )
             home = self.ensure_input(ref.kind, ref.id)
             if self.input_value.get((ref.kind, ref.id)) is None:
@@ -499,7 +499,7 @@ class _Builder:
             assert r.result is not None
             return Cell(formula=formula, expected=r.result, unit=spec.unit, tag="CALCULATED",
                         amber=r.status == "REVIEW")  # fmt: skip
-        return Cell(value=_text_for(r), tag="EXCEPTION", amber=True)
+        return Cell(value=text_for(r), tag="EXCEPTION", amber=True)
 
     def fill_metric_row(self, sheet, row, label, ref, mid) -> None:
         sheet.put(row, 1, Cell(value=label))

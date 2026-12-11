@@ -291,7 +291,7 @@ note_sections:
     narrative_topics: ["policy compliance summary", "items needing manual review"]
     source_sections: []
   - name: "Recommendation"
-    verified_facts: ["text:IC decision: to be recorded by the Investment Committee", "text:Proposed bid amount: to be entered by the IC"]
+    verified_facts: ["text:IC decision: to be recorded by the Investment Committee", "text:Proposed bid amount: IC to confirm or amend"]
     calculated_facts: []
     narrative_topics: []
     source_sections: []

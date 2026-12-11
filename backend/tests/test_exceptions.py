@@ -106,7 +106,7 @@ def test_metric_refused():
 def test_cross_check_mismatch():
     cc = CrossCheck("financial.roce", "12.1", "14.0", False, mismatch=True)
     i = build(metrics=[metric("REVIEW", "differs from prospectus financial.roce 14.0", cc)])[0]
-    check(i, "unsupported_calculation", "medium", False)
+    check(i, "low_confidence", "medium", False)
     assert (i.entity_type, i.entity_id, i.period) == ("metric", "m1", "FY2026")
 
 
@@ -143,7 +143,8 @@ def test_conclusion_blocked():
 def test_interim_loss_flag():
     items = build(rep=report([], "CLEAR", interim="Q1FY2027: -17.74 crore"))
     i = one(items, entity_id="interim_loss")
-    check(i, "policy_breach", "medium", False)
+    # a disclosure flag for the reviewer, not a breach
+    check(i, "low_confidence", "medium", False)
     assert "Q1FY2027" in i.message
 
 

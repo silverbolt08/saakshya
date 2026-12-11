@@ -92,7 +92,8 @@ def build_exceptions(
         elif (
             m.cross_check is not None and m.cross_check.mismatch and m.status in ("OK", "REVIEW")
         ):
-            add("unsupported_calculation", "medium", False, "metric", m.metric_id, m.period,
+            # the calculation is supported; it disagrees with the prospectus's own figure
+            add("low_confidence", "medium", False, "metric", m.metric_id, m.period,
                 f"{w}: {m.reason}")  # fmt: skip
 
     for r in policy.results:
@@ -106,7 +107,9 @@ def build_exceptions(
         add("policy_breach", "high", True, "rule", "conclusion", None,
             "policy conclusion is BLOCKED: " + (" | ".join(policy.reasons) or "rules need review"))  # fmt: skip
     if policy.interim_loss:
-        add("policy_breach", "medium", False, "rule", "interim_loss", None,
+        # a disclosure flag for the reviewer, not a breach: low_confidence is the category
+        # closest to "needs reviewer attention"; medium and never a hard block
+        add("low_confidence", "medium", False, "rule", "interim_loss", None,
             f"interim loss: {policy.interim_loss}")  # fmt: skip
     return out
 

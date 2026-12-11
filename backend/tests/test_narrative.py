@@ -680,3 +680,111 @@ def test_post_filter_runs_after_the_loop_so_prompts_are_unchanged(world, session
     r = run(world, session, p)
     assert len(p.calls) == 1  # INFER passed the critic; no retry was asked for it
     assert r.status == "fallback"
+
+
+# --- final review: direction words, stub periods, causal phrases, residency -------------------
+
+IC = {
+    "metric:interest_coverage@Q1FY2027": "Interest coverage (Q1FY2027): 3.10x",
+    "metric:interest_coverage@FY2026": "Interest coverage (FY2026): 9.00x",
+}
+IC_UP = {"metric:interest_coverage": [Decimal(4), Decimal(6), Decimal(9)]}
+
+
+@pytest.mark.parametrize(
+    "w",
+    ["higher", "lower", "greater", "less", "more", "fewer", "above", "below", "exceed",
+     "exceeds", "exceeded", "better", "worse", "improvement", "up", "down"],
+)  # fmt: skip
+def test_comparison_words_are_direction_claims(w):
+    s = S(f"Interest coverage for FY2026 was {w} {{{{metric:interest_coverage@FY2026}}}}.",
+          ids=["metric:interest_coverage@FY2026"])  # fmt: skip
+    assert critic(s, IC, {}, {}) == f"unverified direction: {w}"
+
+
+def test_comparison_word_licensed_by_annual_series():
+    s = S("Interest coverage was higher in FY2026 at {{metric:interest_coverage@FY2026}}.",
+          ids=["metric:interest_coverage@FY2026"])  # fmt: skip
+    assert critic(s, IC, {}, IC_UP) is None
+
+
+def test_live_stub_period_comparison_rejected():
+    s = S("Interest coverage {{metric:interest_coverage@Q1FY2027}} is higher compared to the "
+          "previous fiscal years.", ids=["metric:interest_coverage@Q1FY2027"])  # fmt: skip
+    assert critic(s, IC, {}, IC_UP) == "unverified direction: higher"
+    mixed = S("Interest coverage {{metric:interest_coverage@Q1FY2027}} is higher than "
+              "{{metric:interest_coverage@FY2026}}.",
+              ids=["metric:interest_coverage@Q1FY2027", "metric:interest_coverage@FY2026"])  # fmt: skip
+    assert critic(mixed, IC, {}, IC_UP) == "unverified direction: higher"
+
+
+@pytest.mark.parametrize("phrase", ["due to", "because", "owing to", "as a result", "not provided"])
+def test_post_filter_drops_causal_and_absence_phrases(phrase):
+    kept, drops = post_filter([S(f"Margins moved {phrase} pricing.", pages=[3])], {})
+    assert kept == [] and drops[0].startswith(f"post-filter: {phrase}")
+
+
+def test_live_not_comparable_due_to_sentence_dropped():
+    text = ("EBITDA margin for Q1FY2027 is not directly comparable with the fiscal years "
+            "due to the nature of the business.")
+    kept, drops = post_filter([S(text, pages=[3])], {})
+    assert kept == [] and drops[0].startswith("post-filter: due to")
+
+
+def test_rating_sentence_only_when_value_parses():
+    from dataclasses import replace
+
+    from saakshya.render.narrative import RATING_TEXT
+
+    a = analysis()
+    r = draft_narrative(SECTIONS["Compliance Status"], a, None, None, None, catalog=CATALOG)
+    assert RATING_TEXT in [s.text for s in r.sentences]
+    a.facts = [
+        replace(f, value="Bank facilities are rated by an agency; see the rationale")
+        if f.field_id == "rating.rating" else f
+        for f in a.facts
+    ]  # fmt: skip
+    r = draft_narrative(SECTIONS["Compliance Status"], a, None, None, None, catalog=CATALOG)
+    assert RATING_TEXT not in [s.text for s in r.sentences]
+    assert not any("field:rating.rating" in s.fact_ids for s in r.sentences)
+
+
+def test_confidential_field_fact_never_reaches_prompt(world, session, monkeypatch):
+    from dataclasses import replace
+
+    import saakshya.render.narrative as nar
+
+    d, idx = world
+    conf = Document(case_id=d.case_id, doc_type=DocType.rhp, file_name="c.pdf", source_owner="x",
+                    confidentiality=Confidentiality.confidential, sha256="1" * 64,
+                    storage_path="c", parse_status=ParseStatus.parsed)  # fmt: skip
+    session.add(conf)
+    session.commit()
+    a = analysis()
+    a.facts = [
+        replace(f, document_id=d.id if (f.field_id, f.period) != ("financial.pat", "FY2026") else conf.id)
+        for f in a.facts
+    ]  # fmt: skip
+    docs = {d.id: d, conf.id: conf}
+    allowed = allowed_facts(SECTIONS["Financial Analysis"], a, CATALOG, documents=docs)
+    assert "field:financial.pat@FY2026" not in allowed
+    assert "field:financial.pat@FY2025" in allowed
+    # a metric computed from the confidential fact is not offered either
+    for k in allowed:
+        if k.startswith("metric:"):
+            m = next(m for m in a.metrics if f"metric:{m.metric_id}" + (f"@{m.period}" if m.period else "") == k)
+            assert not any(i.ref == "field:financial.pat@FY2026" for i in m.inputs), k
+    seen: list = []
+    real = nar.generate_for
+
+    def spy(provider, documents, *args):
+        seen.append(list(documents))
+        return real(provider, documents, *args)
+
+    monkeypatch.setattr(nar, "generate_for", spy)
+    p = FakeProvider([GOOD])
+    draft_narrative(SECTIONS["Financial Analysis"], a, d, idx, p, session=session, catalog=CATALOG)
+    prompt = p.calls[0][1]
+    assert "field:financial.pat@FY2026" not in prompt
+    assert "field:financial.pat@FY2025" in prompt
+    assert seen and all(doc.id != conf.id for doc in seen[0]) and seen[0][0].id == d.id
