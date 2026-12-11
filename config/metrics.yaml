@@ -1,0 +1,218 @@
+# Metric definitions: one deterministic formula per calculated figure (Phase 3).
+# Refs are kind:id[@period] with kind field|metric|cme|proposal|threshold; @prev is the next older
+# period, @latest_fy the newest full fiscal year. `stub: refuse` refuses the stub quarter.
+# `cross_check` names the field whose prospectus value the result is compared with.
+metrics:
+  - id: revenue_growth
+    label: "Revenue growth"
+    formula: "(field:financial.revenue_from_operations - field:financial.revenue_from_operations@prev) / field:financial.revenue_from_operations@prev * 100"
+    unit: percent
+    periods: each
+    stub: refuse
+  - id: ebitda_margin
+    label: "EBITDA margin"
+    formula: "field:financial.ebitda / field:financial.revenue_from_operations * 100"
+    unit: percent
+    periods: each
+    stub: allow
+    cross_check: financial.ebitda_margin
+  - id: pat_margin
+    label: "PAT margin"
+    formula: "field:financial.pat / field:financial.total_income * 100"
+    unit: percent
+    periods: each
+    stub: allow
+    cross_check: financial.pat_margin
+  - id: ronw_average
+    label: "RoNW on average net worth"
+    formula: "field:financial.pat / avg(field:financial.net_worth, field:financial.net_worth@prev) * 100"
+    unit: percent
+    periods: each
+    stub: allow
+    cross_check: financial.ronw
+    cross_check_mode: method
+    notes: "Return on net worth on the average of opening and closing net worth. The stub period is not annualised."
+  - id: ronw_closing
+    label: "RoNW on closing net worth"
+    formula: "field:financial.pat / field:financial.net_worth * 100"
+    unit: percent
+    periods: each
+    stub: allow
+    cross_check: financial.ronw
+    cross_check_mode: method
+    notes: "Return on net worth on closing net worth only. The stub period is not annualised."
+  - id: roce
+    label: "RoCE"
+    formula: "(field:financial.ebitda - field:financial.depreciation) / (field:financial.net_worth + field:financial.total_borrowings) * 100"
+    unit: percent
+    periods: each
+    stub: allow
+    cross_check: financial.roce
+    notes: "RHP p.417 note 9 defines RoCE as EBIT / Capital Employed, with EBIT = EBITDA less depreciation and amortisation and Capital Employed = total equity - intangible assets - capital work-in-progress + long- and short-term borrowings + deferred tax liability. The catalog has no intangibles, CWIP or deferred-tax fields, so that definition cannot be written in the DSL, and no available combination reproduces the extracted financial.roce (FY2026 14.54) for two periods (this fallback gives 10.95). Fallback used: EBIT / (net worth + total borrowings). The cross-check reports the mismatch; show it as an approximation, not as the prospectus figure."
+  - id: debt_equity
+    label: "Debt / equity"
+    formula: "field:financial.total_borrowings / field:financial.net_worth"
+    unit: ratio
+    periods: each
+    stub: allow
+    cross_check: financial.debt_equity
+  - id: interest_coverage
+    label: "Interest coverage"
+    formula: "field:financial.ebitda / field:financial.finance_costs"
+    unit: ratio
+    periods: each
+    stub: allow
+  - id: receivable_days
+    label: "Receivable days"
+    formula: "field:financial.trade_receivables / field:financial.revenue_from_operations * 365"
+    unit: count
+    periods: each
+    stub: refuse
+    notes: "On closing receivables and annual revenue; refused for the stub period."
+  - id: inventory_days
+    label: "Inventory days"
+    formula: "field:financial.inventories / field:financial.revenue_from_operations * 365"
+    unit: count
+    periods: each
+    stub: refuse
+    notes: "On closing inventories and annual revenue (the RHP uses cost of goods sold); refused for the stub period."
+  - id: working_capital_days
+    label: "Working-capital days"
+    formula: "metric:receivable_days + metric:inventory_days"
+    unit: count
+    periods: each
+    stub: refuse
+    notes: "Excludes payables, not extracted."
+  - id: market_cap_at_upper
+    label: "Market cap at upper band (computed)"
+    formula: "field:issue.price_band_upper * field:issue.post_issue_share_capital / 10000000"
+    unit: INR_crore
+    periods: none
+    stub: allow
+    cross_check: issue.market_capitalisation_at_upper
+    notes: "Upper price times post-issue shares, in crore (1 crore = 10,000,000)."
+  - id: pe_at_upper
+    label: "P/E at upper band"
+    formula: "field:issue.price_band_upper / field:financial.eps_diluted@latest_fy"
+    unit: ratio
+    periods: none
+    stub: allow
+    cross_check: valuation.issuer_pe_diluted_at_upper_band
+    notes: "On the latest full fiscal year's diluted EPS. A loss-making issuer gives N/M."
+  - id: pb_at_upper
+    label: "P/B at upper band"
+    formula: "field:issue.price_band_upper / field:financial.nav_per_share@latest_fy"
+    unit: ratio
+    periods: none
+    stub: allow
+    cross_check: valuation.price_to_nav
+  - id: ev_at_upper
+    label: "Enterprise value at upper band"
+    formula: "metric:market_cap_at_upper + field:financial.total_borrowings@latest_fy - field:financial.cash_and_equivalents@latest_fy"
+    unit: INR_crore
+    periods: none
+    stub: allow
+    notes: "Market cap plus borrowings less cash, on the latest full fiscal year's balance sheet."
+  - id: ev_ebitda_at_upper
+    label: "EV / EBITDA"
+    formula: "metric:ev_at_upper / field:financial.ebitda@latest_fy"
+    unit: ratio
+    periods: none
+    stub: allow
+  - id: mcap_to_sales_at_upper
+    label: "Market cap / sales"
+    formula: "metric:market_cap_at_upper / field:financial.revenue_from_operations@latest_fy"
+    unit: ratio
+    periods: none
+    stub: allow
+  - id: anchor_pct_of_issue
+    label: "Anchor portion as % of issue"
+    formula: "field:anchor.anchor_portion_shares / field:issue.total_issue_shares * 100"
+    unit: percent
+    periods: none
+    stub: allow
+  - id: anchor_price_vs_upper
+    label: "Anchor price vs upper band"
+    formula: "(field:anchor.anchor_price - field:issue.price_band_upper) / field:issue.price_band_upper * 100"
+    unit: percent
+    periods: none
+    stub: allow
+  - id: anchor_top5_share
+    label: "Top-5 anchor investors' share"
+    formula: "field:anchor.anchor_top5_amount / field:anchor.anchor_amount * 100"
+    unit: percent
+    periods: none
+    stub: allow
+  - id: free_float_pct
+    label: "Free float after issue (%)"
+    formula: "100 - field:issuer.promoter_group_holding_post_issue"
+    unit: percent
+    periods: none
+    stub: allow
+    notes: "Everything outside the promoter group."
+  - id: stop_loss_level
+    label: "Stop-loss level"
+    formula: "field:issue.price_band_upper * (1 - threshold:IP/EQ/5.1.1 / 100)"
+    unit: INR_per_share
+    periods: none
+    stub: allow
+  - id: bank_holding_pct
+    label: "Bank holding after allotment (% of post-issue capital)"
+    formula: "(cme:issuer_existing_holding + proposal:bid_amount) / metric:market_cap_at_upper * 100"
+    unit: percent
+    periods: none
+    stub: allow
+  - id: bank_holding_headroom_pct
+    label: "Holding headroom (% points)"
+    formula: "threshold:IP/EQ/4.2.5 - metric:bank_holding_pct"
+    unit: percent
+    periods: none
+    stub: allow
+  - id: industry_exposure_after_bid
+    label: "Industry exposure after bid"
+    formula: "cme:industry_exposure_existing + proposal:bid_amount"
+    unit: INR_crore
+    periods: none
+    stub: allow
+  - id: industry_headroom
+    label: "Industry headroom"
+    formula: "threshold:IP/EQ/4.3.1 - metric:industry_exposure_after_bid"
+    unit: INR_crore
+    periods: none
+    stub: allow
+  - id: issuer_exposure_after_bid
+    label: "Issuer exposure after bid"
+    formula: "cme:issuer_utilised + proposal:bid_amount"
+    unit: INR_crore
+    periods: none
+    stub: allow
+  - id: issuer_headroom
+    label: "Issuer headroom"
+    formula: "threshold:IP/EQ/4.4.1 - metric:issuer_exposure_after_bid"
+    unit: INR_crore
+    periods: none
+    stub: allow
+  - id: annual_ipo_after_bid
+    label: "Annual IPO utilisation after bid"
+    formula: "cme:annual_ipo_utilised + proposal:bid_amount"
+    unit: INR_crore
+    periods: none
+    stub: allow
+  - id: annual_ipo_headroom
+    label: "Annual IPO headroom"
+    formula: "threshold:IP/EQ/4.4.2 - metric:annual_ipo_after_bid"
+    unit: INR_crore
+    periods: none
+    stub: allow
+  - id: equity_cme_after_bid
+    label: "Equity CME utilisation after bid"
+    formula: "cme:equity_cme_utilised + proposal:bid_amount"
+    unit: INR_crore
+    periods: none
+    stub: allow
+  - id: equity_cme_headroom
+    label: "Equity CME headroom"
+    formula: "threshold:IP/EQ/4.4.3 - metric:equity_cme_after_bid"
+    unit: INR_crore
+    periods: none
+    stub: allow

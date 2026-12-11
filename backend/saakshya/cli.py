@@ -177,6 +177,162 @@ def extract(
     )
 
 
+def _open_case(settings, slug: str):
+    """Engine and session factory for a known case, else exit 2."""
+    engine = make_engine(settings.db_url)
+    init_db(engine)
+    factory = make_session_factory(engine)
+    with factory() as session:
+        known = session.scalar(select(Case.id).where(Case.slug == slug)) is not None
+    if not known:
+        engine.dispose()
+        typer.echo(f"Unknown case: {slug}", err=True)
+        raise typer.Exit(2)
+    return engine, factory
+
+
+def _bid_option(bid: str | None):
+    from saakshya.pipeline.analyse_job import parse_bid
+
+    if bid is None:
+        return None
+    try:
+        return parse_bid(bid)
+    except ValueError as exc:
+        typer.echo(f"Bad bid: {exc}", err=True)
+        raise typer.Exit(2) from exc
+
+
+def _echo_rules(report) -> None:
+    for r in report.results:
+        shown = f" [{r.measure_display}]" if r.measure_display else ""
+        near = " (near limit)" if r.near_limit else ""
+        typer.echo(f"  {r.rule_id:<14} {r.status:<14}{shown}{near}")
+        for why in r.reasons:
+            typer.echo(f"      {why}")
+    note = " (provisional \u2013 rules not signed off)" if report.provisional else ""
+    typer.echo(f"Conclusion: {report.conclusion}{note}")
+    if report.interim_loss:
+        typer.echo(f"Interim loss: {report.interim_loss}")
+
+
+@app.command()
+def analyse(
+    slug: str,
+    run: str | None = typer.Option(None, "--run", help="Extraction run id (default: latest finished)"),
+    bid: str | None = typer.Option(None, "--bid", help="Proposed bid in INR crore"),
+) -> None:
+    """Compute metrics, check the policy and list exceptions; saved as one analysis run."""
+    from collections import Counter
+
+    from saakshya.pipeline.analyse_job import UnknownRunError, load_analysis, run_analysis
+
+    amount = _bid_option(bid)
+    settings = get_settings()
+    engine, factory = _open_case(settings, slug)
+    try:
+        with factory() as session:
+            try:
+                row = run_analysis(
+                    session, slug, extraction_run=run, bid=amount, settings=settings
+                )
+            except UnknownRunError as exc:
+                typer.echo(str(exc), err=True)
+                raise typer.Exit(2) from exc
+            except ValueError as exc:
+                typer.echo(str(exc), err=True)
+                raise typer.Exit(1) from exc
+            a = load_analysis(session, row.id)
+    finally:
+        engine.dispose()
+
+    def counts(items):
+        return ", ".join(f"{k} {n}" for k, n in sorted(Counter(items).items())) or "none"
+
+    typer.echo(
+        f"analysis {a.run.id} (extraction run {a.run.extraction_run_id}, "
+        f"bid {a.run.bid_amount or 'none'})"
+    )
+    typer.echo(f"Facts: {counts(f.status for f in a.facts)}")
+    for f in a.facts:
+        if f.status == "CONFLICT":
+            typer.echo(f"  CONFLICT {f.field_id} {f.period or '-'}: {'; '.join(f.reasons)}")
+    typer.echo(f"Metrics: {counts(m.status for m in a.metrics)}")
+    typer.echo("Rules:")
+    _echo_rules(a.policy)
+    typer.echo(
+        "Exceptions: " + counts(f"{e.category}/{e.severity}" for _, e in a.exceptions)
+        + f"; hard blocks {sum(e.hard_block for _, e in a.exceptions)}"
+    )
+
+
+@app.command()
+def render(
+    slug: str,
+    analysis: str | None = typer.Option(None, "--analysis", help="Analysis id (default: latest)"),
+    provider: str = typer.Option("replay", "--provider", help="replay | ollama | gemini | none"),
+    record: bool = typer.Option(False, "--record", help="Record LLM calls to data/replay"),
+) -> None:
+    """Write the output pack (Working, IC Note, exception report, audit) as the next version."""
+    import json
+
+    from saakshya.llm import ResidencyError
+    from saakshya.pipeline.render_job import render_outputs
+
+    if provider not in PROVIDERS:
+        typer.echo(f"Unknown provider {provider!r}; use one of {', '.join(PROVIDERS)}", err=True)
+        raise typer.Exit(2)
+    if record and provider in ("replay", "none"):
+        typer.echo(f"--record does not apply to provider {provider!r}", err=True)
+        raise typer.Exit(2)
+    settings = get_settings()
+    engine, factory = _open_case(settings, slug)
+    try:
+        with factory() as session:
+            try:
+                row = render_outputs(
+                    session, slug, analysis_id=analysis, provider_name=provider,
+                    record=record, settings=settings,
+                )  # fmt: skip
+            except (ValueError, ResidencyError) as exc:
+                typer.echo(f"Render refused: {exc}", err=True)
+                raise typer.Exit(1) from exc
+            version, aid = row.version, row.analysis_id
+    finally:
+        engine.dispose()
+    folder = settings.storage_dir / "outputs" / slug / f"v{version}"
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    rc = manifest["recalc"]
+    typer.echo(f"rendered {slug} v{version} from analysis {aid} -> {folder}")
+    typer.echo(f"Recalc: {rc['checked']} checked, {rc['mismatches']} mismatches")
+    for name, n in manifest["narratives"].items():
+        typer.echo(f"  narrative {name}: {n['status']} (attempts {n['attempts']})")
+
+
+@app.command()
+def whatif(
+    slug: str,
+    bid: str = typer.Option(..., "--bid", help="Proposed bid in INR crore"),
+) -> None:
+    """Re-run the bid-dependent metrics and policy for another bid; audited, nothing saved."""
+    from saakshya.pipeline.analyse_job import what_if
+
+    amount = _bid_option(bid)
+    settings = get_settings()
+    engine, factory = _open_case(settings, slug)
+    try:
+        with factory() as session:
+            try:
+                report = what_if(session, slug, amount, actor="cli", settings=settings)
+            except LookupError as exc:
+                typer.echo(str(exc), err=True)
+                raise typer.Exit(1) from exc
+    finally:
+        engine.dispose()
+    typer.echo(f"What-if bid {amount:f} crore:")
+    _echo_rules(report)
+
+
 @groundtruth_app.command("check")
 def groundtruth_check(slug: str) -> None:
     """Run gates 1-2 over data/cases/<slug>/ground_truth.yaml; exit 1 on any failure."""
@@ -198,7 +354,9 @@ def groundtruth_check(slug: str) -> None:
         typer.echo(f"UNKNOWN field_id: {fid}", err=True)
     for msg in report.config_errors:
         typer.echo(f"CONFIG problem: {msg}", err=True)
-    typer.echo("Metrics to define in Phase 3: " + ", ".join(report.metrics))
+    for mid in report.unknown_metrics:
+        typer.echo(f"UNKNOWN metric: {mid}", err=True)
+    typer.echo(f"Metrics: {report.metrics_defined} defined")
     typer.echo(
         f"{len(report.rows)} entries, {report.verified_count} verified, "
         f"critical coverage {report.coverage:.0%}, "

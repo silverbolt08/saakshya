@@ -426,6 +426,26 @@ def _block_columns(
                 and normalise_text(headers[j]).strip("*#^,.") == a[1].text.strip("*#^,.").lower()
             ):
                 periods[j] = period_label(f"Fiscal {headers[j]}")
+    # A basis heading covers every kept column from its own to just before the next heading;
+    # the first heading reaches back to the block's first column, the last on to its last.
+    kept = [j for j in range(len(block)) if periods[j] is not None]
+    anchors_at = [j for j in kept if bases[j] is not None]
+    if anchors_at:
+        lead: Basis | None = (
+            "consolidated"
+            if bases[anchors_at[0]] == "consolidated" or "consolidated" in titles
+            else None
+        )  # columns left of the first heading: a lone Standalone heading says nothing of them
+        for j in kept:
+            prior = [a for a in anchors_at if a <= j]
+            bases[j] = bases[prior[-1]] if prior else lead
+    # A column's span is its header words; a number sits right-aligned under a year and can
+    # overhang it. Each span grows to the midpoint of the gap to its neighbour (never past it).
+    spans = [(e[0], e[1]) for e in ext]
+    for j in range(len(spans) - 1):
+        if spans[j + 1][0] > spans[j][1]:
+            mid = (spans[j][1] + spans[j + 1][0]) / 2
+            ext[j][1], ext[j + 1][0] = mid, mid
     y0 = min(lines[i].y0 for i in region)
     y1 = max(lines[i].y1 for i, _ in block)
     cols = [

@@ -6,6 +6,7 @@ from pathlib import Path
 import pymupdf
 import yaml
 
+from saakshya.analyse.metrics import load_metrics
 from saakshya.catalog import FieldSpec, load_field_catalog
 from saakshya.domain import IssueProfile
 from saakshya.groundtruth import GroundTruthEntry, load_ground_truth
@@ -37,12 +38,15 @@ class CheckReport:
     coverage: float = 0.0
     verified_count: int = 0
     config_errors: list[str] = field(default_factory=list)
-    metrics: list[str] = field(default_factory=list)  # Phase 3 to-do: metric ids to define
+    metrics: list[str] = field(default_factory=list)  # metric ids the configs refer to
+    metrics_defined: int = 0  # metrics in config/metrics.yaml
+    unknown_metrics: list[str] = field(default_factory=list)  # referred to but not defined
 
     @property
     def ok(self) -> bool:
         return (
             not self.unknown_ids
+            and not self.unknown_metrics
             and not self.config_errors
             and not any(r.status in _FAILS for r in self.rows)
         )
@@ -120,6 +124,13 @@ def run_check(case_dir: Path, config_dir: Path) -> CheckReport:
     except (OSError, ValueError) as exc:
         report.config_errors.append(f"output_map.yaml: {exc}")
     report.metrics = sorted(metrics)
+    try:
+        defined = {m.id for m in load_metrics(Path(config_dir) / "metrics.yaml", catalog)}
+        report.metrics_defined = len(defined)
+        # policy_conclusion is not a metric: the renderer maps it to the policy conclusion.
+        report.unknown_metrics = sorted(metrics - defined - {"policy_conclusion"})
+    except (OSError, ValueError) as exc:
+        report.config_errors.append(f"metrics.yaml: {exc}")
     open_docs: dict[Path, pymupdf.Document] = {}
 
     try:

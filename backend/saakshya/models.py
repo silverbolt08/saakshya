@@ -224,3 +224,152 @@ Index(
     FieldValue.run_id,
     unique=True,
 )
+
+
+class AnalysisRun(Base):
+    """One analysis over one extraction run at one lifecycle stage and as_of. Append-only."""
+
+    __tablename__ = "analysis_runs"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)  # <yyyymmddTHHMMSSZ>-analysis
+    case_id: Mapped[int] = mapped_column(ForeignKey("cases.id"), index=True)
+    extraction_run_id: Mapped[str] = mapped_column(String(64))
+    lifecycle_stage: Mapped[LifecycleStage] = mapped_column(_enum(LifecycleStage))
+    as_of: Mapped[datetime] = mapped_column(DateTime)
+    bid_amount: Mapped[str | None] = mapped_column(String(32))
+    conclusion: Mapped[str | None] = mapped_column(String(64))
+    provisional: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+
+
+class FactRow(Base):
+    """One fact of an analysis (see `saakshya.analyse.facts`). Append-only."""
+
+    __tablename__ = "fact_rows"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    analysis_id: Mapped[str] = mapped_column(ForeignKey("analysis_runs.id"), index=True)
+    field_id: Mapped[str] = mapped_column(String(100))
+    period: Mapped[str | None] = mapped_column(String(20))
+    status: Mapped[str] = mapped_column(String(16))
+    value: Mapped[str | None] = mapped_column(Text)
+    unit: Mapped[Unit | None] = mapped_column(_enum(Unit))
+    basis: Mapped[str | None] = mapped_column(String(16))
+    basis_source: Mapped[str | None] = mapped_column(String(16))
+    candidate_id: Mapped[int | None] = mapped_column(ForeignKey("field_candidates.id"))
+    document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id"))
+    page_no: Mapped[int | None] = mapped_column(Integer)
+    retrieved_at: Mapped[datetime | None] = mapped_column(DateTime)
+    stale: Mapped[bool] = mapped_column(Boolean, default=False)
+    gates_passed: Mapped[int] = mapped_column(Integer, default=0)
+    alternatives_json: Mapped[str] = mapped_column(Text, default="[]")
+    suggested_candidate_id: Mapped[int | None] = mapped_column(ForeignKey("field_candidates.id"))
+    reasons_json: Mapped[str] = mapped_column(Text, default="[]")
+
+
+class MetricRow(Base):
+    """One computed metric of an analysis (mirrors `MetricResult`). Append-only."""
+
+    __tablename__ = "metric_rows"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    analysis_id: Mapped[str] = mapped_column(ForeignKey("analysis_runs.id"), index=True)
+    metric_id: Mapped[str] = mapped_column(String(100))
+    period: Mapped[str | None] = mapped_column(String(20))
+    status: Mapped[str] = mapped_column(String(16))
+    result: Mapped[str | None] = mapped_column(String(64))  # exact Decimal text
+    display: Mapped[str] = mapped_column(Text)
+    unit: Mapped[Unit] = mapped_column(_enum(Unit))
+    formula: Mapped[str] = mapped_column(Text)
+    excel_hint: Mapped[str] = mapped_column(Text)
+    inputs_json: Mapped[str] = mapped_column(Text, default="[]")
+    refusal_code: Mapped[str | None] = mapped_column(String(64))
+    reason: Mapped[str | None] = mapped_column(Text)
+    cross_check_json: Mapped[str | None] = mapped_column(Text)
+
+
+class PolicyRow(Base):
+    """One rule's result in an analysis (mirrors `RuleResult`), in rule order. Append-only."""
+
+    __tablename__ = "policy_rows"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    analysis_id: Mapped[str] = mapped_column(ForeignKey("analysis_runs.id"), index=True)
+    ordinal: Mapped[int] = mapped_column(Integer)
+    rule_id: Mapped[str] = mapped_column(String(64))
+    title: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16))
+    measure_display: Mapped[str | None] = mapped_column(Text)
+    threshold: Mapped[str | None] = mapped_column(String(64))
+    comparator: Mapped[str] = mapped_column(String(32))
+    reasons_json: Mapped[str] = mapped_column(Text, default="[]")
+    inputs_json: Mapped[str] = mapped_column(Text, default="[]")
+    near_limit: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class AnalysisException(Base):
+    """One item a person must look at (see `saakshya.analyse.exceptions`). Append-only; a
+    dismissal is a separate `ExceptionDismissal` row."""
+
+    __tablename__ = "analysis_exceptions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    analysis_id: Mapped[str] = mapped_column(ForeignKey("analysis_runs.id"), index=True)
+    category: Mapped[str] = mapped_column(String(32))
+    severity: Mapped[str] = mapped_column(String(16))
+    hard_block: Mapped[bool] = mapped_column(Boolean)
+    entity_type: Mapped[str] = mapped_column(String(16))
+    entity_id: Mapped[str] = mapped_column(String(100))
+    period: Mapped[str | None] = mapped_column(String(20))
+    message: Mapped[str] = mapped_column(Text)
+
+
+class ExceptionDismissal(Base):
+    """A person's decision to accept an exception, with the reason. Append-only; at most one
+    per exception."""
+
+    __tablename__ = "exception_dismissals"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    exception_id: Mapped[int] = mapped_column(
+        ForeignKey("analysis_exceptions.id"), unique=True
+    )
+    actor: Mapped[str] = mapped_column(String(100))
+    reason: Mapped[str] = mapped_column(Text)
+    ts: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+
+
+class OutputVersion(Base):
+    """One rendered output pack of a case (`outputs/<slug>/v<N>/`). Append-only; the version
+    number is unique per case and `files_json` lists `{name, sha256, bytes}` of every file."""
+
+    __tablename__ = "output_versions"
+    __table_args__ = (UniqueConstraint("case_id", "version"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    case_id: Mapped[int] = mapped_column(ForeignKey("cases.id"), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    analysis_id: Mapped[str] = mapped_column(ForeignKey("analysis_runs.id"))
+    provider: Mapped[str] = mapped_column(String(32))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+    files_json: Mapped[str] = mapped_column(Text, default="[]")
+
+
+for _table in (
+    AnalysisRun.__table__,
+    FactRow.__table__,
+    MetricRow.__table__,
+    PolicyRow.__table__,
+    AnalysisException.__table__,
+    ExceptionDismissal.__table__,
+    OutputVersion.__table__,
+):
+    for _op in ("UPDATE", "DELETE"):
+        event.listen(
+            _table,
+            "after_create",
+            DDL(
+                f"CREATE TRIGGER {_table.name}_no_{_op.lower()} BEFORE {_op} ON {_table.name} "
+                f"BEGIN SELECT RAISE(ABORT, '{_table.name} is append-only'); END"
+            ).execute_if(dialect="sqlite"),
+        )

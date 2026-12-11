@@ -231,23 +231,23 @@ def choose(items: list[Scored]) -> Scored | None:
 # --- field values ------------------------------------------------------------------------
 
 
-def build_field_values(
+def score_candidates(
     session: Session,
     case_id: int,
     run_id: str,
     catalog: FieldCatalog,
     *,
+    document_ids: set[int] | None = None,
     validators: list[Validator] | tuple[Validator, ...] | None = None,
-) -> list[FieldValue]:
-    """One FieldValue per catalog field (for the case's issue profile) and expected period,
-    from the run's found candidates. Replaces any field values this run already has (a run
-    rebuilds them after the gap hunt). Flushes; the caller commits and writes the audit event."""
+) -> dict[tuple[str, str | None], list[Scored]]:
+    """Run the five gates on the run's found candidates, grouped by (field, period). With
+    `document_ids`, candidates from other documents are dropped before gates 4-5, so they
+    can neither vote against nor vouch for a value."""
     case = session.get(Case, case_id)
     if case is None:
         raise ValueError(f"no case {case_id}")
     vals = list(validators if validators is not None else _default_validators())
     specs = {s.id: s for s in catalog.for_profile(case.issue_profile)}
-    periods = case_periods(session, case_id)
     cands = [
         c for c in session.scalars(
             select(FieldCandidate).where(
@@ -256,7 +256,7 @@ def build_field_values(
                 FieldCandidate.status == "found",
             ).order_by(FieldCandidate.id)
         )
-        if c.field_id in specs
+        if c.field_id in specs and (document_ids is None or c.document_id in document_ids)
     ]  # fmt: skip
     pages = _pages(session, cands)
     ranks = {
@@ -273,6 +273,26 @@ def build_field_values(
         groups.setdefault((c.field_id, c.period), []).append(
             Scored(c, results, ranks.get(c.document_id))
         )
+    return groups
+
+
+def build_field_values(
+    session: Session,
+    case_id: int,
+    run_id: str,
+    catalog: FieldCatalog,
+    *,
+    validators: list[Validator] | tuple[Validator, ...] | None = None,
+) -> list[FieldValue]:
+    """One FieldValue per catalog field (for the case's issue profile) and expected period,
+    from the run's found candidates. Replaces any field values this run already has (a run
+    rebuilds them after the gap hunt). Flushes; the caller commits and writes the audit event."""
+    case = session.get(Case, case_id)
+    if case is None:
+        raise ValueError(f"no case {case_id}")
+    specs = {s.id: s for s in catalog.for_profile(case.issue_profile)}
+    periods = case_periods(session, case_id)
+    groups = score_candidates(session, case_id, run_id, catalog, validators=validators)
     session.execute(
         delete(FieldValue).where(FieldValue.case_id == case_id, FieldValue.run_id == run_id)
     )

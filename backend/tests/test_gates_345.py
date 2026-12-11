@@ -296,7 +296,7 @@ def test_gate3_date_value_must_follow_the_label_when_the_quote_has_two_dates():
 def test_gate3_date_long_quote_or_unnamed_field_fails():
     spec = "issue.bid_open_date"
     assert _date_gate(spec, "2026-10-15", "Opens on October 15, 2026").result == "fail"
-    long_q = "Bid/Offer Opens On October 15, 2026 " + "x " * 120
+    long_q = "Bid/Offer Opens On October 15, 2026 " + "x " * 160
     assert _date_gate(spec, "2026-10-15", long_q).result == "fail"
 
 
@@ -962,3 +962,30 @@ def test_other_senses_are_removed_before_label_matching():
               "members of the Promoter Group"):  # fmt: skip
         assert not _names_field(t, pats), t
     assert _names_field("Our Promoter, Ankit Kumar", pats)
+
+
+_INC_QUOTE = (
+    "Our Company was originally incorporated as \u2018Sarnoff Innovative Technologies Private "
+    "Limited\u2019 as a private limited company under the Companies Act, 1956, pursuant to a "
+    "certificate of incorporation dated December 18, 2003, issued by the Registrar of "
+    "Companies, Karnataka at Bengaluru (\u2018RoC\u2019)."
+)
+
+
+def test_date_quote_up_to_300_chars_when_single_date():
+    assert 200 < len(_INC_QUOTE) <= 300
+    assert _date_gate("issuer.incorporation_date", "2003-12-18", _INC_QUOTE).result == "pass"
+    longer = _INC_QUOTE + " " + "x" * 60
+    assert len(longer) > 300
+    assert _date_gate("issuer.incorporation_date", "2003-12-18", longer).result == "fail"
+
+
+def test_date_quote_over_200_chars_with_two_dates_still_fails():
+    # the value is the first date after the field name, so only the length rule rejects it
+    q = (
+        "Bid/Offer Opens On October 15, 2026 and the Bid/Offer Closes On October 19, 2026 "
+        + "further procedural wording about the Offer that pads this quote out. " * 3
+    )[:260]
+    assert 200 < len(q) <= 300
+    assert _date_gate("issue.bid_open_date", "2026-10-15", q).result == "fail"
+    assert _date_gate("issue.bid_open_date", "2026-10-15", q[:150]).result == "pass"

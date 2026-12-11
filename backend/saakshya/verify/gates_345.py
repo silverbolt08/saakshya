@@ -592,6 +592,7 @@ def _quote_names_only(quote: str, period: str | None) -> tuple[bool, str]:
 
 
 TEXT_QUOTE_MAX = 200  # characters: an LLM text read must be a short quote naming the field
+DATE_QUOTE_MAX = 300  # a date quote may run longer when it holds exactly one date
 _LEAD_IN = re.compile(r"(?<!\w)as follows(?!\w)|(?<!\w)(?:are|is)\s*:")
 _LABEL_PREFIX = re.compile(r"^[^:]{1,40}:\s")  # "Registrar: KFin ...", "Company Name: ..."
 
@@ -681,12 +682,14 @@ def _date_row_check(candidate: FieldCandidate, patterns: list[str]) -> tuple[Res
     field (or a row label verified on the page), and the value's date must be the quote's only
     date or the first one after the field's last mention."""
     quote = candidate.quote or ""
-    if len(quote) > TEXT_QUOTE_MAX:
+    if len(quote) > DATE_QUOTE_MAX:
         return "fail", f"{len(quote)}-character quote for a date field"
     if not (_names_field(quote, patterns) or _names_field(candidate.row_label, patterns)):
         return "fail", "neither the quote nor the row label names the field"
     norm = _without_other_senses_same_length(normalise_text(quote), patterns)
     dates = _dates_in(norm)
+    if len(quote) > TEXT_QUOTE_MAX and len({k for _, _, k in dates}) != 1:
+        return "fail", f"{len(quote)}-character quote for a date field with several dates"
     try:
         y, mth, d = (int(x) for x in (candidate.value or "").split("-"))
     except ValueError:

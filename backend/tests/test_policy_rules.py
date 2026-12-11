@@ -120,3 +120,18 @@ def test_manual_review_triggers_and_notes():
     assert any("fewer than three" in m for m in by["IP/EQ/4.2.3"].manual_review_when)
     assert any("group exposure" in m for m in by["IP/EQ/4.3.1"].manual_review_when)
     assert "10%" in (by["IP/EQ/4.3.1"].notes or "")
+
+
+def test_measures_load_and_unknown_measure_rejected(tmp_path):
+    by = {r.id: r for r in _load().rules}
+    assert by["IP/EQ/4.3.1"].measure == "metric.industry_exposure_after_bid"
+    assert by["IP/EQ/4.2.1"].measure == "rating.rating"
+    assert all(r.measure for r in by.values())
+
+    for bad in ("metric.no_such_metric", "financial.no_such_field"):
+
+        def mutate(d, bad=bad):
+            d["rules"][0]["measure"] = bad
+
+        with pytest.raises(ValueError, match="unknown measure"):
+            _load(_variant(tmp_path, mutate))
