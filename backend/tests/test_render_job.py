@@ -51,11 +51,9 @@ def test_orphan_version_folder_is_skipped_and_untouched(analysed_db):
     orphan = cfg.storage_dir / "outputs/tonbo/v1"
     orphan.mkdir(parents=True)
     (orphan / "keep.txt").write_bytes(b"orphan")
-    stale = cfg.storage_dir / "outputs/tonbo/.tmp-v9-deadbeef"
-    stale.mkdir()
     row = _render(analysed_db)
     assert row.version == 2
-    assert (orphan / "keep.txt").read_bytes() == b"orphan" and not stale.exists()
+    assert (orphan / "keep.txt").read_bytes() == b"orphan"
     after = json.loads(_rendered_events(session)[0].after_json)
     assert after["orphans"] == ["v1"]
 
@@ -167,3 +165,59 @@ def test_cli_render_prints_summary(analysed_db, monkeypatch):
     assert "v1" in res.output and "0 mismatches" in res.output and "narrative" in res.output
     bad = CliRunner().invoke(cli.app, ["render", "tonbo", "--provider", "nope"])
     assert bad.exit_code == 2
+
+
+def test_sweep_keeps_fresh_tmp_and_removes_old(analysed_db):
+    import os
+    import time
+
+    session, cfg, _ = analysed_db
+    run_analysis(session, "tonbo", settings=cfg)
+    base = cfg.storage_dir / "outputs/tonbo"
+    fresh, old = base / ".tmp-v7-fresh000", base / ".tmp-v8-old00000"
+    fresh.mkdir(parents=True)
+    old.mkdir()
+    past = time.time() - 2 * 3600
+    os.utime(old, (past, past))
+    _render(analysed_db)
+    assert fresh.exists() and not old.exists()
+
+
+def test_missing_tmp_at_rename_is_a_render_error(analysed_db, monkeypatch):
+    from pathlib import Path
+
+    session, cfg, _ = analysed_db
+    run_analysis(session, "tonbo", settings=cfg)
+
+    def gone(self, target):
+        raise FileNotFoundError("tmp vanished")
+
+    monkeypatch.setattr(Path, "rename", gone)
+    with pytest.raises(RenderError, match="concurrent render; retry"):
+        _render(analysed_db)
+    monkeypatch.undo()
+    assert not _rendered_events(session)
+    assert session.scalar(select(func.count()).select_from(OutputVersion)) == 0
+    base = cfg.storage_dir / "outputs/tonbo"
+    assert not any(p.name.startswith(".tmp") or p.name == "v1" for p in base.iterdir())
+
+
+def test_caller_owned_transaction_survives_render_failure(analysed_db, monkeypatch):
+    from saakshya.audit import append_event
+
+    session, cfg, case = analysed_db
+    run_analysis(session, "tonbo", settings=cfg)
+    append_event(session, case_id=case.id, actor="me", action="test.pending",
+                 entity_type="t", entity_id="1")  # fmt: skip
+    assert session.in_transaction()
+
+    def boom(*a, **k):
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(render_job, "write_audit_json", boom)
+    with pytest.raises(RuntimeError):
+        _render(analysed_db)
+    session.commit()
+    actions = [e.action for e in session.scalars(select(AuditEvent))]
+    assert "test.pending" in actions and "output.rendered" not in actions
+    assert verify_chain(session).ok

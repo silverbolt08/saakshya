@@ -15,6 +15,7 @@ import json
 import logging
 import re
 import shutil
+import time
 import uuid
 from pathlib import Path
 
@@ -47,6 +48,7 @@ from saakshya.render.working import build_working, load_lookups, write_working
 from saakshya.settings import Settings, get_settings
 
 log = logging.getLogger(__name__)
+STALE_TMP_SECONDS = 3600
 AUDIT_NOTE = (
     "The audit files and this manifest are written after the output.rendered event, so that "
     "event and the manifest 'files' list the hashes of the other files only; the final hashes "
@@ -115,8 +117,13 @@ def render_outputs(
     case_id, issuer = case.id, case.issuer_name
     base = settings.storage_dir / "outputs" / case_slug
     base.mkdir(parents=True, exist_ok=True)
-    for stale in base.glob(".tmp-v*"):  # leftovers of a crashed render
-        shutil.rmtree(stale, ignore_errors=True)
+    cutoff = time.time() - STALE_TMP_SECONDS
+    for stale in base.glob(".tmp-*"):  # leftovers of a crashed render; a young one may be live
+        try:
+            if stale.stat().st_mtime < cutoff:
+                shutil.rmtree(stale, ignore_errors=True)
+        except OSError:
+            continue
     on_disk = {
         int(p.name[1:]): p.name
         for p in base.iterdir()
@@ -212,7 +219,10 @@ def render_outputs(
         )  # fmt: skip
         session.add(row)
         session.flush()
-        tmp.rename(final)
+        try:
+            tmp.rename(final)
+        except OSError as exc:  # temp folder swept away, or the target appeared meanwhile
+            raise RenderError("concurrent render; retry") from exc
         moved = True
         session.commit()
     except BaseException as exc:
