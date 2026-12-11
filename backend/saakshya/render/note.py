@@ -517,13 +517,11 @@ _FONT_CANDIDATES = (
 )
 
 
-def write_pdf(note: Note, path: Path | str, *, font_path: str | None = None) -> None:
-    from reportlab.lib.pagesizes import A4
-    from reportlab.lib.styles import ParagraphStyle
-    from reportlab.lib.units import mm
+def register_pdf_font(font_path: str | None = None) -> tuple[str, str, bool]:
+    """Register the first usable Unicode TrueType font; return (family, bold face, has rupee).
+    Falls back to Helvetica (no rupee glyph)."""
     from reportlab.pdfbase import pdfmetrics
     from reportlab.pdfbase.ttfonts import TTFont
-    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
 
     base, bold, rupee = "Helvetica", "Helvetica-Bold", False
     for cand in (font_path, *_FONT_CANDIDATES):
@@ -544,12 +542,25 @@ def write_pdf(note: Note, path: Path | str, *, font_path: str | None = None) -> 
             pdfmetrics.registerFontFamily("NoteFont", normal="NoteFont", bold=bold, italic="NoteFont", boldItalic=bold)
             rupee = 0x20B9 in font.face.charToGlyph
             break
-    sym = (lambda s: s) if rupee else (lambda s: s.replace("\u20b9", "INR "))
+    return ("NoteFont" if base == "NoteFont" else "Helvetica"), bold, rupee
+
+
+def pdf_symbols(rupee: bool):
+    """A text mapper that spells the rupee sign out when the font cannot draw it."""
+    return (lambda s: s) if rupee else (lambda s: s.replace("\u20b9", "INR "))
+
+
+def write_pdf(note: Note, path: Path | str, *, font_path: str | None = None) -> None:
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.lib.units import mm
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+
+    fam, bold, rupee = register_pdf_font(font_path)
+    sym = pdf_symbols(rupee)
 
     def esc(s: str) -> str:
         return escape(sym(s))
-
-    fam = "NoteFont" if base == "NoteFont" else "Helvetica"
 
     body = ParagraphStyle("body", fontName=fam, fontSize=9, leading=12, spaceAfter=3)
     amber = ParagraphStyle("amber", parent=body, backColor=f"#{EXCEPTION_FILL}", textColor=f"#{TAG_COLOURS['EXCEPTION']}")

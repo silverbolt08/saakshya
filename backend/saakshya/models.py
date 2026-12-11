@@ -339,6 +339,22 @@ class ExceptionDismissal(Base):
     ts: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
 
 
+class OutputVersion(Base):
+    """One rendered output pack of a case (`outputs/<slug>/v<N>/`). Append-only; the version
+    number is unique per case and `files_json` lists `{name, sha256, bytes}` of every file."""
+
+    __tablename__ = "output_versions"
+    __table_args__ = (UniqueConstraint("case_id", "version"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    case_id: Mapped[int] = mapped_column(ForeignKey("cases.id"), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    analysis_id: Mapped[str] = mapped_column(ForeignKey("analysis_runs.id"))
+    provider: Mapped[str] = mapped_column(String(32))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+    files_json: Mapped[str] = mapped_column(Text, default="[]")
+
+
 for _table in (
     AnalysisRun.__table__,
     FactRow.__table__,
@@ -346,6 +362,7 @@ for _table in (
     PolicyRow.__table__,
     AnalysisException.__table__,
     ExceptionDismissal.__table__,
+    OutputVersion.__table__,
 ):
     for _op in ("UPDATE", "DELETE"):
         event.listen(

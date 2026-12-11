@@ -264,6 +264,49 @@ def analyse(
 
 
 @app.command()
+def render(
+    slug: str,
+    analysis: str | None = typer.Option(None, "--analysis", help="Analysis id (default: latest)"),
+    provider: str = typer.Option("replay", "--provider", help="replay | ollama | gemini | none"),
+    record: bool = typer.Option(False, "--record", help="Record LLM calls to data/replay"),
+) -> None:
+    """Write the output pack (Working, IC Note, exception report, audit) as the next version."""
+    import json
+
+    from saakshya.llm import ResidencyError
+    from saakshya.pipeline.render_job import render_outputs
+
+    if provider not in PROVIDERS:
+        typer.echo(f"Unknown provider {provider!r}; use one of {', '.join(PROVIDERS)}", err=True)
+        raise typer.Exit(2)
+    if record and provider in ("replay", "none"):
+        typer.echo(f"--record does not apply to provider {provider!r}", err=True)
+        raise typer.Exit(2)
+    settings = get_settings()
+    engine, factory = _open_case(settings, slug)
+    try:
+        with factory() as session:
+            try:
+                row = render_outputs(
+                    session, slug, analysis_id=analysis, provider_name=provider,
+                    record=record, settings=settings,
+                )  # fmt: skip
+            except (ValueError, ResidencyError) as exc:
+                typer.echo(f"Render refused: {exc}", err=True)
+                raise typer.Exit(1) from exc
+            version, aid = row.version, row.analysis_id
+    finally:
+        engine.dispose()
+    folder = settings.storage_dir / "outputs" / slug / f"v{version}"
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    rc = manifest["recalc"]
+    typer.echo(f"rendered {slug} v{version} from analysis {aid} -> {folder}")
+    typer.echo(f"Recalc: {rc['checked']} checked, {rc['mismatches']} mismatches")
+    for name, n in manifest["narratives"].items():
+        typer.echo(f"  narrative {name}: {n['status']} (attempts {n['attempts']})")
+
+
+@app.command()
 def whatif(
     slug: str,
     bid: str = typer.Option(..., "--bid", help="Proposed bid in INR crore"),

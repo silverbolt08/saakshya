@@ -15,13 +15,11 @@ from sqlalchemy import select
 from saakshya.analyse.metrics import load_metrics
 from saakshya.catalog import load_field_catalog
 from saakshya.db import make_engine, make_session_factory
-from saakshya.index.page_index import PageIndex
-from saakshya.llm import make_provider
-from saakshya.models import AnalysisRun, Case, Document
+from saakshya.models import AnalysisRun, Case
 from saakshya.output_map import load_output_map
 from saakshya.pipeline.analyse_job import load_analysis
+from saakshya.pipeline.render_job import draft_all_narratives
 from saakshya.policy.rules import load_policy_rules
-from saakshya.render.narrative import draft_narrative
 from saakshya.settings import get_settings
 
 
@@ -39,7 +37,6 @@ def main() -> int:
     specs = load_metrics(cfg / "metrics.yaml", catalog)
     rules = load_policy_rules(cfg / "policy_rules.yaml", settings.data_dir / "cases" / args.slug, cfg)
     omap = load_output_map(cfg / "output_map.yaml", catalog, rules)
-    provider = None if args.provider == "none" else make_provider(settings, args.provider)
     engine = make_engine(settings.db_url)
     with make_session_factory(engine)() as session:
         case = session.scalar(select(Case).where(Case.slug == args.slug))
@@ -47,22 +44,16 @@ def main() -> int:
             select(AnalysisRun).where(AnalysisRun.case_id == case.id).order_by(AnalysisRun.created_at.desc())
         ).first()
         analysis = load_analysis(session, run.id)
-        rhp = session.scalars(
-            select(Document).where(Document.case_id == case.id, Document.doc_type == "rhp")
-        ).first()
-        index = PageIndex.build(session, case.id)
-        for sec in omap.note_sections:
-            if not sec.narrative_topics:
-                continue
-            r = draft_narrative(
-                sec, analysis, rhp, index, provider, session=session, catalog=catalog, specs=specs
-            )
-            print(f"== {sec.name}: {r.status} attempts={r.attempts}")
+        results = draft_all_narratives(
+            session, settings, case, analysis, omap, catalog, specs, args.provider
+        )
+        for name, r in results.items():
+            print(f"== {name}: {r.status} attempts={r.attempts}")
             for why in r.rejections:
                 print(f"   rejected: {why}")
             for s in r.sentences:
                 print(f"   - {s.text.splitlines()[0]}  {s.fact_ids} p{s.source_pages}")
-            sys.stdout.flush()
+        sys.stdout.flush()
     engine.dispose()
     return 0
 
