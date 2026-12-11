@@ -382,6 +382,110 @@ def critic(
     return None
 
 
+# --- post-acceptance filter -------------------------------------------------------------------
+# The critic checks that words are supported by the cited page, not that claims are true. After
+# the retry loop, accepted sentences are dropped when they make a leadership claim, draw an
+# inference ("highlighting", "contributes to", ...) or name a person whose name is not in a cited
+# fact's value. Conservative on purpose: a false drop costs a sentence, a false keep a wrong fact.
+
+POST_FILTER_PHRASES = (
+    "led by", "headed by", "under the leadership", "highlighting", "highlights", "showcasing",
+    "showcases", "demonstrating", "demonstrates", "reflecting", "reflects", "contributing to",
+    "contributes to", "underscoring", "underscores", "testament", "commitment to",
+)
+_POST_FILTER_RES = [
+    (p, re.compile(r"\b" + r"\s+".join(map(re.escape, p.split())) + r"\b", re.IGNORECASE))
+    for p in POST_FILTER_PHRASES
+]
+_NAME_TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z'\u2019&\-]*")
+_NAME_ALLOW_TEXT = (
+    # function words that can start a sentence or clause
+    "a an the this these that those its it in on at as of for from with by to and or but if "
+    "also further furthermore additionally however moreover while since during under over "
+    "promoters promoter customer customers revenue company's issuer's "
+    # the issuer, places and documents
+    "company issuer tonbo imaging india indian limited ltd private pvt usa united states "
+    "bengaluru bangalore karnataka rhp prospectus red herring offer equity shares share issue "
+    "price band book running lead managers manager registrar corporate identity number "
+    "restated consolidated standalone financial information statement statements summary "
+    "business strengths strategies strategy risk factors basis objects capital structure "
+    "history management industry overview our government ministry defence defense research "
+    "development centre center board directors director group sebi bse nse "
+    # titles
+    "managing chief executive officer operating technology chairman chairperson independent "
+    "non-executive whole-time nominee secretary compliance president vice head "
+    # periods
+    "fiscal year quarter january february march april may june july august september october "
+    "november december"
+)
+_NAME_ALLOW = frozenset(_NAME_ALLOW_TEXT.split())
+_HONORIFICS = frozenset(["mr", "ms", "mrs", "dr", "shri", "smt", "col", "gen", "lt"])
+
+
+def _norm_word(w: str) -> str:
+    return w.lower().replace("\u2019", "'").strip("'-")
+
+
+def _name_runs(text: str) -> list[list[str]]:
+    """Runs of 2+ consecutive capitalised words (separated only by spaces), skipping
+    allowlisted words, all-caps acronyms and fiscal-period tokens."""
+    plain = _PLACEHOLDER_RE.sub(" , ", text)
+    runs: list[list[str]] = []
+    cur: list[str] = []
+    last_end = -1
+    for m in _NAME_TOKEN_RE.finditer(plain):
+        w = m.group()
+        letters = [c for c in w if c.isalpha()]
+        is_name = (
+            w[0].isupper()
+            and not all(c.isupper() for c in letters)
+            and _norm_word(w) not in _NAME_ALLOW
+            and _norm_word(w).removesuffix("'s") not in _NAME_ALLOW
+            and not _PERIOD_RE.fullmatch(w)
+        )
+        gap = plain[last_end : m.start()].strip() if last_end >= 0 else None
+        adjacent = gap == "" or (gap == "." and bool(cur) and _norm_word(cur[-1]) in _HONORIFICS)
+        if is_name and cur and adjacent:
+            cur.append(w)
+        else:
+            if len(cur) >= 2:
+                runs.append(cur)
+            cur = [w] if is_name else []
+        last_end = m.end()
+    if len(cur) >= 2:
+        runs.append(cur)
+    return runs
+
+
+def post_filter(
+    sentences: list[NarrativeSentence], allowed
+) -> tuple[list[NarrativeSentence], list[str]]:
+    """Accepted sentences without leadership claims, inference phrases or unverified names,
+    and one "post-filter: <reason>" per dropped sentence."""
+    kept: list[NarrativeSentence] = []
+    drops: list[str] = []
+    for s in sentences:
+        plain = _PLACEHOLDER_RE.sub(" ", s.text)
+        why = next((f"post-filter: {p}" for p, rx in _POST_FILTER_RES if rx.search(plain)), None)
+        if why is None:
+            cited = {*_PLACEHOLDER_RE.findall(s.text), *s.fact_ids}
+            values: set[str] = set()
+            if isinstance(allowed, Mapping):
+                for i in cited:
+                    if i in allowed:
+                        value = str(allowed[i]).partition(": ")[2]
+                        values |= {_norm_word(w) for w in _NAME_TOKEN_RE.findall(value)}
+            for run in _name_runs(s.text):
+                if not all(_norm_word(w) in values for w in run):
+                    why = "post-filter: unverified name"
+                    break
+        if why:
+            drops.append(f"{why}: \"{s.text[:80]}\"")
+        else:
+            kept.append(s)
+    return kept, drops
+
+
 def fact_series(analysis, allowed: dict[str, str]) -> dict[str, list[Decimal]]:
     """Annual (FYyyyy) values of every allowed fact or metric, oldest first, usable ones only.
     Keys are fact ids without their period; stub periods are left out (not comparable)."""
@@ -594,6 +698,12 @@ def draft_narrative(
     attempts = 0
 
     def finish(final: bool) -> NarrativeResult:
+        filtered, drops = post_filter(kept, allowed)
+        if drops:
+            rejections.extend(drops)
+            if len(filtered) >= 2:
+                return NarrativeResult(section, filtered, "ok", attempts, rejections)
+            return NarrativeResult(section, [fallback_sentence(allowed)], "fallback", attempts, rejections)
         if kept and (not rejected or (final and len(kept) >= 2)):
             return NarrativeResult(section, kept, "ok", attempts, rejections)
         if kept and len(kept) >= 2:

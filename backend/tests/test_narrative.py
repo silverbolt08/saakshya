@@ -14,6 +14,7 @@ from saakshya.render.narrative import (
     allowed_facts,
     critic,
     draft_narrative,
+    post_filter,
 )
 from tests.test_policy_engine import CATALOG
 from tests.test_working import OMAP, analysis
@@ -577,3 +578,105 @@ def test_provider_none_still_deterministic_for_compliance():
 
 def test_strengths_use_company_sections_only():
     assert SECTIONS["Strengths"].source_sections == ["our_business"]
+
+
+# --- post-acceptance filter ------------------------------------------------------------------
+
+PROMOTERS = {
+    "field:issuer.promoters": "Promoters: Arvind Kondangi Lakshmikumar, Sudhakar Narayanan",
+    "field:issuer.cin": "Corporate Identity Number: U00000KA2008PLC000000",
+}
+
+
+@pytest.mark.parametrize(
+    ("text", "phrase"),
+    [
+        ("The research team is led by engineers.", "led by"),
+        ("The plant is headed by a manager.", "headed by"),
+        ("The company grew under the leadership of its board.", "under the leadership"),
+        ("Leased land, highlighting its reliance on landlords.", "highlighting"),
+        ("This highlights its reliance on landlords.", "highlights"),
+        ("Patents, showcasing its research.", "showcasing"),
+        ("This showcases its research.", "showcases"),
+        ("Exports, demonstrating reach.", "demonstrating"),
+        ("This demonstrates reach.", "demonstrates"),
+        ("Orders, reflecting demand.", "reflecting"),
+        ("This reflects demand.", "reflects"),
+        ("Experience, contributing to its position.", "contributing to"),
+        ("Experience contributes to the business plan.", "contributes to"),
+        ("Patents, underscoring its research.", "underscoring"),
+        ("This underscores its research.", "underscores"),
+        ("Patents are a testament to research.", "testament"),
+        ("It shows a Commitment To research.", "commitment to"),
+    ],
+)
+def test_post_filter_drops_inference_phrases(text, phrase):
+    kept, drops = post_filter([S(text, pages=[3])], {})
+    assert kept == [] and drops[0].startswith(f"post-filter: {phrase}")
+
+
+def test_post_filter_phrases_are_word_bounded():
+    s = S("The company reflected thermal cameras and misled no one in the ledger.", pages=[3])
+    assert post_filter([s], {}) == ([s], [])
+
+
+def test_post_filter_drops_wrong_leader_sentence():
+    s = S("The management team, led by Cecilia D’Souza, has experience in international "
+          "business and finance, contributing to its strategic positioning.", pages=[257])
+    kept, drops = post_filter([s], PROMOTERS)
+    assert kept == [] and drops[0].startswith("post-filter: led by")
+
+
+def test_post_filter_drops_unverified_name():
+    for text in (
+        "Cecilia D’Souza has experience in international business and finance.",
+        "The Executive Director is Cecilia D'Souza, with finance experience.",
+        "Its board includes Mr. Rao as a director.",
+    ):
+        kept, drops = post_filter([S(text, ids=["field:issuer.promoters"], pages=[257])], PROMOTERS)
+        assert kept == [] and drops == [f'post-filter: unverified name: "{text[:80]}"'], text
+
+
+def test_post_filter_keeps_name_from_cited_promoters_value():
+    s = S("Promoters include Arvind Kondangi Lakshmikumar, Managing Director and Chief Executive "
+          "Officer, with experience in sales.", ids=["field:issuer.promoters"], pages=[263])
+    assert post_filter([s], PROMOTERS) == ([s], [])
+    uncited = S(s.text, pages=[263])  # same name, but the promoters fact is not cited
+    assert post_filter([uncited], PROMOTERS)[0] == []
+
+
+def test_post_filter_keeps_ordinary_capitalised_terms():
+    for text in (
+        "The company holds patent registrations in the USA and has pending applications.",
+        "The Offer comprises Equity Shares of Tonbo Imaging India Limited in FY2026.",
+        "RHP's summary of the Restated Consolidated Financial Information covers June and March.",
+        "{{field:issuer.cin}} is the Corporate Identity Number of the issuer.",
+        "The company has a diverse product portfolio with a focus on SWaP optimization and R&D.",
+    ):
+        s = S(text, ids=["field:issuer.cin"] if "cin" in text else [], pages=[3])
+        assert post_filter([s], PROMOTERS) == ([s], []), text
+
+
+INFER = {"text": "Night vision systems are designed for defence, highlighting the company focus.",
+         "fact_ids": [], "source_pages": [3]}
+SECOND = {"text": "Thermal imaging cameras serve defence customers.", "fact_ids": [],
+          "source_pages": [3]}
+
+
+def test_post_filter_below_two_falls_back(world, session):
+    r = run(world, session, FakeProvider([{"sentences": [GOOD["sentences"][0], INFER]}]))
+    assert r.status == "fallback" and r.sentences[0].text.startswith(FALLBACK_TEXT)
+    assert r.rejections[-1].startswith("post-filter: highlighting")
+
+
+def test_post_filter_two_left_stays_ok(world, session):
+    r = run(world, session, FakeProvider([{"sentences": [GOOD["sentences"][0], SECOND, INFER]}]))
+    assert (r.status, len(r.sentences)) == ("ok", 2)
+    assert [x for x in r.rejections if x.startswith("post-filter")] == [r.rejections[-1]]
+
+
+def test_post_filter_runs_after_the_loop_so_prompts_are_unchanged(world, session):
+    p = FakeProvider([{"sentences": [INFER]}, BARE, BARE])
+    r = run(world, session, p)
+    assert len(p.calls) == 1  # INFER passed the critic; no retry was asked for it
+    assert r.status == "fallback"
