@@ -45,14 +45,38 @@ def test_render_creates_v1_then_v2_without_overwrite(analysed_db):
     assert len(_rendered_events(session)) == 2 and verify_chain(session).ok
 
 
-def test_existing_version_folder_refuses(analysed_db):
+def test_orphan_version_folder_is_skipped_and_untouched(analysed_db):
     session, cfg, _ = analysed_db
     run_analysis(session, "tonbo", settings=cfg)
-    (cfg.storage_dir / "outputs/tonbo/v1").mkdir(parents=True)
-    with pytest.raises(RenderError, match="already exists"):
+    orphan = cfg.storage_dir / "outputs/tonbo/v1"
+    orphan.mkdir(parents=True)
+    (orphan / "keep.txt").write_bytes(b"orphan")
+    stale = cfg.storage_dir / "outputs/tonbo/.tmp-v9-deadbeef"
+    stale.mkdir()
+    row = _render(analysed_db)
+    assert row.version == 2
+    assert (orphan / "keep.txt").read_bytes() == b"orphan" and not stale.exists()
+    after = json.loads(_rendered_events(session)[0].after_json)
+    assert after["orphans"] == ["v1"]
+
+
+def test_concurrent_version_insert_is_a_render_error(analysed_db, monkeypatch):
+    from sqlalchemy.exc import IntegrityError
+
+    session, cfg, _ = analysed_db
+    run_analysis(session, "tonbo", settings=cfg)
+    real = session.commit
+
+    def boom():
+        raise IntegrityError("insert", {}, Exception("UNIQUE constraint failed"))
+
+    monkeypatch.setattr(session, "commit", boom)
+    with pytest.raises(RenderError, match="concurrent render; retry"):
         _render(analysed_db)
-    assert session.scalar(select(func.count()).select_from(OutputVersion)) == 0
+    monkeypatch.setattr(session, "commit", real)
     assert not _rendered_events(session)
+    base = cfg.storage_dir / "outputs/tonbo"
+    assert not any(base.iterdir())
 
 
 def test_recalc_mismatch_refuses_render(analysed_db, monkeypatch):

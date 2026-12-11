@@ -13,11 +13,13 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 import shutil
 import uuid
 from pathlib import Path
 
-from sqlalchemy import func, select
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from saakshya.analyse.metrics import load_metrics
@@ -97,6 +99,7 @@ def render_outputs(
     settings = settings or get_settings()
     if record:
         settings = settings.model_copy(update={"replay_mode": "record"})
+    owns_txn = not session.in_transaction()  # only then may a failure roll the session back
     case = session.scalar(select(Case).where(Case.slug == case_slug))
     if case is None:
         raise ValueError(f"unknown case {case_slug!r}")
@@ -110,19 +113,25 @@ def render_outputs(
         raise ValueError(f"analysis {analysis_id!r} does not belong to case {case_slug!r}")
 
     case_id, issuer = case.id, case.issuer_name
-    version = (
-        session.scalar(
-            select(func.max(OutputVersion.version)).where(OutputVersion.case_id == case_id)
-        )
-        or 0
-    ) + 1
     base = settings.storage_dir / "outputs" / case_slug
+    base.mkdir(parents=True, exist_ok=True)
+    for stale in base.glob(".tmp-v*"):  # leftovers of a crashed render
+        shutil.rmtree(stale, ignore_errors=True)
+    on_disk = {
+        int(p.name[1:]): p.name
+        for p in base.iterdir()
+        if p.is_dir() and re.fullmatch(r"v\d+", p.name)
+    }
+    in_db = set(
+        session.scalars(select(OutputVersion.version).where(OutputVersion.case_id == case_id))
+    )
+    orphans = [name for n, name in sorted(on_disk.items()) if n not in in_db]
+    version = max([0, *in_db, *on_disk]) + 1  # an orphan folder is never overwritten
     final = base / f"v{version}"
-    if final.exists():
-        raise RenderError(f"{final} already exists; refusing to overwrite a rendered version")
     tmp = base / f".tmp-v{version}-{uuid.uuid4().hex[:8]}"
     tmp.mkdir(parents=True)
     moved = False
+    savepoint = None
     try:
         cfg = settings.config_dir
         catalog = load_field_catalog(cfg / "field_catalog.yaml", cfg / "rhp_sections.yaml")
@@ -168,12 +177,15 @@ def render_outputs(
         entries = [_file_entry(p) for p in main]
 
         # the render event first, so the audit export below includes it
+        if not owns_txn:
+            savepoint = session.begin_nested()  # undo only our own writes on failure
         append_event(
             session, case_id=case_id, actor=actor, action="output.rendered",
             entity_type="output_version", entity_id=f"{case_slug}/v{version}",
             after={
                 "version": version, "analysis_id": analysis_id, "provider": provider_name,
                 "files": {e["name"]: e["sha256"] for e in entries},
+                "orphans": orphans,
             },
             version=version,
         )  # fmt: skip
@@ -203,10 +215,19 @@ def render_outputs(
         tmp.rename(final)
         moved = True
         session.commit()
-    except BaseException:
-        session.rollback()
+    except BaseException as exc:
+        # Roll back only what render owns: the whole transaction if render opened it, else
+        # just the savepoint taken before its first write.
+        if owns_txn:
+            session.rollback()
+        elif savepoint is not None and savepoint.is_active:
+            savepoint.rollback()
         shutil.rmtree(tmp, ignore_errors=True)
         if moved:
             shutil.rmtree(final, ignore_errors=True)
+        if isinstance(exc, IntegrityError) or (
+            isinstance(exc, OperationalError) and "locked" in str(exc).lower()
+        ):
+            raise RenderError("concurrent render; retry") from exc
         raise
     return row
