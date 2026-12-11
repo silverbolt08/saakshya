@@ -104,10 +104,17 @@ def test_metric_refused():
 
 
 def test_cross_check_mismatch():
-    cc = CrossCheck("financial.roce", "12.1", "14.0", False)
+    cc = CrossCheck("financial.roce", "12.1", "14.0", False, mismatch=True)
     i = build(metrics=[metric("REVIEW", "differs from prospectus financial.roce 14.0", cc)])[0]
     check(i, "unsupported_calculation", "medium", False)
     assert (i.entity_type, i.entity_id, i.period) == ("metric", "m1", "FY2026")
+
+
+def test_cross_check_flag_not_reason_text_decides():
+    cc = CrossCheck("financial.roce", "12.1", "14.0", False, mismatch=True)
+    assert len(build(metrics=[metric("REVIEW", "something else entirely", cc)])) == 1
+    cc2 = CrossCheck("financial.roce", "12.1", "14.0", False)
+    assert build(metrics=[metric("REVIEW", "differs from prospectus (text only)", cc2)]) == []
 
 
 def test_metric_ok_cross_check_matches_no_exception():

@@ -83,6 +83,7 @@ class CrossCheck:
     matches: bool
     source: str | None = None
     note: str = ""
+    mismatch: bool = False  # the result was flagged REVIEW for differing from the prospectus
 
 
 @dataclass(frozen=True)
@@ -406,6 +407,7 @@ def compute_metrics(
         cc = _cross_check(spec, period, ev.value, fact_map, source_of)
         if cc is not None and not cc.matches and spec.cross_check_mode == "value":
             review.append(f"differs from prospectus {cc.field_id} {cc.extracted}")
+            cc = replace(cc, mismatch=True)
         reasons = [*review, *(unknown if ev.basis else [])]
         meta[(spec.id, period)] = _Meta(ev.basis, ev.basis is None and bool(ev.unknown_basis))
         return done("REVIEW" if reasons else "OK", result=ev.value, inputs=inputs, cc=cc,
@@ -436,14 +438,18 @@ def _apply_method_pairs(specs, results: list[MetricResult], facts: list[Fact]):
             out.append(r)
         elif method == "neither" and r.status in _USABLE:
             why = "neither RoNW method reproduces the prospectus"
-            out.append(replace(r, status="REVIEW",
+            cc = None if r.cross_check is None else replace(r.cross_check, mismatch=True)
+            out.append(replace(r, status="REVIEW", cross_check=cc,
                                reason="; ".join(x for x in (r.reason, why) if x)))  # fmt: skip
         elif r.cross_check is not None and method in ("average", "closing"):
             note = f"prospectus uses the {method} method"
             r = replace(r, cross_check=replace(r.cross_check, note=note))
             if r.metric_id.endswith(method) and not r.cross_check.matches and r.status in _USABLE:
                 why = f"differs from prospectus {r.cross_check.field_id} {r.cross_check.extracted}"
-                r = replace(r, status="REVIEW", reason="; ".join(x for x in (r.reason, why) if x))
+                r = replace(
+                    r, status="REVIEW", reason="; ".join(x for x in (r.reason, why) if x),
+                    cross_check=replace(r.cross_check, mismatch=True),
+                )  # fmt: skip
             out.append(r)
         else:
             out.append(r)

@@ -90,10 +90,7 @@ def build_exceptions(
             add("unsupported_calculation", "medium", False, "metric", m.metric_id, m.period,
                 f"{w} refused: {m.reason or m.display}")  # fmt: skip
         elif (
-            m.cross_check is not None
-            and not m.cross_check.matches
-            and m.status in ("OK", "REVIEW")
-            and "prospectus" in (m.reason or "")
+            m.cross_check is not None and m.cross_check.mismatch and m.status in ("OK", "REVIEW")
         ):
             add("unsupported_calculation", "medium", False, "metric", m.metric_id, m.period,
                 f"{w}: {m.reason}")  # fmt: skip

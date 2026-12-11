@@ -126,3 +126,55 @@ def test_whatif_api(analysed_db):  # noqa: F811
         assert client.post("/cases/tonbo/what-if", json={"bid_amount": 15}).status_code == 422
         assert client.post("/cases/nope/what-if", json={"bid_amount": "15"}).status_code == 404
     assert len(_events(session)) == 1
+
+
+def test_bid_format():
+    from saakshya.pipeline.analyse_job import parse_bid
+
+    for bad in ("1e3", "1e999999", "-5", "0", "10.123", "1000000", " 10", "1 0", "+5", "0.00", ".5"):
+        with pytest.raises(ValueError):
+            parse_bid(bad)
+    assert parse_bid("10") == Decimal(10) and parse_bid("15.5") == Decimal("15.5")
+    assert parse_bid("999999.99") == Decimal("999999.99")
+
+
+def test_whatif_unchanged_inputs_no_reason(analysed_db):  # noqa: F811
+    session, cfg, _ = analysed_db
+    run_analysis(session, "tonbo", settings=cfg)
+    rep = what_if(session, "tonbo", "10", actor="t", settings=cfg)
+    assert not any("inputs changed" in r for r in rep.reasons)
+    assert _rule(rep).status == "PASS"
+    fin = session.scalars(select(AuditEvent).where(AuditEvent.action == "analysis.finished")).one()
+    keys = {"cme_document_id", "cme_sha256", "cme_as_on", "policy_rules_sha256",
+            "policy_signed_off", "metrics_sha256", "analysis_cfg_sha256"}  # fmt: skip
+    assert set(json.loads(fin.after_json)["inputs"]) == keys
+    assert json.loads(_events(session)[0].after_json)["inputs"] == json.loads(fin.after_json)["inputs"]
+
+
+def test_whatif_changed_cme_forces_manual_review(analysed_db):  # noqa: F811
+    session, cfg, _ = analysed_db
+    run_analysis(session, "tonbo", settings=cfg)
+    p = cfg.storage_dir / "cme.xlsx"
+    p.write_bytes(p.read_bytes() + b"\0")  # trailing bytes: still a valid xlsx, new hash
+    rep = what_if(session, "tonbo", "10", actor="t", settings=cfg)
+    r = _rule(rep)
+    assert r.status == "MANUAL_REVIEW" and any("inputs changed since analysis" in x for x in r.reasons)
+    assert rep.conclusion == "BLOCKED"
+    assert any("inputs changed since analysis" in x and "cme_sha256" in x for x in rep.reasons)
+    after = json.loads(_events(session)[0].after_json)
+    assert "cme_sha256" in after["inputs_changed"]
+    # a rule that does not read the CME is not touched by a CME change
+    assert _rule(rep, "IP/EQ/5.1.1").status == "CONDITIONAL"
+
+
+def test_whatif_changed_policy_config_flags_all_rules(analysed_db, tmp_path):  # noqa: F811
+    session, cfg, _ = analysed_db
+    run_analysis(session, "tonbo", settings=cfg)
+    cfg2 = cfg.model_copy(update={"data_dir": tmp_path / "data"})
+    case_dir = tmp_path / "data" / "cases" / "tonbo"
+    case_dir.mkdir(parents=True)
+    src = cfg.data_dir / "cases" / "tonbo" / "analysis.yaml"
+    (case_dir / "analysis.yaml").write_text(src.read_text(encoding="utf-8") + "\n# edited\n", encoding="utf-8")
+    rep = what_if(session, "tonbo", "10", actor="t", settings=cfg2)
+    assert all(r.status == "MANUAL_REVIEW" for r in rep.results)
+    assert "analysis_cfg_sha256" in json.loads(_events(session)[0].after_json)["inputs_changed"]

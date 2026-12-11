@@ -11,11 +11,13 @@ analysis for another bid; it only appends one `policy.what_if` audit event.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
+import re
 from collections import Counter
-from dataclasses import asdict, dataclass
-from decimal import Decimal, InvalidOperation
+from dataclasses import asdict, dataclass, replace
+from decimal import Decimal
 from pathlib import Path
 
 from sqlalchemy import select
@@ -54,6 +56,7 @@ from saakshya.extract.llm_extract import case_periods
 from saakshya.models import (
     AnalysisException,
     AnalysisRun,
+    AuditEvent,
     Case,
     Document,
     FactRow,
@@ -77,19 +80,26 @@ class LoadedAnalysis:
     exceptions: list[tuple[int, ExceptionItem]]
 
 
+_BID_RE = re.compile(r"^\d{1,6}(\.\d{1,2})?$")
+
+
 def parse_bid(value: object) -> Decimal:
-    """A bid in INR crore: a positive, finite Decimal given as str or Decimal (never a float)."""
+    """A bid in INR crore: a plain decimal string (at most 6 integer and 2 fraction digits, so
+    999999.99 at most), greater than zero. A Decimal is accepted through its plain text; a
+    float or anything else is not."""
     if isinstance(value, Decimal):
-        bid = value
+        text = format(value, "f") if value.is_finite() else str(value)
     elif isinstance(value, str):
-        try:
-            bid = Decimal(value.strip())
-        except InvalidOperation:
-            raise ValueError(f"bid {value!r} is not a number") from None
+        text = value
     else:
         raise ValueError(f"bid must be a decimal string, not {type(value).__name__}")  # noqa: TRY004
-    if not bid.is_finite() or bid <= 0:
-        raise ValueError(f"bid must be a positive number of crore, got {bid}")
+    if not _BID_RE.match(text):
+        raise ValueError(
+            f"bid {text!r} must be a plain number of crore like 10 or 15.5 (up to 6 digits, 2 decimals)"
+        )
+    bid = Decimal(text)
+    if bid <= 0:
+        raise ValueError(f"bid must be greater than zero, got {text}")
     return bid
 
 
@@ -136,6 +146,32 @@ def _context(session: Session, settings: Settings, case: Case) -> _Context:
         labels={d.id: DOC_LABELS.get(d.doc_type.value, d.doc_type.value) for d in docs},
         docs=docs,
     )
+
+
+def _sha(path: Path) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+CME_KEYS = ("cme_document_id", "cme_sha256", "cme_as_on")
+
+
+def inputs_fingerprint(ctx: _Context) -> dict:
+    """What an analysis depended on besides the facts: the CME file, the policy rules, the
+    metric definitions and the case's analysis settings (file bytes hashed)."""
+    cfg = ctx.settings.config_dir
+    cme_doc = next(
+        (d for d in ctx.docs if d.doc_type == DocType.cme_summary and d.duplicate_of is None), None
+    )
+    return {
+        "cme_document_id": None if ctx.cme is None or cme_doc is None else cme_doc.id,
+        "cme_sha256": None if ctx.cme is None or cme_doc is None
+        else _sha(ctx.settings.storage_abs(cme_doc.storage_path)),
+        "cme_as_on": None if ctx.cme is None else str(ctx.cme.as_on),
+        "policy_rules_sha256": _sha(cfg / "policy_rules.yaml"),
+        "policy_signed_off": ctx.rules.signed_off_by is not None,
+        "metrics_sha256": _sha(cfg / "metrics.yaml"),
+        "analysis_cfg_sha256": _sha(ctx.settings.data_dir / "cases" / ctx.case.slug / "analysis.yaml"),
+    }  # fmt: skip
 
 
 def _case(session: Session, slug: str) -> Case:
@@ -209,6 +245,7 @@ def run_analysis(
             if not ok
         ]
         items = build_exceptions(facts, metrics, policy, inadmissible, ctx.catalog, case.issue_profile)
+        fingerprint = inputs_fingerprint(ctx)
         run = AnalysisRun(
             id=analysis_id, case_id=case_id, extraction_run_id=extraction_run,
             lifecycle_stage=stage, as_of=as_of, bid_amount=_bid_text(bid),
@@ -227,6 +264,7 @@ def run_analysis(
             after={
                 "extraction_run": extraction_run, "bid_amount": _bid_text(bid),
                 "conclusion": policy.conclusion, "provisional": policy.provisional,
+                "inputs": fingerprint,
                 "facts": _counts(facts, lambda f: f.status),
                 "metrics": _counts(metrics, lambda m: m.status),
                 "rules": _counts(policy.results, lambda r: r.status),
@@ -235,13 +273,17 @@ def run_analysis(
         )  # fmt: skip
         session.commit()
     except BaseException as exc:
-        session.rollback()
-        append_event(
-            session, case_id=case_id, actor=actor, action="analysis.failed",
-            entity_type="analysis", entity_id=analysis_id,
-            after={"error": f"{type(exc).__name__}: {exc}"[:500]},
-        )  # fmt: skip
-        session.commit()
+        try:
+            session.rollback()
+            append_event(
+                session, case_id=case_id, actor=actor, action="analysis.failed",
+                entity_type="analysis", entity_id=analysis_id,
+                after={"error": f"{type(exc).__name__}: {exc}"[:500]},
+            )  # fmt: skip
+            session.commit()
+        except Exception:
+            log.exception("could not record analysis.failed for %s", analysis_id)
+            session.rollback()
         raise
     return run
 
@@ -291,14 +333,19 @@ def _exception_row(aid: str, e: ExceptionItem) -> AnalysisException:
 # --- reading back ------------------------------------------------------------------------------
 
 
+_SUFFIX_RE = re.compile(r"-(\d+)$")
+
+
+def _id_number(analysis_id: str) -> int:
+    m = _SUFFIX_RE.search(analysis_id)
+    return int(m.group(1)) if m else 1
+
+
 def latest_analysis(session: Session, case_slug: str) -> AnalysisRun | None:
+    """Newest by creation time; ties (same second) go to the higher numeric id suffix."""
     case = _case(session, case_slug)
-    return session.scalars(
-        select(AnalysisRun)
-        .where(AnalysisRun.case_id == case.id)
-        .order_by(AnalysisRun.created_at.desc(), AnalysisRun.id.desc())
-        .limit(1)
-    ).first()
+    runs = session.scalars(select(AnalysisRun).where(AnalysisRun.case_id == case.id)).all()
+    return max(runs, key=lambda r: (r.created_at, r.id.split("-")[0], _id_number(r.id)), default=None)
 
 
 def _lines(text: str) -> tuple[InputLineage, ...]:
@@ -403,6 +450,11 @@ def what_if(
         ctx.rules, ctx.specs, loaded.facts, ctx.periods, ctx.cme, bid, ctx.case_cfg, run.as_of,
         doc_labels=ctx.labels,
     )  # fmt: skip
+    now = inputs_fingerprint(ctx)
+    then = _analysis_fingerprint(session, run.id)
+    changed = sorted(k for k in now if then is None or then.get(k) != now[k])
+    if changed:
+        report = _flag_changed_inputs(report, ctx.rules, run.id, changed)
     append_event(
         session, case_id=case.id, actor=actor, action="policy.what_if",
         entity_type="analysis", entity_id=run.id,
@@ -410,10 +462,45 @@ def what_if(
             "bid_amount": _bid_text(bid),
             "statuses": {r.rule_id: r.status for r in report.results},
             "conclusion": report.conclusion,
+            "inputs": now,
+            "inputs_changed": changed,
         },
     )  # fmt: skip
     session.commit()
     return report
+
+
+def _analysis_fingerprint(session: Session, analysis_id: str) -> dict | None:
+    ev = session.scalars(
+        select(AuditEvent).where(
+            AuditEvent.action == "analysis.finished", AuditEvent.entity_id == analysis_id
+        )
+    ).first()
+    if ev is None or not ev.after_json:
+        return None
+    return json.loads(ev.after_json).get("inputs")
+
+
+def _flag_changed_inputs(report: PolicyReport, rules, analysis_id: str, changed: list[str]):
+    """The inputs differ from those the analysis used: the affected rules cannot be trusted, so
+    they become MANUAL_REVIEW (a CME change touches the rules that read the CME; a change to
+    the rules, metrics or settings touches every rule)."""
+    why = f"inputs changed since analysis {analysis_id}: {', '.join(changed)}"
+    only_cme = all(k in CME_KEYS for k in changed)
+    cme_rules = {r.id for r in rules.rules if any(i.startswith("cme.") for i in r.inputs)}
+    results = tuple(
+        replace(r, status="MANUAL_REVIEW", reasons=(why, *r.reasons))
+        if (not only_cme or r.rule_id in cme_rules)
+        else r
+        for r in report.results
+    )
+    return PolicyReport(
+        results=results,
+        conclusion="BLOCKED",
+        provisional=report.provisional,
+        reasons=(why, *flagged_reasons(results)),
+        interim_loss=report.interim_loss,
+    )
 
 
 def report_to_dict(report: PolicyReport) -> dict:

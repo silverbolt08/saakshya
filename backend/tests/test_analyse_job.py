@@ -166,3 +166,32 @@ def test_no_cme_document_blocks_bid_rules(analysed_db):
     pol = {r.rule_id: r for r in load_analysis(session, run.id).policy.results}
     assert pol["IP/EQ/4.3.1"].status == "MANUAL_REVIEW"
     assert any("CME summary not registered" in x for x in pol["IP/EQ/4.3.1"].reasons), pol["IP/EQ/4.3.1"].reasons
+
+
+def test_failed_write_does_not_mask_original_error(analysed_db, monkeypatch):
+    session, cfg, _ = analysed_db
+
+    def boom(*a, **k):
+        raise RuntimeError("original")
+
+    real = analyse_job.append_event
+
+    def flaky(*a, **k):
+        if k.get("action") == "analysis.failed":
+            raise OSError("disk gone")
+        return real(*a, **k)
+
+    monkeypatch.setattr(analyse_job, "build_exceptions", boom)
+    monkeypatch.setattr(analyse_job, "append_event", flaky)
+    with pytest.raises(RuntimeError, match="original"):
+        run_analysis(session, "tonbo", settings=cfg)
+
+
+def test_latest_analysis_ties_break_by_numeric_id(analysed_db):
+    session, _cfg, case = analysed_db
+    for n in (2, 10, 9):  # string order would put "...-9" last; numeric order puts "-10" last
+        session.add(AnalysisRun(id=f"20261211T000000Z-analysis-{n}", case_id=case.id,
+                                extraction_run_id="r", lifecycle_stage=case.lifecycle_stage,
+                                as_of=case.as_of, created_at=datetime(2026, 12, 11)))  # fmt: skip
+    session.commit()
+    assert latest_analysis(session, "tonbo").id.endswith("-10")
