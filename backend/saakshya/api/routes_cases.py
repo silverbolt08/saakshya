@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import AwareDatetime, BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -62,3 +62,28 @@ def get_case(case_id: int, session: Session = Depends(get_session)) -> dict:
         .group_by(Document.parse_status)
     ).all()
     return {**case_out(case), "document_counts": {status.value: n for status, n in rows}}
+
+
+class WhatIfIn(BaseModel):
+    bid_amount: str  # INR crore as a decimal string, never a float
+
+
+@router.post("/cases/{slug}/what-if")
+def what_if_route(
+    slug: str, body: WhatIfIn, request: Request, session: Session = Depends(get_session)
+) -> dict:
+    from saakshya.pipeline.analyse_job import parse_bid, report_to_dict, what_if
+
+    if session.scalar(select(Case.id).where(Case.slug == slug)) is None:
+        raise HTTPException(404, "Case not found")
+    try:
+        bid = parse_bid(body.bid_amount)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    try:
+        report = what_if(
+            session, slug, bid, actor="api", settings=request.app.state.settings
+        )
+    except LookupError as exc:
+        raise HTTPException(409, str(exc)) from None
+    return report_to_dict(report)

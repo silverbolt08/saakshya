@@ -303,6 +303,11 @@ def _interim_loss(facts: list[Fact]) -> str | None:
     return None
 
 
+def interim_loss(facts: list[Fact]) -> str | None:
+    """The latest stub-period loss as text, or None (public name of the report's flag)."""
+    return _interim_loss(facts)
+
+
 def _line_value(m: MetricResult, prefix: str) -> str | None:
     for i in m.inputs:
         if i.ref.startswith(prefix) and i.value is not None:
@@ -387,6 +392,15 @@ def _metric_rule(
     return RuleResult(status="PASS" if ok else "FAIL", reasons=reasons, near_limit=near, **base)
 
 
+def flagged_reasons(results) -> tuple[str, ...]:
+    """The report's reasons: every FAIL and MANUAL_REVIEW rule with its own reasons."""
+    return tuple(
+        f"{r.rule_id} {r.status}: {'; '.join(r.reasons)}"
+        for r in results
+        if r.status in ("MANUAL_REVIEW", "FAIL")
+    )
+
+
 def evaluate_policy(
     rules: PolicyRuleSet,
     facts: list[Fact],
@@ -402,7 +416,7 @@ def evaluate_policy(
         if rules.effective_date > as_of.date()
         else None
     )
-    cme_problem = None
+    cme_problem = "CME summary not registered" if cme is None else None
     if cme is not None:
         if cme.as_on > as_of.date():
             cme_problem = "CME dated after as_of"
@@ -432,7 +446,6 @@ def evaluate_policy(
             r = _metric_rule(rule, mmap, cme, case_cfg, effective_problem, cme_problem)
         results.append(r)
 
-    flagged = [r for r in results if r.status in ("MANUAL_REVIEW", "FAIL")]
     if any(r.status == "MANUAL_REVIEW" for r in results):
         conclusion = "BLOCKED"
     elif any(r.status == "FAIL" for r in results):
@@ -443,6 +456,6 @@ def evaluate_policy(
         results=tuple(results),
         conclusion=conclusion,
         provisional=rules.signed_off_by is None,
-        reasons=tuple(f"{r.rule_id} {r.status}: {'; '.join(r.reasons)}" for r in flagged),
+        reasons=flagged_reasons(results),
         interim_loss=_interim_loss(facts),
     )

@@ -177,6 +177,116 @@ def extract(
     )
 
 
+def _open_case(settings, slug: str):
+    """Engine and session factory for a known case, else exit 2."""
+    engine = make_engine(settings.db_url)
+    init_db(engine)
+    factory = make_session_factory(engine)
+    with factory() as session:
+        known = session.scalar(select(Case.id).where(Case.slug == slug)) is not None
+    if not known:
+        engine.dispose()
+        typer.echo(f"Unknown case: {slug}", err=True)
+        raise typer.Exit(2)
+    return engine, factory
+
+
+def _bid_option(bid: str | None):
+    from saakshya.pipeline.analyse_job import parse_bid
+
+    if bid is None:
+        return None
+    try:
+        return parse_bid(bid)
+    except ValueError as exc:
+        typer.echo(f"Bad bid: {exc}", err=True)
+        raise typer.Exit(2) from exc
+
+
+def _echo_rules(report) -> None:
+    for r in report.results:
+        shown = f" [{r.measure_display}]" if r.measure_display else ""
+        near = " (near limit)" if r.near_limit else ""
+        typer.echo(f"  {r.rule_id:<14} {r.status:<14}{shown}{near}")
+        for why in r.reasons:
+            typer.echo(f"      {why}")
+    note = " (provisional \u2013 rules not signed off)" if report.provisional else ""
+    typer.echo(f"Conclusion: {report.conclusion}{note}")
+    if report.interim_loss:
+        typer.echo(f"Interim loss: {report.interim_loss}")
+
+
+@app.command()
+def analyse(
+    slug: str,
+    run: str | None = typer.Option(None, "--run", help="Extraction run id (default: latest finished)"),
+    bid: str | None = typer.Option(None, "--bid", help="Proposed bid in INR crore"),
+) -> None:
+    """Compute metrics, check the policy and list exceptions; saved as one analysis run."""
+    from collections import Counter
+
+    from saakshya.pipeline.analyse_job import load_analysis, run_analysis
+
+    amount = _bid_option(bid)
+    settings = get_settings()
+    engine, factory = _open_case(settings, slug)
+    try:
+        with factory() as session:
+            try:
+                row = run_analysis(
+                    session, slug, extraction_run=run, bid=amount, settings=settings
+                )
+            except ValueError as exc:
+                typer.echo(str(exc), err=True)
+                raise typer.Exit(1) from exc
+            a = load_analysis(session, row.id)
+    finally:
+        engine.dispose()
+
+    def counts(items):
+        return ", ".join(f"{k} {n}" for k, n in sorted(Counter(items).items())) or "none"
+
+    typer.echo(
+        f"analysis {a.run.id} (extraction run {a.run.extraction_run_id}, "
+        f"bid {a.run.bid_amount or 'none'})"
+    )
+    typer.echo(f"Facts: {counts(f.status for f in a.facts)}")
+    for f in a.facts:
+        if f.status == "CONFLICT":
+            typer.echo(f"  CONFLICT {f.field_id} {f.period or '-'}: {'; '.join(f.reasons)}")
+    typer.echo(f"Metrics: {counts(m.status for m in a.metrics)}")
+    typer.echo("Rules:")
+    _echo_rules(a.policy)
+    typer.echo(
+        "Exceptions: " + counts(f"{e.category}/{e.severity}" for _, e in a.exceptions)
+        + f"; hard blocks {sum(e.hard_block for _, e in a.exceptions)}"
+    )
+
+
+@app.command()
+def whatif(
+    slug: str,
+    bid: str = typer.Option(..., "--bid", help="Proposed bid in INR crore"),
+) -> None:
+    """Re-run the bid-dependent metrics and policy for another bid; audited, nothing saved."""
+    from saakshya.pipeline.analyse_job import what_if
+
+    amount = _bid_option(bid)
+    settings = get_settings()
+    engine, factory = _open_case(settings, slug)
+    try:
+        with factory() as session:
+            try:
+                report = what_if(session, slug, amount, actor="cli", settings=settings)
+            except LookupError as exc:
+                typer.echo(str(exc), err=True)
+                raise typer.Exit(1) from exc
+    finally:
+        engine.dispose()
+    typer.echo(f"What-if bid {amount:f} crore:")
+    _echo_rules(report)
+
+
 @groundtruth_app.command("check")
 def groundtruth_check(slug: str) -> None:
     """Run gates 1-2 over data/cases/<slug>/ground_truth.yaml; exit 1 on any failure."""
