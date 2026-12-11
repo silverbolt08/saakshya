@@ -14,7 +14,7 @@ Product: **Saakshya** (साक्ष्य, "evidence"), tagline "Every number
 ## How to run (Windows; uv is not on PATH, so use `python -m uv`)
 ```
 cd backend
-python -m uv run pytest -q              # 635 passed, 1 skipped (Hindi OCR) as of 2026-12-11
+python -m uv run pytest -q              # 1075 passed, 1 skipped (Hindi OCR) as of 2026-12-11 (run with SAAKSHYA_STORAGE_DIR unset)
 python -m uv run saakshya extract tonbo --provider replay   # offline replay of the recorded qwen2.5:7b run (~7 s)
 python -m uv run saakshya eval extraction tonbo --include-unverified   # score vs gold (gold unverified)
 python -m uv run saakshya groundtruth check tonbo   # Phase 1 configs + gold set
@@ -63,7 +63,7 @@ LLM: Ollama 0.40 installed (`%LOCALAPPDATA%/Programs/Ollama/ollama.exe`, model q
   - **Gold set:** `data/cases/tonbo/ground_truth.yaml` has 148 entries: 135 found (all PASS gates 1–2), 8 `not_applicable` (pure Offer for Sale: objects, fresh issue, minimum subscription) and 5 `missing`. **None is verified yet.**
   - **Policy rules:** `config/policy_rules.yaml` covers IP/EQ/4.2.1–4.2.5, 4.3.1, the limits 4.4.1 (₹25 Cr issuer), 4.4.2 (₹300 Cr annual) and 4.4.3 (₹1,000 Cr equity CME), and 5.1.1 stop-loss. Every clause_text must be a whole paragraph of the policy markdown, and the sign-off is null.
   - **`config/output_map.yaml`:** 7 Working tabs and 10 IC Note sections. Recommendation is text-only. Refs are `field:`/`metric:`/`rule:`/`cme:`/`proposal:`/`text:`.
-  - **Check command:** `saakshya groundtruth check tonbo` validates all four files and prints "Metrics to define in Phase 3". Exit codes: 0 ok, 1 FAIL or config error, 2 input error.
+  - **Check command:** `saakshya groundtruth check tonbo` validates all four files and prints "Metrics: 32 defined" (resolves output_map metric refs against config/metrics.yaml). Exit codes: 0 ok, 1 FAIL or config error, 2 input error.
   - **Rating finding:** Tonbo's bank facilities are rated BBB+/Stable by Crisil (RHP p.75), and the Offer itself is unrated. IP/EQ/4.2.1 carries this as a judgement call.
   - **Deferred to Phase 2:**
     - a period-completeness check;
@@ -80,8 +80,13 @@ LLM: Ollama 0.40 installed (`%LOCALAPPDATA%/Programs/Ollama/ollama.exe`, model q
   - **Phase 3 must know:** "latest run" = latest run_id with an `extraction.run_finished` audit event; FieldValue rows are rebuilt per run (key overrides by run/field/period, not id); the 7B model loops on ~1 in 6 calls and misreads scale; THE OFFER prompts change whenever catalog aliases change (re-record).
 - **User to-do (added):** put `GEMINI_API_KEY=...` in `backend/.env` to enable the Gemini bake-off row.
   - **Final review (opus) open items for Phase 3:** (1) `FieldValue.basis` is NULL for consolidated columns without their own heading — NULL means unknown; build a case-level period→basis map before any cross-period growth check (first Phase 3 task); (2) admissibility is not applied: values from post-as_of snapshots can be usable; (3) gate 5 n/a = unconfirmed, not confirmed; (4) a field routed to a confidential doc makes Gemini runs abort (ResidencyError) — needs a local provider or per-group skip.
-- **Phase 3 (Compute and draft): PLAN WRITTEN 2026-12-11**, `docs/superpowers/plans/2026-12-11-saakshya-phase-3-compute-and-draft.md` (10 tasks) on branch `saakshya-phase-3`. The user approved the packages python-docx, reportlab and pycel (add each when its task needs it).
-- **Next:** the user reviews the Phase 3 plan, then execute it subagent-driven.
+- **Phase 3 (Compute and draft): DONE and merged to `main` 2026-12-11** (branch `saakshya-phase-3` kept). Plan `docs/superpowers/plans/2026-12-11-saakshya-phase-3-compute-and-draft.md`. **Every ruling and parked item is in `docs/phase3-rulings.md` — read it.**
+  - **Pipeline:** `saakshya extract tonbo --provider replay` → `saakshya analyse tonbo --bid 10` → `saakshya whatif tonbo --bid 15` → `saakshya render tonbo --provider replay` → `saakshya verify-audit --case tonbo`. API: `POST /cases/{slug}/what-if`.
+  - **Modules:** `saakshya/analyse/` (admissibility, facts, materiality/conflicts, dsl, metrics [32 in config/metrics.yaml], cme, policy, exceptions); `saakshya/pipeline/{analyse_job,render_job}.py`; `saakshya/render/` (working + recalc via pycel, narrative + critic, note docx/pdf, reports, style). Outputs go to `storage/outputs/<slug>/v<N>/` (append-only `OutputVersion`; never overwritten; recalc mismatch refuses).
+  - **Tonbo results (bid 10):** 4.3.1 PASS near-limit (38+10=48 ≤ 50, headroom 2); bid 15 → FAIL (53). 4.2.3 PASS (sign test; basis mix + Q1FY2027 interim loss −17.74 Cr as reasons). 4.2.1/4.2.2/4.2.4/4.2.5 MANUAL_REVIEW (rating text unparsed, price band and promoter post-issue holding missing). 5.1.1 CONDITIONAL. Conclusion BLOCKED (provisional, rules unsigned). 30 hard-block exceptions. Working recalc 133 formulas, 0 mismatches; Excel (COM) opens it with 0 errors.
+  - **Narrative (qwen2.5:7b, replay fixtures in data/replay/ollama):** ok for Executive Summary and Strengths only (5 sentences, all checked true); Compliance Status is deterministic; 6 sections fall back to "AI narrative unavailable – reviewer to draft." The critic is strict by design (placeholders only, no direction/causal/evaluative claims unless verified). **Any prompt or critic change that alters retry prompts needs a re-record (~25 min Ollama).** Gemini would likely do better (RHP is public) once `GEMINI_API_KEY` is set.
+  - **Extraction unchanged:** replay 117/148 correct, usable-wrong 0 (99 usable / 15 review / 75 missing).
+- **Next: Phase 4 (Review and prove)** — the user said to write the Phase 4 plan and build it without waiting.
 
 ## Conventions (binding)
 - **Field and value formats:**
