@@ -1,1 +1,0 @@
-{"local":true,"model":"qwen2.5:7b","provider":"ollama","response":{"sentences":[{"fact_ids":["field:rating.rating"],"source_pages":[],"text":"The company has achieved a {{field:rating.rating}} credit rating, indicating its compliance with relevant policies."}]}}

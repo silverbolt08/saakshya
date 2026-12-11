@@ -61,7 +61,7 @@ def main() -> int:
             for why in r.rejections:
                 print(f"   rejected: {why}")
             for s in r.sentences:
-                print(f"   - {s.text.splitlines()[0]}  {s.fact_ids[:4]} p{s.source_pages}")
+                print(f"   - {s.text.splitlines()[0]}  {s.fact_ids} p{s.source_pages}")
             sys.stdout.flush()
     engine.dispose()
     return 0

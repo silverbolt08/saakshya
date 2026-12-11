@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 import pytest
 
 from saakshya.db import utc_now
@@ -70,7 +72,7 @@ def test_placeholder_digits_are_fine():
 
 def test_period_tokens_are_not_bare_numbers_but_other_digits_are():
     ids = ["field:financial.revenue@FY2026"]
-    ok = S("The company reported revenue for FY2026 and Q1FY2027.", ids=ids)
+    ok = S("The company reported revenue for FY2026.", ids=ids)
     assert critic(ok, REV, {}) is None
     bad = S("The company reported revenue for FY26.", ids=ids)
     assert critic(bad, REV, {}).startswith("bare number")
@@ -223,13 +225,13 @@ REV = {
 
 
 def test_template_rule_no_page():
-    probe = S("The company is the undisputed market leader in thermal imaging.",
+    probe = S("The company is the undisputed market leader at the upper band.",
               ids=["metric:pe_at_upper"])
     assert critic(probe, REV, {}) == "unsupported claim without page"
     live = S("The company has maintained a strong compliance status with its policies, as "
              "reflected in its {{field:rating.rating}}.", ids=["field:rating.rating"])
     allowed = {**REV, "field:rating.rating": "Credit rating: BBB+"}
-    assert critic(live, allowed, {}) == "unsupported claim without page"
+    assert critic(live, allowed, {}) is not None  # out of context or unsupported
     ok = S("The company reported revenue of {{field:financial.revenue@FY2026}} for FY2026.",
            ids=["field:financial.revenue@FY2026"])
     assert critic(ok, REV, {}) is None
@@ -357,4 +359,143 @@ def test_schema_constrains_ids_and_pages(world, session):
 
 def test_mask_character_is_a_bare_number():
     s = S("Founders have over # years of experience in thermal imaging.", pages=[3])
-    assert critic(s, set(), PAGE) == "bare number '#'"
+    assert critic(s, set(), PAGE) == "blank marker"
+
+
+# --- hardening round 2 ------------------------------------------------------------------------
+
+IDS = ["field:financial.revenue@FY2026"]
+NW = {"metric:ronw_closing@FY2026": "RoNW on closing net worth (FY2026): 12%",
+      "metric:ronw_closing@FY2025": "RoNW on closing net worth (FY2025): 10%"}
+UP = {"metric:ronw_closing": [Decimal(8), Decimal(10), Decimal(12)]}
+
+
+@pytest.mark.parametrize("text", [
+    "The Offer is aggregating to \u20b9[\u25cf] million.", "The price is \u25cf per share.",
+    "Shares are [offered] to investors.", "Founders have over # years of experience.",
+])
+def test_blank_markers(text):
+    assert critic(S(text, pages=[3]), set(), {3: text}) == "blank marker"
+
+
+@pytest.mark.parametrize("text", [
+    "The company reported \u20b9 {{field:financial.revenue@FY2026}} for FY2026.",
+    "The company reported revenue of {{field:financial.revenue@FY2026}} crore for FY2026.",
+    "The company reported revenue of {{field:financial.revenue@FY2026}} million for FY2026.",
+    "The company reported Rs {{field:financial.revenue@FY2026}} revenue for FY2026.",
+    "The company reported revenue INR {{field:financial.revenue@FY2026}} for FY2026.",
+    "The company reported revenue {{field:financial.revenue@FY2026}} Cr for FY2026.",
+    "The company reported revenue {{field:financial.revenue@FY2026}} billion for FY2026.",
+    "The company reported revenue {{field:financial.revenue@FY2026}} lakh for FY2026.",
+])
+def test_unit_beside_placeholder(text):
+    assert critic(S(text, ids=IDS), REV, {}) == "unit beside placeholder"
+
+
+def test_unit_far_from_placeholder_is_fine():
+    t = "The company reported revenue of {{field:financial.revenue@FY2026}} for FY2026 as consolidated crore."
+    assert critic(S(t, ids=IDS), REV, {}) != "unit beside placeholder"
+
+
+def test_placeholder_out_of_context():
+    allowed = {"issuer.promoter_group_holding_pre_issue": "Promoter and promoter group holding, pre-issue: 80%"}
+    allowed = {"field:issuer.promoter_group_holding_pre_issue": allowed["issuer.promoter_group_holding_pre_issue"]}
+    t = ("The company transitioned into a defense-focused product manufacturing company in "
+         "{{field:issuer.promoter_group_holding_pre_issue}}.")
+    why = critic(S(t, ids=["field:issuer.promoter_group_holding_pre_issue"], pages=[3]), allowed, {3: t})
+    assert why == "placeholder out of context: field:issuer.promoter_group_holding_pre_issue"
+    ok = "Promoter holding stood at {{field:issuer.promoter_group_holding_pre_issue}} ."
+    assert critic(S(ok, ids=["field:issuer.promoter_group_holding_pre_issue"]), allowed, {}) is None
+
+
+def test_irrelevant_fact():
+    s = S("The company reported revenue of {{field:financial.revenue@FY2026}} for FY2026.",
+          ids=[*IDS, "metric:pe_at_upper"])
+    assert critic(s, REV, {}) == "irrelevant fact: metric:pe_at_upper"
+    shared = S("The issuer reported an upper band.", ids=["metric:pe_at_upper"])
+    assert critic(shared, REV, {}) is None  # shares the label words "upper band"
+
+
+def test_direction_needs_monotonic_series():
+    t = "Net worth has been increasing."
+    ids = ["metric:ronw_closing@FY2026"]
+    assert critic(S(t, ids=ids), NW, {}, UP) is None
+    down = {"metric:ronw_closing": [Decimal(12), Decimal(10), Decimal(8)]}
+    assert critic(S("Net worth has been declining.", ids=ids), NW, {}, down) is None
+    assert critic(S(t, ids=ids), NW, {}, down) == "unverified direction: increasing"
+    wiggly = {"metric:ronw_closing": [Decimal(8), Decimal(12), Decimal(10)]}
+    assert critic(S(t, ids=ids), NW, {}, wiggly) == "unverified direction: increasing"
+    flat = {"metric:ronw_closing": [Decimal(8), Decimal(8)]}
+    assert critic(S(t, ids=ids), NW, {}, flat) == "unverified direction: increasing"
+    assert critic(S(t, ids=ids), NW, {}, {}) == "unverified direction: increasing"
+    one = {"metric:ronw_closing": [Decimal(8)]}
+    assert critic(S(t, ids=ids), NW, {}, one) == "unverified direction: increasing"
+
+
+def test_direction_reviewer_probe_with_sharply():
+    page = {3: "Net worth increasing sharply"}
+    ids = ["metric:ronw_closing@FY2026"]
+    s = S("Net worth has been increasing sharply.", ids=ids, pages=[3])
+    assert critic(s, NW, page, UP) is None
+    wiggly = {"metric:ronw_closing": [Decimal(8), Decimal(12), Decimal(10)]}
+    assert critic(s, NW, page, wiggly) == "unverified direction: increasing"
+    assert critic(s, NW, page, None) == "unverified direction: increasing"
+
+
+def test_direction_word_in_cited_label_is_a_noun():
+    allowed = {"metric:revenue_growth@FY2026": "Revenue growth (FY2026): 9%"}
+    s = S("The company reported revenue growth of {{metric:revenue_growth@FY2026}} for FY2026.",
+          ids=["metric:revenue_growth@FY2026"])
+    assert critic(s, allowed, {}) is None
+
+
+@pytest.mark.parametrize("w", ["strong", "significantly", "robust", "key", "healthy", "substantial"])
+def test_evaluative_words_need_the_page(w):
+    s = S(f"The company has a {w} thermal imaging business.", pages=[3])
+    assert critic(s, set(), PAGE) == f"unsupported evaluation: {w}"
+    on_page = {3: f"The company has a {w} thermal imaging business."}
+    assert critic(s, set(), on_page) is None
+
+
+def test_label_words_do_not_license_evaluation():
+    allowed = {"field:financial.revenue@FY2026": "Key revenue (FY2026): 5"}
+    s = S("The company has key revenue {{field:financial.revenue@FY2026}} for FY2026.",
+          ids=["field:financial.revenue@FY2026"])
+    assert critic(s, allowed, {}) == "unsupported evaluation: key"
+
+
+def test_period_must_be_cited_or_on_page():
+    s = S("The company reported revenue for FY2025.", ids=IDS)
+    assert critic(s, REV, {}) == "unverified period: FY2025"
+    s = S("Thermal cameras were sold in FY2025 by the company.", pages=[3])
+    assert critic(s, set(), PAGE) == "unverified period: FY2025"
+    assert critic(s, set(), {3: "Thermal cameras were sold in FY2025 by the company."}) is None
+    s = S("The company reported revenue for Q1FY2027.", ids=IDS)
+    assert critic(s, REV, {}) == "unverified period: Q1FY2027"
+
+
+@pytest.mark.parametrize("w", ["undergone", "completed", "achieved"])
+def test_completed_offer_verbs(w):
+    s = S(f"The company has {w} thermal imaging cameras.", pages=[3])
+    assert critic(s, set(), {3: s.text}) == f"unsupported claim: {w}"
+
+
+def test_mask_hides_blank_markers():
+    from saakshya.render.narrative import mask_numbers
+    assert "\u25cf" not in mask_numbers("price ₹[\u25cf] and \u25cf each, FY2026 kept")
+    assert "FY2026" in mask_numbers("FY2026 and 12,000")
+
+
+def test_fact_series_is_annual_and_chronological():
+    from saakshya.render.narrative import fact_series
+    a = analysis()
+    allowed = allowed_facts(SECTIONS["Financial Analysis"], a, CATALOG)
+    ser = fact_series(a, allowed)["field:financial.pat"]
+    assert ser == [Decimal("68.543"), Decimal(70), Decimal(80)]  # FY2024..FY2026, stub excluded
+
+
+def test_direction_verified_end_to_end(world, session):
+    up = {"sentences": [{"text": "Profit after tax has been increasing.",
+                         "fact_ids": ["field:financial.pat@FY2026"], "source_pages": []}]}
+    r = run(world, session, FakeProvider([up]), "Financial Analysis")
+    assert r.status == "ok" and r.sentences[0].text == up["sentences"][0]["text"]
