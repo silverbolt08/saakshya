@@ -22,6 +22,7 @@ dependencies = [
     "google-genai>=3.9.0",
     "ollama>=0.6.5",
     "rapidocr-onnxruntime>=1.4.4",
+    "pycel>=1.0b30",
 ]
 
 [dependency-groups]
