@@ -93,6 +93,9 @@ def test_seven_tabs_in_order_with_banner(tmp_path):
     for ws in wb:
         assert ws["A1"].value == BANNER
         assert ws.freeze_panes == "A4"
+        if ws.title == "Exceptions & Sources":
+            assert ws["A3"].value is None  # its tables carry their own headers
+            continue
         assert [c.value for c in ws[3]][:3] == ["Item", "Ref", "Value"]
         assert [c.value for c in ws[3]][3:7] == ["FY2024", "FY2025", "FY2026", "Q1FY2027"]
     path2 = tmp_path / "plain.xlsx"
@@ -245,3 +248,109 @@ def test_no_formula_for_missing_metrics_and_no_bid(tmp_path):
     assert after.data_type == "s" and after.value.startswith("Not available")
     rule = find(ws, "rule:IP/EQ/4.3.1")
     assert rule.data_type == "s" and rule.value == "MANUAL_REVIEW"
+
+
+LIM = "Limits & Policy Tests"
+
+
+def recalc_with_bid(tmp_path, bid_value):
+    path, _, _ = written(tmp_path)
+    wb = openpyxl.load_workbook(path)
+    ws = wb[LIM]
+    find(ws, "proposal:bid_amount").value = bid_value
+    out = tmp_path / "edited.xlsx"
+    wb.save(out)
+    xl = ExcelCompiler(filename=str(out))
+
+    def ev(ref):
+        return xl.evaluate(quote_address(f"{LIM}!{find(ws, ref).coordinate}"))
+
+    return ev
+
+
+def test_bid_cell_has_validation(tmp_path):
+    path, _, _ = written(tmp_path)
+    ws = openpyxl.load_workbook(path)[LIM]
+    bid = find(ws, "proposal:bid_amount")
+    dvs = [d for d in ws.data_validations.dataValidation if bid.coordinate in d.sqref]
+    assert dvs and dvs[0].type == "decimal" and dvs[0].operator == "greaterThan"
+    assert dvs[0].formula1 == "0" and dvs[0].allow_blank is False and dvs[0].showErrorMessage
+
+
+@pytest.mark.parametrize("bad", [None, -5, 0, "abc"])
+def test_bad_bid_shows_check_bid(tmp_path, bad):
+    ev = recalc_with_bid(tmp_path, bad)
+    assert ev("rule:IP/EQ/4.3.1") == "CHECK BID"
+    assert ev("metric:industry_exposure_after_bid") == "CHECK BID"
+    assert ev("metric:industry_headroom") == "CHECK BID"
+    assert ev("rule:IP/EQ/4.4.1") == "CHECK BID"
+
+
+def test_bid_at_the_limit_passes_with_zero_headroom(tmp_path):
+    ev = recalc_with_bid(tmp_path, 12)
+    assert ev("rule:IP/EQ/4.3.1") == "PASS"
+    assert ev("metric:industry_headroom") == 0
+
+
+def test_static_text_names_the_bid_it_was_analysed_at(tmp_path):
+    path, _, _ = written(tmp_path)
+    ws = openpyxl.load_workbook(path)[LIM]
+    status = find(ws, "rule:IP/EQ/4.3.1", col=8)
+    source = find(ws, "rule:IP/EQ/4.3.1", col=9)
+    assert status.value == "LIVE \u2013 as analysed at bid 10: PASS"
+    assert source.value.startswith("As analysed at bid 10: ")
+
+
+def test_live_rule_with_review_input_is_amber_not_green(tmp_path):
+    from dataclasses import replace
+
+    a = analysis()
+    a.metrics = [
+        replace(m, status="REVIEW", reason="needs review")
+        if m.metric_id == "industry_exposure_after_bid" else m
+        for m in a.metrics
+    ]  # fmt: skip
+    path, _, _ = written(tmp_path, a)
+    ws = openpyxl.load_workbook(path)[LIM]
+    cell = find(ws, "rule:IP/EQ/4.3.1")
+    assert cell.data_type == "f"
+    assert cell.fill.start_color.rgb.endswith("FFE8B0")
+    assert cell.font.color.rgb.endswith("8A5A00")
+
+
+def test_cme_and_threshold_sources_name_file_and_sheet(tmp_path):
+    a = analysis()
+    lk = Lookups({1: "RHP"}, {1: "rhp.pdf"}, {}, cme_file="cme_summary.xlsx")
+    path = tmp_path / "s.xlsx"
+    write_working(
+        build_working(a, OMAP, SPECS, PERIODS, synthetic=True, rules=RULES, lookups=lk), path
+    )
+    ws = openpyxl.load_workbook(path)[LIM]
+    assert (
+        find(ws, "cme:industry_exposure_existing", col=9).value
+        == "synthetic CME cme_summary.xlsx \u00b7 Holdings"
+    )
+    assert (
+        find(ws, "cme:annual_ipo_utilised", col=9).value
+        == "synthetic CME cme_summary.xlsx \u00b7 Limits"
+    )
+    assert find(ws, "threshold:IP/EQ/4.3.1", col=9).value == "config/policy_rules.yaml IP/EQ/4.3.1"
+
+
+def test_long_quote_ends_with_ellipsis_and_text_is_never_a_formula(tmp_path):
+    from dataclasses import replace
+
+    a = analysis()
+    quotes = {"issuer.promoter_group_holding_post_issue": "=" + "x" * 300,
+              "rating.rating_agency": "+SUM(1)", "rating.rating": "@cmd", "rating.rating_outlook": "-1+1"}  # fmt: skip
+    a.facts = [replace(f, quote=quotes[f.field_id]) if f.field_id in quotes else f for f in a.facts]
+    path, _, _ = written(tmp_path, a)
+    ws = openpyxl.load_workbook(path)["Exceptions & Sources"]
+    quotes_out = [ws.cell(r, 6) for r in range(4, ws.max_row + 1) if ws.cell(r, 4).value in {
+        "issuer.promoter_group_holding_post_issue", "rating.rating_agency", "rating.rating",
+        "rating.rating_outlook"}]  # fmt: skip
+    assert len(quotes_out) == 4
+    for c in quotes_out:
+        assert c.data_type == "s"
+    long = next(c for c in quotes_out if c.value.startswith("=x"))
+    assert len(long.value) == 200 and long.value.endswith("\u2026")

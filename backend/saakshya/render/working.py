@@ -24,6 +24,7 @@ from openpyxl.comments import Comment
 from openpyxl.formatting.rule import CellIsRule
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.datavalidation import DataValidation
 
 from saakshya.analyse.dsl import Ref, refs, to_excel
 from saakshya.analyse.facts import Fact
@@ -70,6 +71,7 @@ class Cell:
     comment: str | None = None
     bold: bool = False
     live_status: bool = False  # PASS/FAIL formula: highlight FAIL
+    bid_validation: bool = False  # the bid cell: only a number above zero
 
 
 @dataclass
@@ -103,6 +105,7 @@ class Lookups:
     doc_labels: Mapping[int, str] = field(default_factory=dict)
     doc_files: Mapping[int, str] = field(default_factory=dict)
     extractors: Mapping[int, str] = field(default_factory=dict)  # candidate id -> extractor
+    cme_file: str | None = None  # file name of the CME workbook
 
 
 def load_lookups(session, analysis: LoadedAnalysis) -> Lookups:
@@ -124,7 +127,12 @@ def load_lookups(session, analysis: LoadedAnalysis) -> Lookups:
         if cids
         else {}
     )
-    return Lookups({d.id: doc_label(d) for d in docs}, {d.id: d.file_name for d in docs}, ext)
+    cme = next((d.file_name for d in docs if d.doc_type.value == "cme_summary"), None)
+    return Lookups({d.id: doc_label(d) for d in docs}, {d.id: d.file_name for d in docs}, ext, cme)
+
+
+def _cap(quote: str, n: int = 200) -> str:
+    return quote if len(quote) <= n else quote[: n - 1] + "\u2026"
 
 
 def _text_for(m: MetricResult) -> str:
@@ -248,6 +256,37 @@ class _Builder:
             self.fill_input(sheet, row, self.input_label(kind, rid), f"{kind}:{rid}", kind, rid)
         return home
 
+    def input_source(self, kind: str, rid: str) -> str:
+        if kind == "proposal":
+            return "Proposal (edit the bid to re-run the tests)"
+        if kind == "cme":
+            sheet = (
+                "Holdings"
+                if rid in ("industry_exposure_existing", "issuer_existing_holding")
+                else "Limits"
+            )
+            return f"synthetic CME {self.lk.cme_file or 'workbook'} \u00b7 {sheet}"
+        return f"config/policy_rules.yaml {rid}"
+
+    @property
+    def bid_text(self) -> str:
+        return self.a.run.bid_amount or "none"
+
+    def depends_on_bid(self, mid: str, _seen: frozenset = frozenset()) -> bool:
+        spec = self.spec.get(mid)
+        if spec is None or mid in _seen:
+            return False
+        return any(
+            r.kind == "proposal"
+            or (r.kind == "metric" and self.depends_on_bid(r.id, _seen | {mid}))
+            for r in refs(spec.node)
+        )
+
+    def guard_bid(self, sheet_name: str, expr: str) -> str:
+        """Wrap a formula body so a blank, text, zero or negative bid shows CHECK BID."""
+        b = self.addr(sheet_name, self.ensure_input("proposal", "bid_amount"))
+        return f'IF(OR(NOT(ISNUMBER({b})),{b}<=0),"CHECK BID",{expr})'
+
     def fill_input(self, sheet, row, label, ref, kind, rid) -> None:
         sheet.put(row, 1, Cell(value=label))
         sheet.put(row, 2, Cell(value=ref))
@@ -265,15 +304,15 @@ class _Builder:
                         tag="EXCEPTION",
                         amber=True,
                         input=kind == "proposal",
+                        bid_validation=kind == "proposal",
                     ),
                 )
                 sheet.put(row, self.status_col, Cell(value="MISSING", tag="EXCEPTION", amber=True))
             else:
-                src = {"cme": "CME summary", "proposal": "Proposal (edit to re-run the tests)"}
-                sheet.put(row, 3, Cell(value=value, unit=unit, input=True, tag="EXTRACTED"))
+                sheet.put(row, 3, Cell(value=value, unit=unit, input=True, tag="EXTRACTED",
+                                       bid_validation=kind == "proposal"))  # fmt: skip
                 sheet.put(row, self.status_col, Cell(value="INPUT"))
-                sheet.put(row, self.source_col,
-                          Cell(value=src.get(kind, f"Policy {rid}")))  # fmt: skip
+                sheet.put(row, self.source_col, Cell(value=self.input_source(kind, rid)))
         else:  # a repeat of an input: link to its home so one edit moves every use
             h = self.input_home[(kind, rid)]
             if value is None:
@@ -442,7 +481,10 @@ class _Builder:
 
         for ref in refs(spec.node):  # resolve every reference before building any text
             cell_of(ref)
-        return to_excel(spec.node, cell_of)
+        formula = to_excel(spec.node, cell_of)
+        if self.depends_on_bid(spec.id):
+            formula = "=" + self.guard_bid(sheet_name, formula[1:])
+        return formula
 
     def metric_cell(self, sheet: SheetModel, spec: MetricSpec, r: MetricResult, link: bool) -> Cell:
         if r.status in _USABLE:
@@ -497,6 +539,7 @@ class _Builder:
             return
         rule = self.rules.get(rid)
         formula = None
+        needs_review = False
         if (
             res.status in ("PASS", "FAIL")
             and rule is not None
@@ -512,14 +555,19 @@ class _Builder:
                 measure = self.metric_addr(sheet.name, mid, None)
                 thr_home = self.ensure_input("threshold", rid)
                 thr = self.addr(sheet.name, thr_home)
-                formula = f'=IF({measure}{rule.comparator}{thr},"PASS","FAIL")'
+                body = f'IF({measure}{rule.comparator}{thr},"PASS","FAIL")'
+                formula = "=" + (
+                    self.guard_bid(sheet.name, body) if self.depends_on_bid(mid) else body
+                )
+                needs_review = m.status == "REVIEW" or any(ln.status == "REVIEW" for ln in m.inputs)
             except _Unresolvable:
                 formula = None
         if formula is not None:
-            sheet.put(row, 3, Cell(formula=formula, expected=res.status, tag="CALCULATED",
-                                   live_status=True))  # fmt: skip
+            sheet.put(row, 3, Cell(formula=formula, expected=res.status, live_status=True,
+                                   tag="EXCEPTION" if needs_review else "CALCULATED",
+                                   amber=needs_review))  # fmt: skip
             sheet.put(row, self.status_col, Cell(
-                value=f"LIVE (as analysed: {res.status})",
+                value=f"LIVE \u2013 as analysed at bid {self.bid_text}: {res.status}",
                 amber=res.status != "PASS", tag="EXCEPTION" if res.status != "PASS" else None))  # fmt: skip
         else:
             sheet.put(row, 3, Cell(value=res.status, tag="EXCEPTION" if res.status != "PASS" else "CALCULATED",
@@ -528,7 +576,10 @@ class _Builder:
                 value=res.status, amber=res.status != "PASS", tag="EXCEPTION" if res.status != "PASS" else None))  # fmt: skip
         reasons = "; ".join(res.reasons)
         head = f"{res.title}: {res.comparator} {res.threshold}" if res.threshold else res.title
-        sheet.put(row, self.source_col, Cell(value=head + (f" | {reasons}" if reasons else "")))
+        text = head + (f" | {reasons}" if reasons else "")
+        if formula is not None:
+            text = f"As analysed at bid {self.bid_text}: {text}"
+        sheet.put(row, self.source_col, Cell(value=text))
 
     # ---- row dispatch -------------------------------------------------------------------
 
@@ -609,7 +660,7 @@ class _Builder:
                 continue
             doc = self.lk.doc_files.get(f.document_id, f"doc {f.document_id}")
             reg.append([doc, self.lk.doc_labels.get(f.document_id, ""), f.page_no, f.field_id,
-                        f.period or "", (f.quote or "")[:200]])  # fmt: skip
+                        f.period or "", _cap(f.quote or "")])  # fmt: skip
         table("Source register",
               ["Document", "Doc type", "Page", "Field", "Period", "Quote"], reg)  # fmt: skip
 
@@ -675,6 +726,8 @@ def write_working(model: WorkingModel, path: Path | str) -> dict[str, Expected]:
             ws.cell(1, 1, BANNER).font = Font(bold=True, color=TAG_COLOURS["EXCEPTION"])
         ws.cell(2, 1, sm.name).font = Font(bold=True, size=14)
         for i, h in enumerate(header, 1):
+            if sm.name == EXCEPTIONS:
+                break  # its tables carry their own headers
             c = ws.cell(3, i, h)
             c.font = Font(bold=True, color="FFFFFF")
             c.fill = _fill(HEADER_FILL)
@@ -688,8 +741,8 @@ def write_working(model: WorkingModel, path: Path | str) -> dict[str, Expected]:
                 wc.value = float(cell.value)
             else:
                 wc.value = cell.value
-                if isinstance(cell.value, str) and cell.value.startswith("="):
-                    wc.data_type = "s"  # text that happens to start with "=" is not a formula
+                if isinstance(cell.value, str) and cell.value[:1] in ("=", "+", "-", "@"):
+                    wc.data_type = "s"  # text that looks like a formula is never one
             if cell.unit is not None and (
                 cell.formula is not None or isinstance(cell.value, Decimal)
             ):
@@ -704,6 +757,12 @@ def write_working(model: WorkingModel, path: Path | str) -> dict[str, Expected]:
                 wc.fill = _fill(INPUT_FILL)
             if cell.comment:
                 wc.comment = Comment(cell.comment, "Saakshya")
+            if cell.bid_validation:
+                dv = DataValidation(type="decimal", operator="greaterThan", formula1="0",
+                                    allow_blank=False, showErrorMessage=True,
+                                    errorTitle="Bid", error="Enter a bid above zero (INR crore).")  # fmt: skip
+                ws.add_data_validation(dv)
+                dv.add(wc)
             if cell.live_status:
                 ws.conditional_formatting.add(
                     f"{get_column_letter(col)}{row}",
