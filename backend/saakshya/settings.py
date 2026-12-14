@@ -33,6 +33,7 @@ class Settings(BaseSettings):
     replay_private_dir: Path  # sensitive recordings; gitignored, never next to replay_dir
     replay_source: str = "ollama"  # provider a "replay" provider impersonates
     replay_mode: Literal["off", "record", "replay"] = "off"
+    render_provider: str = "replay"  # the narrative provider of an API regenerate
     jwt_secret: SecretStr | None = None
     dev: bool = False  # SAAKSHYA_DEV=1 allows the dev JWT secret
     jwt_ttl_minutes: int = 480

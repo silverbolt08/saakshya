@@ -9,7 +9,7 @@ from dataclasses import asdict
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from saakshya.access import (
@@ -49,6 +49,7 @@ from saakshya.pipeline.analyse_job import (
 from saakshya.render.style import doc_label
 from saakshya.settings import Settings
 from saakshya.verify.score import score_candidates
+from saakshya.workflow import output_state
 
 router = APIRouter(tags=["workspace"])
 _PIPELINE = {
@@ -94,9 +95,12 @@ def list_cases(
     out = []
     for case in session.scalars(select(Case).order_by(Case.id)):
         run = latest_analysis(session, case.slug)
-        version = session.scalar(
-            select(func.max(OutputVersion.version)).where(OutputVersion.case_id == case.id)
-        )
+        latest_ov = session.scalars(
+            select(OutputVersion)
+            .where(OutputVersion.case_id == case.id)
+            .order_by(OutputVersion.version.desc())
+        ).first()
+        version = latest_ov.version if latest_ov else None
         out.append({
             "id": case.id,
             "slug": case.slug,
@@ -108,7 +112,7 @@ def list_cases(
             "conclusion": run.conclusion if run else None,
             "provisional": run.provisional if run else None,
             "latest_version": version,
-            "latest_state": None,  # the output workflow (Task 5) fills this in
+            "latest_state": output_state(session, latest_ov.id) if latest_ov else None,
         })  # fmt: skip
     return out
 

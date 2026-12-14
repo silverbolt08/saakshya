@@ -152,6 +152,48 @@ def mask_analysis(
     return type(analysis)(run, analysis.facts, metrics, policy, exceptions)  # type: ignore[arg-type]
 
 
+def mask_hidden_documents(analysis: LoadedAnalysis, hidden_doc_ids: frozenset[int]) -> LoadedAnalysis:
+    """A new analysis in which every fact citing a document above the caller's clearance
+    (`hidden_doc_ids`) shows `MASKED_TEXT` for its value, quote and reasons, alternatives from
+    hidden documents are dropped, and every metric fed by such a fact, at any depth, is masked
+    like a DCM-only one. Nothing changes when no fact cites a hidden document."""
+    hidden_facts = {
+        (f.field_id, f.period) for f in analysis.facts if f.document_id in hidden_doc_ids
+    }
+    if not hidden_facts and not any(
+        a.document_id in hidden_doc_ids for f in analysis.facts for a in f.alternatives
+    ):
+        return analysis
+    facts = [
+        replace(
+            f,
+            value=MASKED_TEXT if (f.field_id, f.period) in hidden_facts and f.value is not None
+            else f.value,
+            quote=MASKED_TEXT if (f.field_id, f.period) in hidden_facts and f.quote else f.quote,
+            reasons=(MASKED_TEXT,) if (f.field_id, f.period) in hidden_facts and f.reasons
+            else f.reasons,
+            gates=() if (f.field_id, f.period) in hidden_facts else f.gates,
+            alternatives=tuple(a for a in f.alternatives if a.document_id not in hidden_doc_ids),
+        )
+        for f in analysis.facts
+    ]  # fmt: skip
+    tainted = {f"field:{fid}" + (f"@{p}" if p else "") for fid, p in hidden_facts}
+    masked_ids: set[tuple[str, str | None]] = set()
+    changed = True
+    while changed:  # a metric fed by a hidden fact, or by a metric that is
+        changed = False
+        for m in analysis.metrics:
+            key = (m.metric_id, m.period)
+            if key not in masked_ids and any(ln.ref in tainted for ln in m.inputs):
+                masked_ids.add(key)
+                tainted.add(f"metric:{m.metric_id}" + (f"@{m.period}" if m.period else ""))
+                tainted.add(f"metric:{m.metric_id}")
+                changed = True
+    metrics = [_mask_metric(m) if (m.metric_id, m.period) in masked_ids else m
+               for m in analysis.metrics]  # fmt: skip
+    return type(analysis)(analysis.run, facts, metrics, analysis.policy, analysis.exceptions)  # type: ignore[arg-type]
+
+
 def _mask_bid_keys(obj):
     if isinstance(obj, dict):
         return {

@@ -10,6 +10,7 @@ Recommendation: that section holds only blank "IC to fill" lines.
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -18,6 +19,7 @@ from pathlib import Path
 from typing import Literal
 from xml.sax.saxutils import escape
 
+from saakshya.access import MASKED_TEXT
 from saakshya.analyse.facts import Fact, not_applicable_text
 from saakshya.analyse.metrics import MetricResult
 from saakshya.domain import Unit
@@ -73,6 +75,9 @@ class NoteLine:
     citations: tuple[str, ...] = ()
     exception: bool = False
     grey: bool = False  # not applicable to this offer structure: grey, never an exception
+    # (document_id, page_no) of each citation that points at a page, in citation order
+    refs: tuple[tuple[int, int], ...] = ()
+    fact_ref: str | None = None  # "field:<id>@<period>" (or "field:<id>") of an EXTRACTED line
 
     def __post_init__(self) -> None:
         self.text = clean(self.text)
@@ -177,6 +182,8 @@ COMPLIANCE_SECTION = "Compliance Status"
 class _Filler:
     def __init__(self, analysis, lookups: Lookups | None, catalog, specs):
         self.a = analysis
+        # citation text -> (document_id, page_no); identical labels and pages share one text
+        self.cite_refs: dict[str, tuple[int, int]] = {}
         self.lk = lookups or Lookups()
         self.catalog = catalog
         self.mlabel = {s.id: s.label for s in (specs or [])}
@@ -222,7 +229,21 @@ class _Filler:
         if f.document_id is None:
             return None
         label = self.lk.doc_labels.get(f.document_id, f"Doc {f.document_id}")
-        return f"{label} p.{f.page_no}" if f.page_no is not None else label
+        if f.page_no is None:
+            return label
+        text = f"{label} p.{f.page_no}"
+        self.cite_refs.setdefault(text, (f.document_id, f.page_no))
+        return text
+
+    def page_cite(self, source: str, page: int) -> str:
+        """A narrative's "RHP p.N" source citation."""
+        text = f"{source} p.{page}"
+        if self.lk.rhp_id is not None:
+            self.cite_refs.setdefault(text, (self.lk.rhp_id, page))
+        return text
+
+    def refs_of(self, citations) -> tuple[tuple[int, int], ...]:
+        return tuple(self.cite_refs[c] for c in citations if c in self.cite_refs)
 
     def metric_cite(self, m: MetricResult) -> str:
         return f"Saakshya calculation ({self.humanise(m.formula)})"
@@ -248,6 +269,8 @@ class _Filler:
             return txt, TRUNCATED in txt, self.fact_cite(f)
         if kind == "metric":
             m = self.metrics.get((ident, period))
+            if m is not None and m.status == "MASKED":
+                return MASKED_TEXT, False, None
             if m is None or m.status not in _USABLE or m.result is None:
                 return NOT_AVAILABLE, True, None
             if m.status == "REVIEW":
@@ -293,11 +316,17 @@ class _Filler:
         facts.sort(key=lambda f: _period_key(f.period))
         label = self.field_label(fid)
         usable = [f for f in facts if f.status in _USABLE and f.value is not None]
+        if period or len(facts) != 1:
+            fact_ref = ref
+        else:
+            fact_ref = f"field:{fid}" + (f"@{facts[0].period}" if facts[0].period else "")
         if facts and all(f.status == "NOT_APPLICABLE" for f in facts):
-            return NoteLine("EXTRACTED", label, not_applicable_text(facts[0]), (), False, True)
+            return NoteLine("EXTRACTED", label, not_applicable_text(facts[0]), (), False, True,
+                            fact_ref=fact_ref)  # fmt: skip
         if not usable:
             why = facts[0].status if facts else "MISSING"
-            return NoteLine("EXTRACTED", label, f"{NOT_AVAILABLE} \u2013 {why}", (), True)
+            return NoteLine("EXTRACTED", label, f"{NOT_AVAILABLE} \u2013 {why}", (), True,
+                            fact_ref=fact_ref)  # fmt: skip
         parts, cites, exc = [], [], len(usable) < len(facts)
         for f in facts:
             if f not in usable:
@@ -312,7 +341,8 @@ class _Filler:
                 if c and c not in cites:
                     cites.append(c)
             parts.append(f"{f.period} {txt}" if f.period and len(facts) > 1 else txt)
-        return NoteLine("EXTRACTED", label, " \u00b7 ".join(parts), tuple(cites), exc)
+        return NoteLine("EXTRACTED", label, " \u00b7 ".join(parts), tuple(cites), exc,
+                        fact_ref=fact_ref)  # fmt: skip
 
     def metric_line(self, ref: str) -> NoteLine:
         mid = ref[len("metric:") :]
@@ -328,7 +358,7 @@ class _Filler:
             txt = self.metric_text(m) if ok else self.humanise(text_for(m))
             if m.status == "REVIEW":
                 txt += " (under review)"
-            exc = exc or m.status != "OK"
+            exc = exc or m.status not in ("OK", "MASKED")
             parts.append(f"{m.period} {txt}" if m.period and len(results) > 1 else txt)
             c = self.metric_cite(m)
             if c not in cites:
@@ -343,7 +373,10 @@ class _Filler:
         measure = r.measure_display if r.measure_display is not None else "n/a"
         if len(measure) > MAX_MEASURE:
             measure = measure[: MAX_MEASURE - 1] + "\u2026"
-        thr = f"{r.comparator} {r.threshold}" if r.threshold is not None else "n/a"
+        if r.threshold == MASKED_TEXT:
+            thr = MASKED_TEXT
+        else:
+            thr = f"{r.comparator} {r.threshold}" if r.threshold is not None else "n/a"
         text = f"{r.status} \u00b7 measure {measure} \u00b7 threshold {thr}"
         cite = (f"Saakshya calculation (policy rule {rid})",)
         return NoteLine("CALCULATED", f"{rid} {r.title}", text, cite, r.status != "PASS")
@@ -367,8 +400,10 @@ def _narrative_lines(res: NarrativeResult, fl: _Filler, source: str = "RHP") -> 
                 "EXCEPTION" if s.text.startswith(FALLBACK_TEXT)
                 else "CALCULATED" if "metric" in kinds else "EXTRACTED"
             )  # fmt: skip
+            fact = next((f for f in s.fact_ids if f.startswith("field:")), None)
             lines = [
-                NoteLine(tag, ln.label, ln.text, ln.citations, ln.exception)
+                NoteLine(tag, ln.label, ln.text, ln.citations, ln.exception,
+                         fact_ref=fact if tag == "EXTRACTED" else None)
                 if ln.tag == "AI_NARRATIVE" else ln
                 for ln in lines
             ]  # fmt: skip
@@ -376,8 +411,10 @@ def _narrative_lines(res: NarrativeResult, fl: _Filler, source: str = "RHP") -> 
     return out
 
 
-def _bid_line(analysis) -> NoteLine:
+def _bid_line(analysis, masked: bool = False) -> NoteLine:
     """The bid the policy screen was run with (an input of the analysis, not a decision)."""
+    if masked:
+        return NoteLine("CALCULATED", "Proposed bid (as analysed)", MASKED_TEXT)
     bid = analysis.run.bid_amount
     if not bid:
         return NoteLine("CALCULATED", "Proposed bid", "none analysed")
@@ -399,7 +436,7 @@ def _sentence_lines(s: NarrativeSentence, fl: _Filler, source: str = "RHP") -> l
             cites.append(c)
         exc = exc or e
     for p in [] if notice else s.source_pages:
-        c = f"{source} p.{p}"
+        c = fl.page_cite(source, p)
         if c not in cites:
             cites.append(c)
     if reviews:
@@ -413,7 +450,8 @@ def _sentence_lines(s: NarrativeSentence, fl: _Filler, source: str = "RHP") -> l
             val, e, cs = fl.fill(b.group(2))
             ref = _PLACEHOLDER.match(b.group(2)).group(1)  # type: ignore[union-attr]
             tag: LineTag = "CALCULATED" if ref.startswith("metric:") else "EXTRACTED"
-            lines.append(NoteLine(tag, b.group(1), val, tuple(cs), e))
+            lines.append(NoteLine(tag, b.group(1), val, tuple(cs), e,
+                                  fact_ref=ref if tag == "EXTRACTED" else None))  # fmt: skip
         else:
             t, e, cs = fl.fill(extra.strip())
             lines.append(NoteLine("AI_NARRATIVE", None, t, tuple(cs), e))
@@ -432,7 +470,11 @@ def build_note(
     catalog=None,
     specs=None,
     narrative_source: str = "RHP",
+    masked: bool = False,
 ) -> Note:
+    """`masked`: build the internal-tier note from a masked analysis (`access.mask_analysis`);
+    the narratives are the ones drafted from the full analysis, and their placeholders fill
+    from the masked one, so a DCM-only metric fills as `MASKED_TEXT`."""
     fl = _Filler(analysis, lookups, catalog, specs)
     conclusion = conclusion_text(analysis)
     sections: list[NoteSectionModel] = []
@@ -440,7 +482,7 @@ def build_note(
         res = narratives.get(sec.name) if sec.narrative_topics else None
         lines = _narrative_lines(res, fl, narrative_source) if res is not None else []
         if sec.name == COMPLIANCE_SECTION:
-            lines.append(_bid_line(analysis))
+            lines.append(_bid_line(analysis, masked))
         shown = (
             {m.group(1) for s in res.sentences for m in _PLACEHOLDER.finditer(s.text)}
             if res is not None and res.status == "fallback" else set()
@@ -462,11 +504,56 @@ def build_note(
                 lines.append(fl.rule_line(ref))
             elif kind == "text":
                 lines.append(NoteLine("IC", None, rest))
+        for ln in lines:
+            ln.refs = fl.refs_of(ln.citations)
         sections.append(NoteSectionModel(sec.name, lines, res.status if res is not None else None))
     run = analysis.run
     when = run.as_of if run.as_of.tzinfo else run.as_of.replace(tzinfo=UTC)
     stage = getattr(run.lifecycle_stage, "value", run.lifecycle_stage)
     return Note(case_name, when, str(stage), run.id, version, sections, synthetic, conclusion)
+
+
+# --- json ------------------------------------------------------------------------------------
+
+
+def note_to_dict(note: Note) -> dict:
+    """The note as plain JSON data (what the workspace renders; no formatting is computed)."""
+    return {
+        "case_name": note.case_name,
+        "as_of": note.as_of.astimezone(UTC).isoformat().replace("+00:00", "Z"),
+        "as_of_display": as_of_ist(note.as_of),
+        "stage": note.stage,
+        "analysis_id": note.analysis_id,
+        "version": note.version,
+        "synthetic": note.synthetic,
+        "banner": BANNER if note.synthetic else None,
+        "header": header_text(note),
+        "conclusion_line": note.conclusion_line,
+        "sections": [
+            {
+                "name": sec.name,
+                "narrative_status": sec.narrative_status,
+                "sources": section_sources(sec),
+                "lines": [
+                    {
+                        "tag": ln.tag, "label": ln.label, "text": ln.text,
+                        "citations": list(ln.citations),
+                        "refs": [list(r) for r in ln.refs],
+                        "fact_ref": ln.fact_ref,
+                        "exception": ln.exception, "grey": ln.grey,
+                    }
+                    for ln in sec.lines
+                ],
+            }
+            for sec in note.sections
+        ],
+    }  # fmt: skip
+
+
+def write_json(note: Note, path: Path | str) -> None:
+    Path(path).write_text(
+        json.dumps(note_to_dict(note), indent=2, ensure_ascii=False), encoding="utf-8"
+    )
 
 
 # --- shared layout ---------------------------------------------------------------------------

@@ -26,6 +26,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 
+from saakshya.access import MASKED_TEXT
 from saakshya.analyse.dsl import Ref, refs, to_excel
 from saakshya.analyse.facts import Fact, not_applicable_text
 from saakshya.analyse.metrics import MetricResult, MetricSpec, concrete_period
@@ -108,13 +109,15 @@ class Lookups:
     doc_files: Mapping[int, str] = field(default_factory=dict)
     extractors: Mapping[int, str] = field(default_factory=dict)  # candidate id -> extractor
     cme_file: str | None = None  # file name of the CME workbook
+    override_actors: Mapping[int, str] = field(default_factory=dict)  # override id -> actor
+    rhp_id: int | None = None  # the case's RHP document (narrative "RHP p.N" citations)
 
 
 def load_lookups(session, analysis: LoadedAnalysis) -> Lookups:
     """Read document labels, file names and extractors for an analysis' facts."""
     from sqlalchemy import select
 
-    from saakshya.models import Document, FieldCandidate
+    from saakshya.models import Document, FieldCandidate, FieldOverride
 
     docs = list(session.scalars(select(Document).where(Document.case_id == analysis.run.case_id)))
     cids = [f.candidate_id for f in analysis.facts if f.candidate_id is not None]
@@ -130,11 +133,26 @@ def load_lookups(session, analysis: LoadedAnalysis) -> Lookups:
         else {}
     )
     cme = next((d.file_name for d in docs if d.doc_type.value == "cme_summary"), None)
-    return Lookups({d.id: doc_label(d) for d in docs}, {d.id: d.file_name for d in docs}, ext, cme)
+    oids = [f.override_id for f in analysis.facts if f.override_id is not None]
+    actors = (
+        dict(session.execute(
+            select(FieldOverride.id, FieldOverride.actor).where(FieldOverride.id.in_(oids))
+        ).all())
+        if oids else {}
+    )  # fmt: skip
+    rhp = next((d.id for d in docs if d.doc_type.value == "rhp"), None)
+    return Lookups(
+        {d.id: doc_label(d) for d in docs}, {d.id: d.file_name for d in docs}, ext, cme,
+        override_actors=actors, rhp_id=rhp,
+    )  # fmt: skip
 
 
 def _cap(quote: str, n: int = 200) -> str:
     return quote if len(quote) <= n else quote[: n - 1] + "\u2026"
+
+
+_REVIEWED = {"corrected": "corrected", "conflict_resolved": "resolved", "verified": "verified"}
+_MASKED_STATUS = "MASKED"  # a DCM-only value in the internal-tier pack (access.mask_analysis)
 
 
 def text_for(m: MetricResult) -> str:
@@ -171,8 +189,10 @@ class _Builder:
         rules: PolicyRuleSet | None,
         lookups: Lookups,
         synthetic: bool,
+        masked: bool = False,
     ):
         self.a = analysis
+        self.masked = masked
         self.map = output_map
         self.spec = {s.id: s for s in specs}
         self.newest_first = list(periods)
@@ -229,6 +249,8 @@ class _Builder:
     # ---- inputs (bid, CME, thresholds) --------------------------------------------------
 
     def _collect_inputs(self) -> None:
+        if self.masked:  # CME, the bid and every threshold are DCM-only: no input holds a value
+            return
         bid = _dec(self.a.run.bid_amount)
         self.input_value[("proposal", "bid_amount")] = bid
         self.input_unit[("proposal", "bid_amount")] = Unit.INR_crore
@@ -272,6 +294,8 @@ class _Builder:
 
     @property
     def bid_text(self) -> str:
+        if self.masked:
+            return MASKED_TEXT
         return self.a.run.bid_amount or "none"
 
     def depends_on_bid(self, mid: str, _seen: frozenset = frozenset()) -> bool:
@@ -295,6 +319,11 @@ class _Builder:
         value = self.input_value.get((kind, rid))
         unit = self.input_unit.get((kind, rid), Unit.INR_crore)
         home = self.input_home[(kind, rid)]
+        if self.masked:
+            sheet.put(row, 3, Cell(value=MASKED_TEXT, grey=True))
+            sheet.put(row, self.status_col, Cell(value=_MASKED_STATUS, grey=True))
+            sheet.put(row, self.source_col, Cell(value="DCM-only input (internal tier)"))
+            return
         if (sheet.name, row, 3) == home:
             if value is None:
                 what = "no bid entered" if kind == "proposal" else "not provided"
@@ -342,7 +371,17 @@ class _Builder:
     def fact_comment(self, f: Fact) -> str:
         lab = self.lk.doc_labels.get(f.document_id, f"doc {f.document_id}")
         ext = self.lk.extractors.get(f.candidate_id, "extractor unknown")
-        text = f"{lab} p.{f.page_no} · gates {f.gates_passed}/5 · {ext}"
+        word = _REVIEWED.get(f.review_state)
+        who = self.lk.override_actors.get(f.override_id, "a reviewer") if f.override_id else None
+        if word and who and f.review_state != "verified":
+            # a reviewer's own value passed gates 1-2 at entry; its 5-gate score does not apply
+            text = f"{lab} p.{f.page_no} · {word} by {who}"
+            if f.candidate_id is not None:
+                text += f" · {ext}"
+        else:
+            text = f"{lab} p.{f.page_no} · gates {f.gates_passed}/5 · {ext}"
+            if word and who:
+                text += f" · {word} by {who}"
         if f.stale:
             when = f.retrieved_at.isoformat(timespec="minutes") if f.retrieved_at else "unknown"
             text += f" · STALE (retrieved {when})"
@@ -375,7 +414,10 @@ class _Builder:
         self.ensure_field(fid, period)
         f = self.fmap.get((fid, period))
         home = self.field_home.get((fid, period))
-        if f is None or home is None or f.status not in _USABLE or f.value is None:
+        if (
+            f is None or home is None or f.status not in _USABLE or f.value is None
+            or f.value == MASKED_TEXT
+        ):
             raise _Unresolvable(f"field:{fid}@{period} has no value")
         return self.addr(from_sheet, home)
 
@@ -510,6 +552,8 @@ class _Builder:
             assert r.result is not None
             return Cell(formula=formula, expected=r.result, unit=spec.unit, tag="CALCULATED",
                         amber=r.status == "REVIEW")  # fmt: skip
+        if r.status == _MASKED_STATUS:
+            return Cell(value=MASKED_TEXT, grey=True)
         return Cell(value=text_for(r), tag="EXCEPTION", amber=True)
 
     def fill_metric_row(self, sheet, row, label, ref, mid) -> None:
@@ -522,7 +566,8 @@ class _Builder:
             sheet.put(row, self.status_col, Cell(value="NOT COMPUTED", tag="EXCEPTION", amber=True))
             return
         worst, notes = "OK", []
-        order = {"OK": 0, "REVIEW": 1, "MISSING_INPUT": 2, "REFUSED": 3, "BLOCKED": 4}
+        order = {"OK": 0, _MASKED_STATUS: 0.5, "REVIEW": 1, "MISSING_INPUT": 2, "REFUSED": 3,
+                 "BLOCKED": 4}  # fmt: skip
         for r in rs:
             home = self.metric_home[(mid, r.period)]
             link = home != (sheet.name, row, self.metric_col(spec, r))
@@ -530,10 +575,13 @@ class _Builder:
             sheet.put(row, self.metric_col(spec, r), cell)
             if order[r.status] > order[worst]:
                 worst = r.status
-            if r.status != "OK":
+            if r.status not in ("OK", _MASKED_STATUS):
                 notes.append(f"{r.period or 'value'}: {r.reason or r.display}")
-        sheet.put(row, self.status_col, Cell(
-            value=worst, amber=worst != "OK", tag="EXCEPTION" if worst != "OK" else None))  # fmt: skip
+        if worst == _MASKED_STATUS:
+            sheet.put(row, self.status_col, Cell(value=worst, grey=True))
+        else:
+            sheet.put(row, self.status_col, Cell(
+                value=worst, amber=worst != "OK", tag="EXCEPTION" if worst != "OK" else None))  # fmt: skip
         text = f"Formula: {spec.formula}"
         if notes:
             text += " | " + " | ".join(notes)
@@ -552,7 +600,8 @@ class _Builder:
         formula = None
         needs_review = False
         if (
-            res.status in ("PASS", "FAIL")
+            not self.masked  # a live test needs its threshold cell, which is DCM-only
+            and res.status in ("PASS", "FAIL")
             and rule is not None
             and rule.comparator in (">=", ">", "<", "<=")
             and rule.measure is not None
@@ -708,12 +757,16 @@ def build_working(
     synthetic: bool,
     rules: PolicyRuleSet | None = None,
     lookups: Lookups | None = None,
+    masked: bool = False,
 ) -> WorkingModel:
     """Lay the Working out. `periods` is newest first (as `case_periods`); columns run oldest to
     newest. `rules` (the policy rule set) lets rule rows be live IF formulas; `lookups` names the
-    documents and extractors behind each fact (see `load_lookups`)."""
+    documents and extractors behind each fact (see `load_lookups`). `masked` builds the
+    internal-tier Working from a masked analysis (`access.mask_analysis`): CME, bid and
+    threshold inputs show `MASKED_TEXT` and hold no number, so no threshold cell exists."""
     return _Builder(
-        analysis, output_map, metric_specs, periods, rules, lookups or Lookups(), synthetic
+        analysis, output_map, metric_specs, periods, rules, lookups or Lookups(), synthetic,
+        masked,
     ).build()
 
 

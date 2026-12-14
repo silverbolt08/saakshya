@@ -10,6 +10,7 @@ from __future__ import annotations
 import csv
 import json
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -166,17 +167,32 @@ def _audit_rows(session, case_id: int) -> list[dict]:
     ]  # fmt: skip
 
 
-def write_audit_csv(session, case_id: int, path: Path | str) -> None:
+Mask = Callable[[dict], dict]
+MASKED_NOTE = (
+    "Masked for the internal tier: DCM-only before/after values and reasons are replaced, so "
+    "the hashes of masked events no longer re-verify from this file; chain_ok is the check of "
+    "the unmasked chain in the database."
+)
+
+
+def write_audit_csv(session, case_id: int, path: Path | str, *, mask: Mask | None = None) -> None:
+    """`mask` maps each row (the AUDIT_COLUMNS dict) to what the file's reader may see."""
+    rows = _audit_rows(session, case_id)
     with open(path, "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=AUDIT_COLUMNS)
         w.writeheader()
-        w.writerows(_audit_rows(session, case_id))
+        w.writerows([mask(r) for r in rows] if mask else rows)
 
 
-def write_audit_json(session, case_id: int, path: Path | str, *, case: str = "") -> None:
+def write_audit_json(
+    session, case_id: int, path: Path | str, *, case: str = "", mask: Mask | None = None
+) -> None:
+    rows = _audit_rows(session, case_id)
     doc = {
         "case": case or session.scalar(select(Case.slug).where(Case.id == case_id)) or "",
         "chain_ok": verify_chain(session, case_id).ok,
-        "events": _audit_rows(session, case_id),
+        "masked": mask is not None,
+        **({"masked_note": MASKED_NOTE} if mask else {}),
+        "events": [mask(r) for r in rows] if mask else rows,
     }
     Path(path).write_text(json.dumps(doc, indent=2, ensure_ascii=False), encoding="utf-8")

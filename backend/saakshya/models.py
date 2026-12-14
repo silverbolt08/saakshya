@@ -400,6 +400,30 @@ class FieldOverride(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
 
 
+class OutputTransition(Base):
+    """One move of an output version through the review workflow (submit, return, approve).
+    Append-only: the state of a version is the `to_state` of its latest transition."""
+
+    __tablename__ = "output_transitions"
+    __table_args__ = (
+        CheckConstraint("action IN ('submit', 'return', 'approve')", name="ck_transition_action"),
+        CheckConstraint(
+            "from_state IN ('draft', 'in_review', 'changes_requested', 'approved') AND "
+            "to_state IN ('draft', 'in_review', 'changes_requested', 'approved')",
+            name="ck_transition_states",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    output_version_id: Mapped[int] = mapped_column(ForeignKey("output_versions.id"), index=True)
+    action: Mapped[str] = mapped_column(String(16))
+    from_state: Mapped[str] = mapped_column(String(20))
+    to_state: Mapped[str] = mapped_column(String(20))
+    actor: Mapped[str] = mapped_column(String(100))
+    reason: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+
+
 class Comment(Base):
     """A note a person left on a field, metric, rule, note section, exception or output.
     Append-only."""
@@ -434,6 +458,7 @@ for _table in (
     OutputVersion.__table__,
     FieldOverride.__table__,
     Comment.__table__,
+    OutputTransition.__table__,
 ):
     for _op in ("UPDATE", "DELETE"):
         event.listen(
