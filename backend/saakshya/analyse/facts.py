@@ -66,6 +66,8 @@ class Fact:
     alternatives: tuple[Alternative, ...] = ()
     suggested_candidate_id: int | None = None
     reasons: tuple[str, ...] = ()
+    # [{gate, result, detail}] x5 of the chosen candidate; () when none was chosen
+    gates: tuple[dict, ...] = ()
 
 
 def not_applicable_text(f: Fact) -> str:
@@ -241,6 +243,7 @@ def _fact(spec, period, best: Scored, group: list[Scored], docs, case, rules) ->
         alternatives=alts,
         suggested_candidate_id=c.id if status != "OK" else None,
         reasons=tuple(reasons),
+        gates=tuple(r.as_dict() for r in best.results),
     )  # fmt: skip
 
 

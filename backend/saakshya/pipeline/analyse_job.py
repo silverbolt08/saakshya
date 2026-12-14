@@ -305,6 +305,7 @@ def _fact_row(aid: str, f: Fact) -> FactRow:
         alternatives_json=json.dumps([asdict(a) for a in f.alternatives]),
         suggested_candidate_id=f.suggested_candidate_id,
         reasons_json=json.dumps(list(f.reasons)),
+        gates_json=json.dumps(list(f.gates), ensure_ascii=False),
     )  # fmt: skip
 
 
@@ -382,6 +383,7 @@ def load_analysis(session: Session, analysis_id: str) -> LoadedAnalysis:
             alternatives=tuple(Alternative(**a) for a in json.loads(r.alternatives_json)),
             suggested_candidate_id=r.suggested_candidate_id,
             reasons=tuple(json.loads(r.reasons_json)),
+            gates=tuple(json.loads(r.gates_json)),
         )
         for r in session.scalars(
             select(FactRow).where(FactRow.analysis_id == analysis_id).order_by(FactRow.id)

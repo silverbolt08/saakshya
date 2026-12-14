@@ -267,6 +267,7 @@ class FactRow(Base):
     alternatives_json: Mapped[str] = mapped_column(Text, default="[]")
     suggested_candidate_id: Mapped[int | None] = mapped_column(ForeignKey("field_candidates.id"))
     reasons_json: Mapped[str] = mapped_column(Text, default="[]")
+    gates_json: Mapped[str] = mapped_column(Text, default="[]")  # [{gate, result, detail}] x5
 
 
 class MetricRow(Base):

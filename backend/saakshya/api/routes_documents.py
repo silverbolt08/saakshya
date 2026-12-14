@@ -17,9 +17,10 @@ from fastapi import (
 )
 from fastapi.responses import FileResponse
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from saakshya.access import can_see, doc_tier
 from saakshya.api.app import get_session
 from saakshya.audit import append_event
 from saakshya.auth import CurrentUser, require
@@ -99,18 +100,41 @@ def upload_document(
     return document_out(doc)
 
 
-@router.get("/cases/{case_id}/documents", dependencies=[Depends(require("read"))])
-def list_documents(case_id: int, session: Session = Depends(get_session)) -> list[dict]:
+@router.get("/cases/{case_id}/documents")
+def list_documents(
+    case_id: int,
+    user: CurrentUser = Depends(require("read")),
+    session: Session = Depends(get_session),
+) -> list[dict]:
+    """Every document; one the caller's clearance does not cover is marked `masked` and
+    leaves out its source URL and hash."""
     if session.get(Case, case_id) is None:
         raise HTTPException(404, "Case not found")
-    docs = session.scalars(select(Document).where(Document.case_id == case_id).order_by(Document.id))
-    return [document_out(d) for d in docs]
+    scanned = dict(
+        session.execute(
+            select(Page.document_id, func.count())
+            .join(Document, Document.id == Page.document_id)
+            .where(Document.case_id == case_id, Page.is_scanned.is_(True))
+            .group_by(Page.document_id)
+        ).all()
+    )
+    out = []
+    for d in session.scalars(select(Document).where(Document.case_id == case_id).order_by(Document.id)):
+        item = {**document_out(d), "scanned_page_count": scanned.get(d.id, 0)}
+        hidden = not can_see(user.clearance, doc_tier(d))
+        if hidden:
+            item.pop("source_url")
+            item.pop("sha256")
+        out.append({**item, "masked": hidden})
+    return out
 
 
-def _doc_or_404(session: Session, doc_id: int) -> Document:
+def _doc_or_404(session: Session, doc_id: int, user: CurrentUser | None = None) -> Document:
     doc = session.get(Document, doc_id)
     if doc is None:
         raise HTTPException(404, "Document not found")
+    if user is not None and not can_see(user.clearance, doc_tier(doc)):
+        raise HTTPException(403, "document is DCM-only")
     return doc
 
 
@@ -141,9 +165,14 @@ def reparse_document(
     return document_out(doc)
 
 
-@router.get("/documents/{doc_id}/sections", dependencies=[Depends(require("read"))])
-def get_sections(doc_id: int, request: Request, session: Session = Depends(get_session)) -> dict:
-    _doc_or_404(session, doc_id)
+@router.get("/documents/{doc_id}/sections")
+def get_sections(
+    doc_id: int,
+    request: Request,
+    user: CurrentUser = Depends(require("read")),
+    session: Session = Depends(get_session),
+) -> dict:
+    _doc_or_404(session, doc_id, user)
     spans = session.scalars(
         select(SectionSpan).where(SectionSpan.document_id == doc_id).order_by(SectionSpan.start_page)
     ).all()
@@ -166,8 +195,8 @@ def get_sections(doc_id: int, request: Request, session: Session = Depends(get_s
     }
 
 
-def _page_or_404(session: Session, doc_id: int, page_no: int) -> Page:
-    _doc_or_404(session, doc_id)
+def _page_or_404(session: Session, doc_id: int, page_no: int, user: CurrentUser) -> Page:
+    _doc_or_404(session, doc_id, user)
     page = session.scalars(
         select(Page).where(Page.document_id == doc_id, Page.page_no == page_no)
     ).first()
@@ -176,9 +205,14 @@ def _page_or_404(session: Session, doc_id: int, page_no: int) -> Page:
     return page
 
 
-@router.get("/documents/{doc_id}/pages/{page_no}", dependencies=[Depends(require("read"))])
-def get_page(doc_id: int, page_no: int, session: Session = Depends(get_session)) -> dict:
-    page = _page_or_404(session, doc_id, page_no)
+@router.get("/documents/{doc_id}/pages/{page_no}")
+def get_page(
+    doc_id: int,
+    page_no: int,
+    user: CurrentUser = Depends(require("read")),
+    session: Session = Depends(get_session),
+) -> dict:
+    page = _page_or_404(session, doc_id, page_no, user)
     return {
         "page_no": page.page_no,
         "printed_page_no": page.printed_page_no,
@@ -189,20 +223,29 @@ def get_page(doc_id: int, page_no: int, session: Session = Depends(get_session))
     }
 
 
-@router.get("/documents/{doc_id}/pages/{page_no}/image", dependencies=[Depends(require("read"))])
+@router.get("/documents/{doc_id}/pages/{page_no}/image")
 def get_page_image(
-    doc_id: int, page_no: int, request: Request, session: Session = Depends(get_session)
+    doc_id: int,
+    page_no: int,
+    request: Request,
+    user: CurrentUser = Depends(require("read")),
+    session: Session = Depends(get_session),
 ):
-    page = _page_or_404(session, doc_id, page_no)
+    page = _page_or_404(session, doc_id, page_no, user)
     settings: Settings = request.app.state.settings
     if not page.image_path or not settings.storage_abs(page.image_path).is_file():
         raise HTTPException(404, "Page image not found")
     return FileResponse(settings.storage_abs(page.image_path), media_type="image/png")
 
 
-@router.get("/documents/{doc_id}/file", dependencies=[Depends(require("read"))])
-def get_file(doc_id: int, request: Request, session: Session = Depends(get_session)):
-    doc = _doc_or_404(session, doc_id)
+@router.get("/documents/{doc_id}/file")
+def get_file(
+    doc_id: int,
+    request: Request,
+    user: CurrentUser = Depends(require("read")),
+    session: Session = Depends(get_session),
+):
+    doc = _doc_or_404(session, doc_id, user)
     path = request.app.state.settings.storage_abs(doc.storage_path)
     if not path.is_file():
         raise HTTPException(404, "Original file missing")

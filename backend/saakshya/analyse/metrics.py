@@ -43,7 +43,7 @@ DOC_LABELS = {
     "cme_summary": "CME summary",
 }
 
-MetricStatus = Literal["OK", "REVIEW", "BLOCKED", "MISSING_INPUT", "REFUSED"]
+MetricStatus = Literal["OK", "REVIEW", "BLOCKED", "MISSING_INPUT", "REFUSED", "MASKED"]
 _THRESHOLD_RE = re.compile(r"^IP/EQ/\d+(\.\d+)*$")
 _PROPOSAL_IDS = {"bid_amount"}
 _USABLE = ("OK", "REVIEW")
