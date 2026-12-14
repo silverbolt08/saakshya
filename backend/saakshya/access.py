@@ -105,6 +105,11 @@ def _status_word(e: ExceptionItem) -> str:
     return e.category.replace("_", " ")
 
 
+def exception_is_dcm(e: ExceptionItem, dcm: frozenset[str]) -> bool:
+    """An exception whose message (and any dismissal reason) is DCM-only."""
+    return e.category == "policy_breach" or (e.entity_type == "metric" and e.entity_id in dcm)
+
+
 def _mask_exception(e: ExceptionItem) -> ExceptionItem:
     return replace(e, message=f"{e.entity_id} {_status_word(e)} \u2013 details masked (DCM-only)")
 
@@ -129,7 +134,7 @@ def mask_analysis(
         (
             i,
             _mask_exception(e)
-            if e.category == "policy_breach" or (e.entity_type == "metric" and e.entity_id in dcm)
+            if exception_is_dcm(e, dcm)
             else e,
         )
         for i, e in analysis.exceptions
@@ -149,12 +154,29 @@ def _mask_bid_keys(obj):
     return obj
 
 
-def mask_audit_event(d: dict, clearance: str) -> dict:
+def mask_audit_event(
+    d: dict,
+    clearance: str,
+    *,
+    dcm_metrics: frozenset[str] = frozenset(),
+    hidden_doc_ids: frozenset[str] = frozenset(),
+) -> dict:
     """An audit event dict (`before`/`after` already decoded) as `clearance` may see it: a
-    what-if event's before/after are replaced whole; a `bid_amount` key anywhere is masked."""
+    what-if event's before/after are replaced whole; a `bid_amount` key anywhere is masked;
+    the reason of a dismissal of a DCM-only exception is masked; the hash and file name in a
+    registration event of a hidden document (`hidden_doc_ids`, as strings) are masked."""
     if can_see(clearance, "dcm_only"):
         return d
     out = copy.deepcopy(d)
+    after = out.get("after") if isinstance(out.get("after"), dict) else {}
+    if out.get("action") == "exception.dismissed" and (
+        after.get("category") == "policy_breach" or after.get("entity") in dcm_metrics
+    ):
+        out["reason"] = MASKED_TEXT
+    if out.get("entity_type") == "document" and str(out.get("entity_id")) in hidden_doc_ids:
+        for k in ("sha256", "file_name"):
+            if k in after:
+                after[k] = MASKED_TEXT
     if out.get("action") == "policy.what_if":
         for k in ("before", "after"):
             if out.get(k) is not None:

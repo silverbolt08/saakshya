@@ -15,7 +15,9 @@ from sqlalchemy.orm import Session
 from saakshya.access import (
     MASKED_TEXT,
     can_see,
+    dcm_metric_ids,
     doc_tier,
+    exception_is_dcm,
     mask_analysis,
     mask_audit_event,
 )
@@ -182,8 +184,10 @@ class _FactView:
         return self._pages[key]
 
     def visible(self, doc_id: int | None) -> bool:
-        doc = self.docs.get(doc_id) if doc_id is not None else None
-        return doc is None or can_see(self.user.clearance, doc_tier(doc))
+        if doc_id is None:
+            return True
+        doc = self.docs.get(doc_id)
+        return doc is not None and can_see(self.user.clearance, doc_tier(doc))  # unknown: closed
 
     def highlight(self, doc_id: int | None, page_no: int | None, quote: str | None) -> list[dict]:
         page = self.page(doc_id, page_no)
@@ -412,10 +416,12 @@ def list_exceptions(
 ) -> list[dict]:
     case = _case_or_404(session, slug)
     settings: Settings = request.app.state.settings
-    analysis, _ = _masked_latest(session, case, settings, user, _catalog(settings))
+    analysis, specs = _masked_latest(session, case, settings, user, _catalog(settings))
     if analysis is None:
         return []
     dismissed = _dismissals(session, [i for i, _ in analysis.exceptions])
+    dcm = dcm_metric_ids(specs)
+    hide = not can_see(user.clearance, "dcm_only")
     return [
         {
             "id": i,
@@ -428,7 +434,8 @@ def list_exceptions(
             "message": e.message,
             "dismissal": None if i not in dismissed else {
                 "actor": dismissed[i].actor,
-                "reason": dismissed[i].reason,
+                "reason": MASKED_TEXT if hide and exception_is_dcm(e, dcm)
+                else dismissed[i].reason,
                 "ts": iso_utc(dismissed[i].ts),
             },
         }
@@ -459,6 +466,7 @@ def _event_json(e: AuditEvent) -> dict:
 @router.get("/cases/{slug}/audit")
 def audit_events(
     slug: str,
+    request: Request,
     limit: int = Query(100, ge=1, le=1000),
     offset: int = Query(0, ge=0),
     user: CurrentUser = Depends(require("read")),
@@ -472,7 +480,17 @@ def audit_events(
         .limit(limit)
         .offset(offset)
     )
-    return [mask_audit_event(_event_json(e), user.clearance) for e in events]
+    settings: Settings = request.app.state.settings
+    dcm = dcm_metric_ids(_specs(settings, _catalog(settings)))
+    hidden = frozenset(
+        str(d.id)
+        for d in session.scalars(select(Document).where(Document.case_id == case.id))
+        if not can_see(user.clearance, doc_tier(d))
+    )
+    return [
+        mask_audit_event(_event_json(e), user.clearance, dcm_metrics=dcm, hidden_doc_ids=hidden)
+        for e in events
+    ]
 
 
 @router.get("/cases/{slug}/audit/verify", dependencies=[Depends(require("read"))])

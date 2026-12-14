@@ -234,3 +234,64 @@ def test_viewer_sees_no_dcm_number_anywhere(ws):
         assert m is None, (path, text[max(0, m.start() - 120) : m.end() + 40])
     full = "\n".join(x for x in _walk(client.get("/cases/tonbo/policy").json()) if isinstance(x, str))
     assert pattern.search(full)
+
+
+def _dismiss(session, reason):
+    from sqlalchemy import select
+
+    from saakshya.analyse.exceptions import dismiss_exceptions
+    from saakshya.models import AnalysisException
+
+    exc = session.scalars(
+        select(AnalysisException).where(AnalysisException.category == "policy_breach",
+                                        AnalysisException.entity_id != "conclusion")
+    ).first()
+    dismiss_exceptions(session, [exc.id], actor="vikram.reviewer", reason=reason)
+    session.commit()
+    return exc
+
+
+def test_dismissal_reason_and_document_events_masked_for_viewer(ws):
+    from saakshya.audit import append_event
+
+    client, session, case, ids = ws
+    reason = "accepted: existing 38 + bid 10 = 48 vs limit 50, see CME 742"
+    exc = _dismiss(session, reason)
+    append_event(session, case_id=case.id, actor="asha.analyst", action="register_document",
+                 entity_type="document", entity_id=str(ids["cme"]),
+                 after={"sha256": "2" * 64, "file_name": "cme_secret.xlsx",
+                        "doc_type": "cme_summary", "duplicate_of": None})  # fmt: skip
+    session.commit()
+    v = TestClient(client.app)
+    login(v, "nina.viewer")
+    login(client, "vikram.reviewer")
+    ex = next(e for e in v.get("/cases/tonbo/exceptions").json() if e["id"] == exc.id)
+    assert ex["dismissal"]["reason"] == MASKED_TEXT and ex["dismissal"]["actor"] == "vikram.reviewer"
+    assert next(e for e in client.get("/cases/tonbo/exceptions").json()
+                if e["id"] == exc.id)["dismissal"]["reason"] == reason  # fmt: skip
+    events = v.get("/cases/tonbo/audit?limit=1000").json()
+    dis = next(e for e in events if e["action"] == "exception.dismissed")
+    assert dis["reason"] == MASKED_TEXT
+    reg = next(e for e in events if e["action"] == "register_document")
+    assert reg["after"]["sha256"] == MASKED_TEXT and reg["after"]["file_name"] == MASKED_TEXT
+    assert reg["after"]["doc_type"] == "cme_summary"
+    full = client.get("/cases/tonbo/audit?limit=1000").json()
+    assert next(e for e in full if e["action"] == "register_document")["after"]["file_name"] == "cme_secret.xlsx"
+    # sweep every viewer channel for DCM text
+    forbidden = ("742", "212", "38 + ", "48.00", "bid 10", "cme_secret", "2" * 64, "headroom 2")
+    paths = ["/cases", "/cases/tonbo/summary", "/cases/tonbo/facts", "/cases/tonbo/metrics",
+             "/cases/tonbo/policy", "/cases/tonbo/exceptions", "/cases/tonbo/audit?limit=1000",
+             f"/cases/tonbo/facts/{REV}?period=FY2026", f"/cases/{case.id}/documents"]  # fmt: skip
+    for path in paths:
+        text = "\n".join(x for x in _walk(v.get(path).json()) if isinstance(x, str))
+        for bad in forbidden:
+            assert bad not in text, (path, bad)
+
+
+def test_fact_view_fails_closed_for_unknown_document(ws):
+    from saakshya.api.routes_workspace import _FactView
+
+    view = object.__new__(_FactView)
+    view.docs, view.user = {}, type("U", (), {"clearance": "internal"})()
+    assert view.visible(None) is True
+    assert view.visible(999) is False
