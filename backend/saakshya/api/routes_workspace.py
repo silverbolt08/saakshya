@@ -231,6 +231,8 @@ def _fact_item(f: Fact, spec, view: _FactView) -> dict:
         "reasons": [MASKED_TEXT] if hidden else list(f.reasons),
         "stale": f.stale,
         "retrieved_at": iso_utc(f.retrieved_at),
+        "review_state": f.review_state,
+        "override_id": f.override_id,
     }
 
 
@@ -437,6 +439,7 @@ def list_exceptions(
                 "reason": MASKED_TEXT if hide and exception_is_dcm(e, dcm)
                 else dismissed[i].reason,
                 "ts": iso_utc(dismissed[i].ts),
+                "carried_from": dismissed[i].carried_from,
             },
         }
         for i, e in analysis.exceptions

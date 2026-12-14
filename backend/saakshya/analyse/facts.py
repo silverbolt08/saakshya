@@ -35,6 +35,8 @@ from saakshya.verify.gates_345 import same_value
 from saakshya.verify.score import Scored, choose, classify, score_candidates
 
 FactStatus = Literal["OK", "REVIEW", "MISSING", "CONFLICT", "INADMISSIBLE", "NOT_APPLICABLE"]
+# how a person has acted on the fact (see `saakshya.analyse.overrides`); "extracted" = untouched
+ReviewState = Literal["extracted", "verified", "corrected", "rejected", "conflict_resolved"]
 _STATUS = {"usable": "OK", "review": "REVIEW", "exception": "REVIEW"}
 
 
@@ -68,6 +70,8 @@ class Fact:
     reasons: tuple[str, ...] = ()
     # [{gate, result, detail}] x5 of the chosen candidate; () when none was chosen
     gates: tuple[dict, ...] = ()
+    override_id: int | None = None  # the FieldOverride applied to this fact, if any
+    review_state: ReviewState = "extracted"
 
 
 def not_applicable_text(f: Fact) -> str:

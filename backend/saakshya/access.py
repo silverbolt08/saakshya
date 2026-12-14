@@ -110,6 +110,15 @@ def exception_is_dcm(e: ExceptionItem, dcm: frozenset[str]) -> bool:
     return e.category == "policy_breach" or (e.entity_type == "metric" and e.entity_id in dcm)
 
 
+def comment_is_dcm(entity_type: str, entity_id: str, dcm: frozenset[str]) -> bool:
+    """A comment whose body is DCM-only. It fails closed: only a comment on a field, or on a
+    metric that does not depend on DCM data, is shown below `dcm_only`. A rule, an exception, a
+    note section or an output can carry DCM numbers."""
+    if entity_type == "field":
+        return False
+    return not (entity_type == "metric" and entity_id not in dcm)
+
+
 def _mask_exception(e: ExceptionItem) -> ExceptionItem:
     return replace(e, message=f"{e.entity_id} {_status_word(e)} \u2013 details masked (DCM-only)")
 
@@ -164,7 +173,9 @@ def mask_audit_event(
     """An audit event dict (`before`/`after` already decoded) as `clearance` may see it: a
     what-if event's before/after are replaced whole; a `bid_amount` key anywhere is masked;
     the reason of a dismissal of a DCM-only exception is masked; the hash and file name in a
-    registration event of a hidden document (`hidden_doc_ids`, as strings) are masked."""
+    registration event of a hidden document (`hidden_doc_ids`, as strings) are masked; the
+    body (reason) of a comment on a DCM-only entity (`comment_is_dcm`) is masked; and an
+    override citing a hidden document has its values, quote and reason masked."""
     if can_see(clearance, "dcm_only"):
         return d
     out = copy.deepcopy(d)
@@ -173,6 +184,18 @@ def mask_audit_event(
         after.get("category") == "policy_breach" or after.get("entity") in dcm_metrics
     ):
         out["reason"] = MASKED_TEXT
+    if out.get("action") == "comment.added" and comment_is_dcm(
+        str(after.get("entity_type")), str(after.get("entity_id")), dcm_metrics
+    ):
+        out["reason"] = MASKED_TEXT
+    cite = after.get("citation") if isinstance(after.get("citation"), dict) else {}
+    if out.get("action") == "field.override" and str(cite.get("document_id")) in hidden_doc_ids:
+        out["reason"] = MASKED_TEXT
+        after["value"] = MASKED_TEXT
+        cite["quote"] = MASKED_TEXT
+        before = out.get("before") if isinstance(out.get("before"), dict) else {}
+        if "value" in before:
+            before["value"] = MASKED_TEXT
     if out.get("entity_type") == "document" and str(out.get("entity_id")) in hidden_doc_ids:
         for k in ("sha256", "file_name"):
             if k in after:

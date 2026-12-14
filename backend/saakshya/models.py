@@ -268,6 +268,9 @@ class FactRow(Base):
     suggested_candidate_id: Mapped[int | None] = mapped_column(ForeignKey("field_candidates.id"))
     reasons_json: Mapped[str] = mapped_column(Text, default="[]")
     gates_json: Mapped[str] = mapped_column(Text, default="[]")  # [{gate, result, detail}] x5
+    quote: Mapped[str | None] = mapped_column(Text)  # the cited quote (a candidate's or a reviewer's)
+    override_id: Mapped[int | None] = mapped_column(ForeignKey("field_overrides.id"))
+    review_state: Mapped[str] = mapped_column(String(20), default="extracted")
 
 
 class MetricRow(Base):
@@ -329,7 +332,8 @@ class AnalysisException(Base):
 
 class ExceptionDismissal(Base):
     """A person's decision to accept an exception, with the reason. Append-only; at most one
-    per exception."""
+    per exception. A dismissal carried into a later analysis (actor `system`) points at the
+    original human dismissal through `carried_from`."""
 
     __tablename__ = "exception_dismissals"
 
@@ -340,6 +344,7 @@ class ExceptionDismissal(Base):
     actor: Mapped[str] = mapped_column(String(100))
     reason: Mapped[str] = mapped_column(Text)
     ts: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+    carried_from: Mapped[int | None] = mapped_column(ForeignKey("exception_dismissals.id"))
 
 
 class OutputVersion(Base):
@@ -358,6 +363,67 @@ class OutputVersion(Base):
     files_json: Mapped[str] = mapped_column(Text, default="[]")
 
 
+class FieldOverride(Base):
+    """A reviewer's decision on one (field, period): verify, correct, reject or resolve a
+    conflict. Append-only; the latest row (by id) per (field, period) is the one applied at the
+    next analysis. A fact row is never edited."""
+
+    __tablename__ = "field_overrides"
+    __table_args__ = (
+        CheckConstraint(
+            "action IN ('verify', 'correct', 'reject', 'resolve')", name="ck_override_action"
+        ),
+        CheckConstraint("length(trim(reason)) > 0", name="ck_override_reason"),
+        CheckConstraint(
+            "scale IN ('none', 'thousand', 'lakh', 'million', 'crore')", name="ck_override_scale"
+        ),
+        Index("ix_field_overrides_case_field", "case_id", "field_id", "period"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    case_id: Mapped[int] = mapped_column(ForeignKey("cases.id"))
+    field_id: Mapped[str] = mapped_column(String(100))
+    period: Mapped[str | None] = mapped_column(String(20))
+    action: Mapped[str] = mapped_column(String(16))
+    value: Mapped[str | None] = mapped_column(Text)
+    unit: Mapped[Unit | None] = mapped_column(_enum(Unit))
+    scale: Mapped[str] = mapped_column(String(16), default="none")
+    replaced_value: Mapped[str | None] = mapped_column(Text)
+    replaced_status: Mapped[str | None] = mapped_column(String(16))
+    chosen_candidate_id: Mapped[int | None] = mapped_column(ForeignKey("field_candidates.id"))
+    document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id"))
+    page_no: Mapped[int | None] = mapped_column(Integer)
+    quote: Mapped[str | None] = mapped_column(Text)
+    reason: Mapped[str] = mapped_column(Text)
+    actor: Mapped[str] = mapped_column(String(100))
+    based_on_analysis_id: Mapped[str] = mapped_column(ForeignKey("analysis_runs.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+
+
+class Comment(Base):
+    """A note a person left on a field, metric, rule, note section, exception or output.
+    Append-only."""
+
+    __tablename__ = "comments"
+    __table_args__ = (
+        CheckConstraint(
+            "entity_type IN ('field', 'metric', 'rule', 'note_section', 'exception', 'output')",
+            name="ck_comment_entity_type",
+        ),
+        CheckConstraint("length(trim(body)) > 0", name="ck_comment_body"),
+        Index("ix_comments_case_entity", "case_id", "entity_type", "entity_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    case_id: Mapped[int] = mapped_column(ForeignKey("cases.id"))
+    entity_type: Mapped[str] = mapped_column(String(16))
+    entity_id: Mapped[str] = mapped_column(String(100))
+    period: Mapped[str | None] = mapped_column(String(20))
+    body: Mapped[str] = mapped_column(Text)
+    actor: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+
+
 for _table in (
     AnalysisRun.__table__,
     FactRow.__table__,
@@ -366,6 +432,8 @@ for _table in (
     AnalysisException.__table__,
     ExceptionDismissal.__table__,
     OutputVersion.__table__,
+    FieldOverride.__table__,
+    Comment.__table__,
 ):
     for _op in ("UPDATE", "DELETE"):
         event.listen(

@@ -89,7 +89,9 @@ def test_facts_list_and_filters(ws):
     rev = next(f for f in facts if f["field_id"] == REV and f["period"] == "FY2026")
     assert set(rev) == {"field_id", "label", "category", "period", "status", "value", "unit",
                         "basis", "gates", "gates_passed", "citation", "alternatives",
-                        "suggested_candidate_id", "reasons", "stale", "retrieved_at"}  # fmt: skip
+                        "suggested_candidate_id", "reasons", "stale", "retrieved_at",
+                        "review_state", "override_id"}  # fmt: skip
+    assert (rev["review_state"], rev["override_id"]) == ("extracted", None)
     assert rev["value"] == "362.648" and rev["unit"] == "INR_crore"
     assert rev["category"] == "financial" and rev["label"]
     assert rev["citation"]["page_no"] == 1 and rev["citation"]["doc_label"] == "RHP"

@@ -71,10 +71,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     from saakshya.api.routes_auth import router as auth_router
     from saakshya.api.routes_cases import router as cases_router
     from saakshya.api.routes_documents import router as documents_router
+    from saakshya.api.routes_review import router as review_router
     from saakshya.api.routes_workspace import router as workspace_router
 
     app.include_router(auth_router)
     app.include_router(cases_router)
     app.include_router(documents_router)
     app.include_router(workspace_router)
+    app.include_router(review_router)
     return app
