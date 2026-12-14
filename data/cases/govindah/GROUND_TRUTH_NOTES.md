@@ -42,6 +42,11 @@ EPS, NAV and RoNW are per share / percent with `scale: none`.
   bonus issue); Basis for Issue Price (p.131) and p.305 give the bonus-adjusted 8.07 / 3.30. Gold:
   the restated statement, 16.14 / 6.59. A reviewer may prefer the bonus-adjusted figures; either
   way the conflict should surface.
+  Note that the p.259 series itself mixes bases: Q1FY2027 (3.79) and FY2026 (10.87) use the
+  post-bonus share count (1,12,41,098 shares; share capital doubled from 562.05 to 1,124.11 lakh
+  by a bonus issue in FY2026), while FY2025 (16.14) and FY2024 (6.59) use the pre-bonus count
+  (e.g. 800.64 lakh / 49,60,115 weighted shares = 16.14). The four gold EPS figures are therefore
+  not comparable with each other; a growth check across them would be wrong.
 - **EBITDA FY2024:** p.305 says 964.17; the KPI table p.133 says 964.16. Gold: p.305.
 - **NAV per share:** Basis for Issue Price p.132 gives 37.94 / 34.20 / 23.67 / 8.98; p.305 gives
   134.20 / 29.06 / 23.67 / 8.98. Net worth / shares (4,264.95 lakh / 1,12,41,098) is ₹37.94, so

@@ -153,6 +153,8 @@ def _with_issue_wording(names: list[str]) -> list[str]:
     for n in names:
         out.append(n)
         if _OFFER_WORD.search(n):
+            # Some variants are phrases no RHP writes ("Issue for Sale"); they never match, so
+            # they cannot pass a quote that the "Offer" form would not.
             out.append(_OFFER_WORD.sub("Issue", n))
     return out
 

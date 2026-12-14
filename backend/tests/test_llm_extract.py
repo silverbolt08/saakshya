@@ -102,6 +102,15 @@ def test_case_periods_stub_is_the_quarter_the_rhp_prints(session, case, text, st
     assert case_periods(session, case.id) == [stub, "FY2026", "FY2025", "FY2024"]
 
 
+def test_case_periods_ignores_a_later_date_in_a_notes_paragraph(session, case):
+    case.as_of = datetime(2026, 12, 10, 12, 30)
+    notes = ("Subsequent events: on September 30, 2026 the Company allotted bonus shares. "
+             "Statement of profit and loss for the period ended June 30, 2026")  # fmt: skip
+    _doc(session, case, ["auditor's report covering the restated statements", notes],
+         spans=[("restated_financial_information", 1, 2)])  # fmt: skip
+    assert case_periods(session, case.id)[0] == "Q1FY2027"
+
+
 def test_case_periods_reads_only_the_restated_section(session, case):
     case.as_of = datetime(2026, 12, 10, 12, 30)
     _doc(session, case, ["litigation as on September 30, 2026", "As at June 30, 2026"],

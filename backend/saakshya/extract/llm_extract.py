@@ -117,16 +117,28 @@ def _stated_stub(
         nos.update(range(s.start_page, s.end_page + 1))
     if not nos:
         return default
-    text = " ".join(
-        normalise_text(p.text or "")
-        for p in session.scalars(
-            select(Page).where(Page.document_id == doc.id, Page.page_no.in_(sorted(nos)))
+    pages = list(
+        session.scalars(
+            select(Page)
+            .where(Page.document_id == doc.id, Page.page_no.in_(sorted(nos)))
+            .order_by(Page.page_no)
         )
     )
+    if not pages:
+        return default
+    first = normalise_text(pages[0].text or "")
+    rest = " ".join(normalise_text(p.text or "") for p in pages[1:])
     for label, end in reversed(eligible):
-        if _date_patterns(end).search(text):
+        date_rx = _date_patterns(end).pattern
+        # the section's first page (the auditor's report names the periods it covers), or a
+        # period heading elsewhere ("as at 30-06-2026", "period ended June 30, 2026"); a date
+        # in a notes paragraph ("subsequent to September 30, 2026 ...") does not move the stub
+        if re.search(date_rx, first) or re.search(rf"{_STUB_LEAD}(?:{date_rx})", rest):
             return label
     return default
+
+
+_STUB_LEAD = r"(?:\bended|\bas\s+(?:at|on|of))(?:\s+on)?\s*[:,]?\s*"
 
 
 def _expected_periods(spec: FieldSpec, periods: list[str]) -> list[str | None]:

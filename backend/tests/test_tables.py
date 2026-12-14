@@ -61,6 +61,16 @@ from tests.fixtures.tables import make_page, right
         ("March 31, 2026 and March 31, 2025", None),
         ("Fiscal 2026 Fiscal 2025", None),
         ("Fiscal 2025 March 31, 2026", None),
+        # numeric dd-mm-yyyy quarter ends (SME restated annexures), same rules as written dates
+        ("31-03-2026", "FY2026"),
+        ("As At 31-03-2025", "FY2025"),
+        ("As At 30-06-2026", "Q1FY2027"),
+        ("30/06/2026", None),  # bare stub date
+        ("For the three months ended 30.06.2026", "Q1FY2027"),
+        ("For the year ended on 30-06-2026", None),
+        ("As at 15-06-2026", None),  # not a quarter end
+        ("31-03-2026 31-03-2025", None),
+        ("2025-26 31-03-2026", "FY2026"),
     ],
 )
 def test_period_label(header, expected):
@@ -183,6 +193,21 @@ def test_columns_and_rows_stacked_header():
     )
     # full match only: "income" alone is not "total income"
     assert row_values(words, r"income", cols) == {}
+
+
+def test_columns_numeric_dates():
+    # SME restated annexures head columns "30-06-2026 31-03-2026 ..." under "For the three
+    # months ended" / "For the year ended"
+    header = [
+        *_hdr(120, ["For the three", "For the year", "For the year", "For the year"]),
+        *_hdr(130, ["months ended", "ended", "ended", "ended"]),
+        *_hdr(140, ["30-06-2026", "31-03-2026", "31-03-2025", "31-03-2024"]),
+        (60, 140, "Particulars"),
+    ]  # fmt: skip
+    words, text = _stmt_page(header)
+    cols = find_period_columns(words, text)
+    assert [c.period for c in cols] == ["Q1FY2027", "FY2026", "FY2025", "FY2024"]
+    assert row_values(words, r"revenue from operations", cols)["FY2025"] == "4,690.80"
 
 
 def test_years_on_their_own_line_and_spanning_fiscal():

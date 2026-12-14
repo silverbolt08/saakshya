@@ -26,6 +26,8 @@ _MONTHS = [
 _MON = r"(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?"
 _MDY = re.compile(rf"\b{_MON}\s+(\d{{1,2}})(?:st|nd|rd|th)?\s*,?\s*(\d{{4}})(?!\d)")
 _DMY = re.compile(rf"(?<!\d)(\d{{1,2}})(?:st|nd|rd|th)?\s+{_MON}\s*,?\s*(\d{{4}})(?!\d)")
+# Numeric day-month-year ("30-06-2026", "31/03/2025", "30.06.2026"), as gates.py _DMY_NUM.
+_DMY_NUM = re.compile(r"(?<![\d.])(\d{1,2})[\-/.](\d{1,2})[\-/.](\d{4})(?!\d)")
 _FY = re.compile(
     r"\b(?:fiscal(?:\s+year)?|financial\s+year|f\.?\s?y\.?)\s*'?\s*(\d{4}|\d{2})"
     r"(?:\s*-\s*(\d{4}|\d{2}))?(?!\d)"
@@ -68,7 +70,8 @@ def _fy_from_pair(first: str, second: str | None) -> int | None:
 
 
 def period_label(header: str) -> str | None:
-    """Map a column header to FY2026 / Q1FY2027 (Indian fiscal year ends March 31).
+    """Map a column header to FY2026 / Q1FY2027 (Indian fiscal year ends March 31). Dates may
+    be written out ("June 30, 2026", "30 June 2026") or numeric day-month-year ("30-06-2026").
 
     March 31 -> FY of that year. A quarter only when the header says "three months" or
     "quarter": June 30 / September 30 / December 31 / March 31 -> Q1 / Q2 / Q3 / Q4 (of the
@@ -85,6 +88,8 @@ def period_label(header: str) -> str | None:
         dates.add((int(m[3]), _month(m[1]) or 0, int(m[2])))
     for m in _DMY.finditer(h):
         dates.add((int(m[3]), _month(m[2]) or 0, int(m[1])))
+    for m in _DMY_NUM.finditer(h):  # only a quarter end survives the check below
+        dates.add((int(m[3]), int(m[2]), int(m[1])))
     fys: set[int | None] = set()
     for m in _FY.finditer(h):
         fys.add(_fy_from_pair(m[1], m[2]))
@@ -280,8 +285,13 @@ _NUMERIC = re.compile(r"^\(?[-–−]?\d[\d,]*(?:\.\d+)?\)?[*#^]*$")
 NIL = {"-", "–", "—", "−", "nil", "na", "n.a.", "n/a", "[●]", "[•]"}
 
 
+_NUM_DATE_ANCHOR = re.compile(r"^\d{1,2}[-/.]\d{1,2}[-/.](?:19|20)\d{2}[,.:;]?$")
+
+
 def _is_anchor(w: WordBox) -> bool:
     t = w.text
+    if _NUM_DATE_ANCHOR.match(t):  # "30-06-2026" heads a column like "2026" does
+        return True
     return bool(_ANCHOR.match(t)) and bool(_YEARISH.search(t)) and not t.startswith("(")
 
 
