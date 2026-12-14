@@ -107,15 +107,23 @@ def resolve_facts(
     out: list[Fact] = []
     for spec in catalog.for_profile(case.issue_profile):
         for period in _expected_periods(spec, periods):
+            key = (spec.id, period)
             if (
                 offer_structure is not None
                 and spec.applies_when is not None
                 and offer_structure not in spec.applies_when
             ):
-                out.append(Fact(spec.id, period, "NOT_APPLICABLE", None, spec.unit,
-                                reasons=(f"not applicable to {offer_structure}",)))  # fmt: skip
+                group = groups.get(key, [])
+                best = choose(group)
+                if best is None:
+                    out.append(Fact(spec.id, period, "NOT_APPLICABLE", None, spec.unit,
+                                    reasons=(f"not applicable to {offer_structure}",)))  # fmt: skip
+                else:  # a real value for a field the config says does not exist: a person looks
+                    f = _fact(spec, period, best, group, docs, case, admissibility)
+                    why = f"value found for a field not applicable to {offer_structure}"
+                    out.append(replace(f, status="REVIEW", reasons=(why, *f.reasons),
+                                       suggested_candidate_id=f.candidate_id))  # fmt: skip
                 continue
-            key = (spec.id, period)
             group = groups.get(key, [])
             best = choose(group)
             if best is None:

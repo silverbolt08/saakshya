@@ -227,10 +227,14 @@ def test_item_is_frozen():
         i.category = "y"  # type: ignore[misc]
 
 
-
-
-
 def test_not_applicable_is_not_an_exception():
     f = Fact(CRITICAL, None, "NOT_APPLICABLE", None, Unit.text,
              reasons=("not applicable to ofs_only",))  # fmt: skip
     assert build(facts=[f]) == []
+
+
+def test_value_found_for_not_applicable_field_surfaces_as_exception():
+    f = Fact(CRITICAL, None, "REVIEW", "5", Unit.text,
+             reasons=("value found for a field not applicable to ofs_only",))  # fmt: skip
+    it = one(build(facts=[f]), category="low_confidence", entity_id=CRITICAL)
+    assert "not applicable to ofs_only" in it.message

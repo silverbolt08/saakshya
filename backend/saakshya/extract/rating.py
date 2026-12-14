@@ -10,7 +10,7 @@ import re
 
 AGENCIES = (
     "CRISIL", "Crisil", "ICRA", "CARE", "India Ratings", "IND", "Acuité", "Acuite",
-    "Brickwork", "Infomerics",
+    "Brickwork", "Infomerics", "CareEdge",
 )  # fmt: skip
 NO_EVIDENCE = "no rating grade beside an agency name"
 

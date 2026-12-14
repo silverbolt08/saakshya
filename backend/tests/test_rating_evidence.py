@@ -21,6 +21,7 @@ def test_rating_evidence():
     assert not rating_evidence_ok(RISK, RISK)  # no grade
     assert not rating_evidence_ok("BBB+", "Ratings are by Crisil Ratings Limited. We hold BBB+/Stable.")
     assert not rating_evidence_ok("Stable", RATED)
+    assert rating_evidence_ok("AA-", "CareEdge Ratings has assigned AA-/Stable to the facilities.")
     assert not rating_evidence_ok("BBB+", "")
     # an abbreviation's full stop does not end the sentence
     assert rating_evidence_ok("BBB+", "Rated by Crisil Ratings Ltd. as BBB+/Stable for loans.")
