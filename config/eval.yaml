@@ -1,0 +1,5 @@
+# Targets from spec §10. The manual baseline is an assumption (two analyst-days to draft the
+# Working and the IC note by hand); the organisers can substitute their own figure.
+targets: {extraction_accuracy_pct: "95", completeness_pct: "90", productivity_pct: "60",
+          traceability_pct: "100", citation_validity_pct: "100", recalc_mismatches: "0"}
+manual_baseline_hours: "16"

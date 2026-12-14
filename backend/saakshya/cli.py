@@ -1,4 +1,5 @@
 import sys
+from pathlib import Path
 
 import typer
 import uvicorn
@@ -367,6 +368,48 @@ def groundtruth_check(slug: str) -> None:
         f"{sum(r.status.startswith('SKIPPED') for r in report.rows)} skipped"
     )
     if not report.ok:
+        raise typer.Exit(1)
+
+
+@eval_app.command("all")
+def eval_all(
+    out: str | None = typer.Option(None, "--out", help="Output folder (default storage/eval)"),
+    no_determinism: bool = typer.Option(
+        False, "--no-determinism", help="Skip the twice-replayed determinism check (slow)"
+    ),
+) -> None:
+    """Score every seeded case against the rubric; write scorecard.json and scorecard.md.
+
+    Exit 0 when no item failed (info items never fail), 1 when any item failed, 2 when there
+    is nothing to score.
+    """
+    from saakshya.eval.scorecard import (
+        build_scorecard,
+        discover_cases,
+        failed_items,
+        write_scorecard,
+    )
+
+    settings = get_settings()
+    slugs = discover_cases(settings)
+    if not slugs:
+        typer.echo("No seeded case with a ground_truth.yaml; run saakshya seed first.", err=True)
+        raise typer.Exit(2)
+    engine = make_engine(settings.db_url)
+    try:
+        with make_session_factory(engine)() as session:
+            card = build_scorecard(session, settings, slugs, determinism=not no_determinism)
+    finally:
+        engine.dispose()
+    jpath, mpath = write_scorecard(card, Path(out) if out else settings.storage_dir / "eval")
+    for slug, body in card["cases"].items():
+        typer.echo(f"{slug}{'' if card['gold_verified'][slug] else ' (UNVERIFIED GOLD)'}:")
+        for it in body["items"]:
+            typer.echo(f"  {it['status'].upper():<5} {it['label']}: {it['value']} (target {it['target']})")
+    typer.echo(f"wrote {jpath} and {mpath}")
+    failed = failed_items(card)
+    if failed:
+        typer.echo("FAILED: " + ", ".join(f"{s}/{i}" for s, i in failed), err=True)
         raise typer.Exit(1)
 
 

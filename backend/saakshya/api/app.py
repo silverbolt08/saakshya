@@ -71,6 +71,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     from saakshya.api.routes_auth import router as auth_router
     from saakshya.api.routes_cases import router as cases_router
     from saakshya.api.routes_documents import router as documents_router
+    from saakshya.api.routes_eval import router as eval_router
     from saakshya.api.routes_outputs import router as outputs_router
     from saakshya.api.routes_review import router as review_router
     from saakshya.api.routes_workspace import router as workspace_router
@@ -81,4 +82,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(workspace_router)
     app.include_router(review_router)
     app.include_router(outputs_router)
+    app.include_router(eval_router)
     return app

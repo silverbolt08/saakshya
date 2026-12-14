@@ -44,6 +44,11 @@ class ExtractionScore:
     wrong_review: int = 0
     flagged: int = 0
     missed: int = 0
+    # per trust tier: how many scored entries ended in that status, and how many were right
+    usable_n: int = 0
+    usable_correct: int = 0
+    review_n: int = 0
+    review_correct: int = 0
     by_category: dict[str, dict[str, int]] = field(default_factory=dict)
     wrong_rows: list[WrongRow] = field(default_factory=list)
 
@@ -148,6 +153,10 @@ def score_extraction(
                 )
         else:
             outcome = "correct" if status == "missing" else "wrong"
+        if status in ("usable", "review"):
+            setattr(score, f"{status}_n", getattr(score, f"{status}_n") + 1)
+            if outcome == "correct":
+                setattr(score, f"{status}_correct", getattr(score, f"{status}_correct") + 1)
         if outcome == "wrong":
             score.wrong += 1
             if status == "usable":

@@ -159,3 +159,17 @@ def test_unit_mismatch_is_wrong_not_equal(session, case):
     gold = GroundTruth(case="t", entries=[_gold("a.u", "10", Unit.INR_crore)])
     s = score_extraction(session, "t", R, gold, include_unverified=False)
     assert (s.correct, s.wrong, s.wrong_usable) == (0, 1, 1)
+
+
+def test_score_counts_usable_and_review_tiers(session, case):
+    _fv(session, case, "r", "a.x", "usable", "1")
+    _fv(session, case, "r", "a.y", "usable", "9")  # wrong, usable
+    _fv(session, case, "r", "a.z", "review", "3")
+    _fv(session, case, "r", "a.w", "review", "8")  # wrong, review
+    _finish(session, case, "r")
+    gold = GroundTruth(case="t", entries=[
+        _gold("a.x", "1"), _gold("a.y", "2"), _gold("a.z", "3"), _gold("a.w", "4"),
+    ])  # fmt: skip
+    sc = score_extraction(session, "t", None, gold, include_unverified=False)
+    assert (sc.usable_n, sc.usable_correct, sc.review_n, sc.review_correct) == (2, 1, 2, 1)
+    assert (sc.wrong_usable, sc.wrong_review) == (1, 1)
