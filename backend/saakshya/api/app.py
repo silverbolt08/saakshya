@@ -44,12 +44,22 @@ def sweep_interrupted_parses(session_factory: sessionmaker[Session]) -> int:
 
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
+    from saakshya.auth import sync_users
+
     sweep_interrupted_parses(app.state.session_factory)
+    users_file = app.state.settings.config_dir / "users.yaml"
+    if users_file.is_file():
+        with app.state.session_factory() as session:
+            sync_users(session, users_file)
+            session.commit()
     yield
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
+    from saakshya.auth import jwt_secret
+
     settings = settings or get_settings()
+    jwt_secret(settings)  # fail fast: no secret and no SAAKSHYA_DEV=1
     settings.storage_dir.mkdir(parents=True, exist_ok=True)
     engine = make_engine(settings.db_url)
     init_db(engine)
@@ -58,9 +68,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.engine = engine
     app.state.session_factory = make_session_factory(engine)
 
+    from saakshya.api.routes_auth import router as auth_router
     from saakshya.api.routes_cases import router as cases_router
     from saakshya.api.routes_documents import router as documents_router
 
+    app.include_router(auth_router)
     app.include_router(cases_router)
     app.include_router(documents_router)
     return app

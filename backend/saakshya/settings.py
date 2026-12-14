@@ -2,7 +2,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import AliasChoices, Field, SecretStr, model_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _DEFAULT_REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -33,6 +33,16 @@ class Settings(BaseSettings):
     replay_private_dir: Path  # sensitive recordings; gitignored, never next to replay_dir
     replay_source: str = "ollama"  # provider a "replay" provider impersonates
     replay_mode: Literal["off", "record", "replay"] = "off"
+    jwt_secret: SecretStr | None = None
+    dev: bool = False  # SAAKSHYA_DEV=1 allows the dev JWT secret
+    jwt_ttl_minutes: int = 480
+
+    @field_validator("jwt_secret", mode="before")
+    @classmethod
+    def _blank_secret_is_unset(cls, v: Any) -> Any:
+        if v is None or (isinstance(v, str) and not v.strip()):
+            return None
+        return v
 
     @model_validator(mode="before")
     @classmethod

@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from saakshya.api.app import get_session
 from saakshya.audit import append_event
+from saakshya.auth import CurrentUser, require
 from saakshya.db import iso_utc
 from saakshya.domain import ParseStatus
 from saakshya.ingest.registry import DocumentMeta, register_document
@@ -72,6 +73,7 @@ def upload_document(
     background: BackgroundTasks,
     file: UploadFile = File(...),
     meta: str = Form(...),
+    user: CurrentUser = Depends(require("run")),
     session: Session = Depends(get_session),
 ) -> dict:
     case = session.get(Case, case_id)
@@ -89,14 +91,15 @@ def upload_document(
         with open(tmp_path, "wb") as out:
             while chunk := file.file.read(1024 * 1024):
                 out.write(chunk)
-        doc = register_document(session, settings, case, tmp_path, parsed, original_name)
+        doc = register_document(session, settings, case, tmp_path, parsed, original_name,
+                                actor=user.username)
         session.commit()
     if doc.duplicate_of is None:
         background.add_task(_run_job, request, doc.id)
     return document_out(doc)
 
 
-@router.get("/cases/{case_id}/documents")
+@router.get("/cases/{case_id}/documents", dependencies=[Depends(require("read"))])
 def list_documents(case_id: int, session: Session = Depends(get_session)) -> list[dict]:
     if session.get(Case, case_id) is None:
         raise HTTPException(404, "Case not found")
@@ -116,6 +119,7 @@ def reparse_document(
     doc_id: int,
     request: Request,
     background: BackgroundTasks,
+    user: CurrentUser = Depends(require("run")),
     session: Session = Depends(get_session),
 ) -> dict:
     doc = _doc_or_404(session, doc_id)
@@ -126,7 +130,7 @@ def reparse_document(
     append_event(
         session,
         case_id=doc.case_id,
-        actor="system",
+        actor=user.username,
         action="reparse_requested",
         entity_type="document",
         entity_id=str(doc.id),
@@ -137,7 +141,7 @@ def reparse_document(
     return document_out(doc)
 
 
-@router.get("/documents/{doc_id}/sections")
+@router.get("/documents/{doc_id}/sections", dependencies=[Depends(require("read"))])
 def get_sections(doc_id: int, request: Request, session: Session = Depends(get_session)) -> dict:
     _doc_or_404(session, doc_id)
     spans = session.scalars(
@@ -172,7 +176,7 @@ def _page_or_404(session: Session, doc_id: int, page_no: int) -> Page:
     return page
 
 
-@router.get("/documents/{doc_id}/pages/{page_no}")
+@router.get("/documents/{doc_id}/pages/{page_no}", dependencies=[Depends(require("read"))])
 def get_page(doc_id: int, page_no: int, session: Session = Depends(get_session)) -> dict:
     page = _page_or_404(session, doc_id, page_no)
     return {
@@ -185,7 +189,7 @@ def get_page(doc_id: int, page_no: int, session: Session = Depends(get_session))
     }
 
 
-@router.get("/documents/{doc_id}/pages/{page_no}/image")
+@router.get("/documents/{doc_id}/pages/{page_no}/image", dependencies=[Depends(require("read"))])
 def get_page_image(
     doc_id: int, page_no: int, request: Request, session: Session = Depends(get_session)
 ):
@@ -196,7 +200,7 @@ def get_page_image(
     return FileResponse(settings.storage_abs(page.image_path), media_type="image/png")
 
 
-@router.get("/documents/{doc_id}/file")
+@router.get("/documents/{doc_id}/file", dependencies=[Depends(require("read"))])
 def get_file(doc_id: int, request: Request, session: Session = Depends(get_session)):
     doc = _doc_or_404(session, doc_id)
     path = request.app.state.settings.storage_abs(doc.storage_path)

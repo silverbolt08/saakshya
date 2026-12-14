@@ -5,6 +5,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from saakshya.api.app import get_session
+from saakshya.auth import CurrentUser, require
 from saakshya.case_service import create_case as create_case_record
 from saakshya.db import iso_utc
 from saakshya.domain import IssueProfile, LifecycleStage
@@ -34,7 +35,11 @@ def case_out(case: Case) -> dict:
 
 
 @router.post("/cases", status_code=201)
-def create_case(body: CaseIn, session: Session = Depends(get_session)) -> dict:
+def create_case(
+    body: CaseIn,
+    user: CurrentUser = Depends(require("run")),
+    session: Session = Depends(get_session),
+) -> dict:
     try:
         case = create_case_record(
             session,
@@ -43,6 +48,7 @@ def create_case(body: CaseIn, session: Session = Depends(get_session)) -> dict:
             issue_profile=body.issue_profile,
             lifecycle_stage=body.lifecycle_stage,
             as_of=body.as_of,
+            actor=user.username,
         )
     except IntegrityError:
         session.rollback()
@@ -51,7 +57,7 @@ def create_case(body: CaseIn, session: Session = Depends(get_session)) -> dict:
     return case_out(case)
 
 
-@router.get("/cases/{case_id}")
+@router.get("/cases/{case_id}", dependencies=[Depends(require("read"))])
 def get_case(case_id: int, session: Session = Depends(get_session)) -> dict:
     case = session.get(Case, case_id)
     if case is None:
@@ -70,10 +76,16 @@ class WhatIfIn(BaseModel):
 
 @router.post("/cases/{slug}/what-if")
 def what_if_route(
-    slug: str, body: WhatIfIn, request: Request, session: Session = Depends(get_session)
+    slug: str,
+    body: WhatIfIn,
+    request: Request,
+    user: CurrentUser = Depends(require("run")),
+    session: Session = Depends(get_session),
 ) -> dict:
     from saakshya.pipeline.analyse_job import parse_bid, report_to_dict, what_if
 
+    if user.clearance != "dcm_only":
+        raise HTTPException(403, "what-if results are DCM-only")
     if session.scalar(select(Case.id).where(Case.slug == slug)) is None:
         raise HTTPException(404, "Case not found")
     try:
@@ -82,7 +94,7 @@ def what_if_route(
         raise HTTPException(422, str(exc)) from None
     try:
         report = what_if(
-            session, slug, bid, actor="api", settings=request.app.state.settings
+            session, slug, bid, actor=user.username, settings=request.app.state.settings
         )
     except LookupError as exc:
         raise HTTPException(409, str(exc)) from None

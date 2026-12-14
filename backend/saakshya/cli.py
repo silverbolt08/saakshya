@@ -26,6 +26,8 @@ groundtruth_app = typer.Typer(help="Gold-set tools", no_args_is_help=True)
 app.add_typer(groundtruth_app, name="groundtruth")
 eval_app = typer.Typer(help="Evaluation against the gold set", no_args_is_help=True)
 app.add_typer(eval_app, name="eval")
+users_app = typer.Typer(help="Demo users", no_args_is_help=True)
+app.add_typer(users_app, name="users")
 
 
 @app.command()
@@ -424,3 +426,30 @@ def eval_extraction(
         typer.echo(
             f"  WRONG [{w.status}] {w.field_id} {w.period or '-'}: got {w.got!r}, gold {w.expected!r}"
         )
+
+
+@users_app.command("sync")
+def users_sync() -> None:
+    """Insert or update the users in config/users.yaml (no-op when unchanged)."""
+    from saakshya.auth import sync_users
+
+    settings = get_settings()
+    path = settings.config_dir / "users.yaml"
+    if not path.is_file():
+        typer.echo(f"No users file at {path}", err=True)
+        raise typer.Exit(2)
+    settings.storage_dir.mkdir(parents=True, exist_ok=True)
+    engine = make_engine(settings.db_url)
+    init_db(engine)
+    with make_session_factory(engine)() as session:
+        changed = sync_users(session, path)
+        session.commit()
+    typer.echo(f"synced {len(changed)} user(s): {', '.join(changed) or '-'}")
+
+
+@users_app.command("hash-password")
+def users_hash_password() -> None:
+    """Print a scrypt hash for a password read from the prompt (paste it into users.yaml)."""
+    from saakshya.auth import hash_password
+
+    typer.echo(hash_password(typer.prompt("Password", hide_input=True, confirmation_prompt=True)))

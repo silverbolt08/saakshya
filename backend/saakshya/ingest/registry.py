@@ -78,6 +78,7 @@ def register_document(
     file_path: Path,
     meta: DocumentMeta,
     original_name: str | None = None,
+    actor: str = "system",
 ) -> Document:
     sha = sha256_file(file_path)
     originals = settings.storage_dir / "originals"
@@ -113,7 +114,7 @@ def register_document(
     append_event(
         session,
         case_id=case.id,
-        actor="system",
+        actor=actor,
         action="register_duplicate" if existing else "register_document",
         entity_type="document",
         entity_id=str(doc.id),

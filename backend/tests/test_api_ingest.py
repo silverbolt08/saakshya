@@ -9,6 +9,7 @@ from saakshya.api.app import create_app
 from saakshya.audit import verify_chain
 from saakshya.db import make_session_factory
 from saakshya.models import AuditEvent
+from tests.conftest import login
 from tests.fixtures.pdfs import make_text_pdf
 
 CASE = {
@@ -27,13 +28,14 @@ REPO_CONFIG = Path(__file__).resolve().parents[2] / "config"
 @pytest.fixture(autouse=True)
 def config_files(settings):
     settings.config_dir.mkdir(parents=True, exist_ok=True)
-    for name in ("source_hierarchy.yaml", "rhp_sections.yaml"):
+    for name in ("source_hierarchy.yaml", "rhp_sections.yaml", "users.yaml"):
         shutil.copy(REPO_CONFIG / name, settings.config_dir)
 
 
 @pytest.fixture
-def client(settings):
-    return TestClient(create_app(settings))
+def client(api_client):
+    login(api_client, "asha.analyst")
+    return api_client
 
 
 def _case(client) -> int:
@@ -198,11 +200,13 @@ def _set_status(client, doc_id, status):
 
 def test_startup_sweeps_documents_stuck_in_parsing(settings, tmp_path):
     with TestClient(create_app(settings)) as c1:
+        login(c1, "asha.analyst")
         cid = _case(c1)
         pdf = make_text_pdf(tmp_path / "a.pdf", ["A valid page with enough text to parse."])
         did = _upload(c1, cid, pdf).json()["id"]
         _set_status(c1, did, "parsing")  # simulate a crash mid-parse
     with TestClient(create_app(settings)) as c2:  # restart
+        login(c2, "asha.analyst")
         doc = c2.get(f"/cases/{cid}/documents").json()[0]
         assert doc["parse_status"] == "failed"
         assert doc["parse_error"] == "interrupted (process restarted)"
