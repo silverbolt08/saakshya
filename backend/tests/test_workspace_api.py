@@ -1,3 +1,4 @@
+import re
 from decimal import Decimal
 
 import pytest
@@ -44,6 +45,21 @@ def _walk(obj):
             yield from _walk(v)
     else:
         yield obj
+
+
+_HASH = re.compile(r"[0-9a-f]{64}")
+
+
+def _sweepable(obj, keep=()):
+    """The strings of a response body to sweep for forbidden text. A 64-hex string is an audit
+    hash (random, so it can contain "212" by chance) and is skipped, unless it is one of `keep`."""
+    return [x for x in _walk(obj) if isinstance(x, str) and (x in keep or not _HASH.fullmatch(x))]
+
+
+def test_sweepable_skips_hashes_but_not_kept_values():
+    h = "0212" + "a" * 60
+    assert _sweepable({"hash": h, "t": "ok", "n": 3}) == ["ok"]
+    assert _sweepable([h], keep=(h,)) == [h]
 
 
 def test_unknown_case_404(ws):
@@ -285,7 +301,7 @@ def test_dismissal_reason_and_document_events_masked_for_viewer(ws):
              "/cases/tonbo/policy", "/cases/tonbo/exceptions", "/cases/tonbo/audit?limit=1000",
              f"/cases/tonbo/facts/{REV}?period=FY2026", f"/cases/{case.id}/documents"]  # fmt: skip
     for path in paths:
-        text = "\n".join(x for x in _walk(v.get(path).json()) if isinstance(x, str))
+        text = "\n".join(_sweepable(v.get(path).json(), keep=("2" * 64,)))
         for bad in forbidden:
             assert bad not in text, (path, bad)
 
