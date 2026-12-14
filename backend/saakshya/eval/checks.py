@@ -229,7 +229,8 @@ def cross_check_item(analysis) -> ScoreItem:
         for m in have if not m.cross_check.matches
     ]  # fmt: skip
     detail = note + (f"; OK but not matching: {_listed(bad)}" if bad else "")
-    return ScoreItem(rid, rubric, label, _share(good, len(have)), "100%",
+    value = f"{_share(good, len(have))}; {len(review)} REVIEW flagged"
+    return ScoreItem(rid, rubric, label, value, "100%",
                      "pass" if good == len(have) else "fail", detail)  # fmt: skip
 
 
@@ -437,7 +438,10 @@ def productivity_item(session: Session, slug: str, cfg: EvalConfig) -> ScoreItem
     if extract_s is None or started is None or finished is None or rendered is None:
         return fail("an extraction, analysis or render duration is missing from the audit log")
     analysis_s = (finished.ts - started.ts).total_seconds()
-    render_s = float(json.loads(rendered.after_json or "{}").get("seconds", 0.0))
+    render_raw = json.loads(rendered.after_json or "{}").get("seconds")
+    if render_raw is None:
+        return fail("an extraction, analysis or render duration is missing from the audit log")
+    render_s = float(render_raw)
     total = Decimal(str(extract_s)) + Decimal(str(analysis_s)) + Decimal(str(render_s))
     pct = productivity_pct(cfg, total)
     run_started = _event(session, case.id, "extraction.run_started", run_id)
@@ -499,7 +503,8 @@ def _replay_leaks(replay_dir: Path, numbers: set[Decimal]) -> tuple[int, list[st
     for path in files:
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except (OSError, ValueError) as exc:
+            leaks.append(f"{path.relative_to(replay_dir).as_posix()} (unreadable: {type(exc).__name__})")
             continue
         why: set[str] = set()
         for s in _string_values(data):
@@ -509,7 +514,7 @@ def _replay_leaks(replay_dir: Path, numbers: set[Decimal]) -> tuple[int, list[st
                 why.add("IP/EQ/")
             try:
                 if Decimal(s.strip()) in numbers:
-                    why.add(f"CME number {s.strip()}")
+                    why.add("a CME holding/limit value")  # never print the number
             except ArithmeticError:
                 pass
         if why:
@@ -674,6 +679,8 @@ def _copy_case_state(settings: Settings, slug: str, dest: Path) -> Settings:
     src_db = make_url(settings.db_url).database
     if not src_db:
         raise ValueError("the determinism check needs a file-backed SQLite database")
+    if not Path(src_db).is_file():
+        raise FileNotFoundError(f"database {src_db} does not exist")
     storage = dest / "storage"
     storage.mkdir(parents=True)
     db_path = storage / "saakshya.db"

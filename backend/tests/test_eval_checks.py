@@ -129,7 +129,7 @@ def test_cross_check_item():
     bad = CrossCheck("f", "1", "2", False, mismatch=True)
     a = _analysis(metrics=[_m("a", cc=good), _m("b"), _m("c", "REVIEW", cc=bad)])
     it = cross_check_item(a)
-    assert it.status == "pass" and it.value == "100.0% (1/1)" and "1 REVIEW" in it.detail
+    assert it.status == "pass" and it.value == "100.0% (1/1); 1 REVIEW flagged" and "1 REVIEW" in it.detail
     assert cross_check_item(_analysis(metrics=[_m("a", cc=bad)])).status == "fail"
     assert cross_check_item(_analysis(metrics=[_m("b")])).status == "info"
 
@@ -371,6 +371,8 @@ def test_residency_item_detects_a_cme_number_and_synthetic_marker(resdb):
     (cfg.replay_dir / "s.json").write_text(json.dumps({"response": {"t": "SYNTHETIC \u2013 FOR PROTOTYPE"}}))
     it = residency_item(session, "tonbo", cfg)
     assert it.status == "fail" and "n.json" in it.detail and "s.json" in it.detail
+    assert "742" not in it.detail  # the detail is served to viewers: never the number itself
+    assert "a CME holding/limit value" in it.detail
     # a number that is not a string value, and a key, are not leaks
     (cfg.replay_dir / "n.json").write_text(json.dumps({"742": 742}))
     (cfg.replay_dir / "s.json").unlink()
@@ -389,12 +391,43 @@ def _pair(chosen="average", alt_matches=False, chosen_matches=True):
 
 def test_cross_check_item_excludes_the_alternate_method():
     it = cross_check_item(_analysis(metrics=_pair()))
-    assert it.status == "pass" and it.value == "100.0% (2/2)"
+    assert it.status == "pass" and it.value == "100.0% (2/2); 0 REVIEW flagged"
     assert "not scored: alternate method (ronw_closing), document uses average" in it.detail
 
 
 def test_cross_check_item_still_fails_when_the_chosen_method_mismatches():
     it = cross_check_item(_analysis(metrics=_pair(chosen_matches=False)))
-    assert it.status == "fail" and it.value == "50.0% (1/2)"
+    assert it.status == "fail" and it.value == "50.0% (1/2); 0 REVIEW flagged"
     assert "ronw_average@FY2026" in it.detail
     assert "not scored: alternate method (ronw_closing)" in it.detail
+
+
+def test_residency_item_lists_unreadable_fixtures(resdb):
+    session, cfg = resdb
+    cfg.replay_dir.mkdir(parents=True, exist_ok=True)
+    (cfg.replay_dir / "broken.json").write_text("{not json", encoding="utf-8")
+    it = residency_item(session, "tonbo", cfg)
+    assert it.status == "fail" and "broken.json (unreadable" in it.detail
+
+
+def test_productivity_item_fails_without_render_seconds(session, case):
+    _version(session, case)  # its output.rendered event has no `seconds`
+    append_event(session, case_id=case.id, actor="cli", action="extraction.run_finished",
+                 entity_type="extraction_run", entity_id="run1", after={"seconds": 5.0})  # fmt: skip
+    append_event(session, case_id=case.id, actor="cli", action="analysis.started",
+                 entity_type="analysis", entity_id="a1")  # fmt: skip
+    append_event(session, case_id=case.id, actor="cli", action="analysis.finished",
+                 entity_type="analysis", entity_id="a1", after={})  # fmt: skip
+    session.commit()
+    it = productivity_item(session, "t", DEFAULT_CONFIG)
+    assert it.status == "fail" and "missing" in it.detail
+
+
+def test_determinism_item_fails_when_the_db_is_missing(settings):
+    from saakshya.eval.checks import determinism_item
+
+    missing = settings.storage_dir / "nope.db"
+    s = settings.model_copy(update={"db_url": f"sqlite:///{missing.as_posix()}"})
+    it = determinism_item(s, "tonbo")
+    assert it.status == "fail" and "does not exist" in it.detail
+    assert not missing.exists()  # sqlite3.connect must not have created an empty file
