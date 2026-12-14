@@ -85,6 +85,30 @@ def test_case_periods_from_as_of(session, case):
     assert case_periods(session, case.id) == ["FY2026", "FY2025", "FY2024"]
 
 
+@pytest.mark.parametrize(
+    ("text", "stub"),
+    [
+        ("Restated Statement of Profit and Loss As At 30-06-2026 31-03-2026", "Q1FY2027"),
+        ("for the period ended June 30, 2026 and March 31, 2026", "Q1FY2027"),
+        ("for the period ended 30th September 2026", "Q2FY2027"),
+        ("for the year ended March 31, 2026 only", "Q2FY2027"),  # no stub date printed: date rule
+    ],
+)
+def test_case_periods_stub_is_the_quarter_the_rhp_prints(session, case, text, stub):
+    # Govindah: as_of 10 Dec 2026, so Q1 and Q2 both ended 45+ days before; the RHP's restated
+    # statements stop at June 30 (an RHP may carry results up to six months old).
+    case.as_of = datetime(2026, 12, 10, 12, 30)
+    _doc(session, case, ["cover", text, "after"], spans=[("restated_financial_information", 2, 2)])
+    assert case_periods(session, case.id) == [stub, "FY2026", "FY2025", "FY2024"]
+
+
+def test_case_periods_reads_only_the_restated_section(session, case):
+    case.as_of = datetime(2026, 12, 10, 12, 30)
+    _doc(session, case, ["litigation as on September 30, 2026", "As at June 30, 2026"],
+         spans=[("restated_financial_information", 2, 2)])  # fmt: skip
+    assert case_periods(session, case.id)[0] == "Q1FY2027"
+
+
 def test_found_item_becomes_canonical_candidate(session, case, offer_doc):
     fake = FakeProvider([{"items": [
         _item(TOTAL, document_id=offer_doc.id, page=1, value_as_written="12,174,046",

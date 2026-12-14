@@ -211,7 +211,7 @@ def _aggregate(flat: str, m: re.Match[str]) -> bool:
 
 
 _FACE = re.compile(
-    rf"Equity Shares (?:of|bearing|having) (?:a )?face value (?:of )?{_RUPEE}(\d+(?:\.\d+)?) each",
+    rf"Equity Shares (?:of|bearing|having) (?:a )?face value (?:of )?{_RUPEE}(\d+(?:\.\d+)?)(?:/-)? each",
     re.IGNORECASE,
 )
 
@@ -462,8 +462,8 @@ _DATE = (
     r"\s+(\d{1,2}),?\s+(\d{4})"
 )
 _DATE_RULES = [
-    ("issue.bid_open_date", re.compile(rf"BID\s*/\s*OFFER\s+OPENS\s+ON{_FOOT}\s*{_DATE}", re.IGNORECASE)),
-    ("issue.bid_close_date", re.compile(rf"BID\s*/\s*OFFER\s+CLOSES\s+ON{_FOOT}\s*{_DATE}", re.IGNORECASE)),
+    ("issue.bid_open_date", re.compile(rf"BID\s*/\s*(?:OFFER|ISSUE)\s+OPENS\s+ON:?{_FOOT}\s*{_DATE}", re.IGNORECASE)),
+    ("issue.bid_close_date", re.compile(rf"BID\s*/\s*(?:OFFER|ISSUE)\s+CLOSES\s+ON:?{_FOOT}\s*{_DATE}", re.IGNORECASE)),
     ("issue.anchor_bid_date", re.compile(rf"ANCHOR\s+INVESTOR\s+BIDDING\s+DATE{_FOOT}\s*{_DATE}", re.IGNORECASE)),
     ("issue.anchor_bid_date", re.compile(
         rf"Anchor Investor Bidding Date will be [^.]{{0,120}}?i\.e\.,?\s*{_DATE}", re.IGNORECASE)),

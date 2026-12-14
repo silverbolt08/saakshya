@@ -43,11 +43,16 @@ _ROWS = [
     ("Group E", "Healthcare", SEC, date(2025, 6, 30), 2_000_000, "40.00"),
 ]
 
-LIMITS = [
-    ("Annual IPO investments FY2027 YTD", "IP/EQ/4.4.2", "300.00", "212.00"),
-    ("Overall equity CME", "IP/EQ/4.4.3", "1000.00", "742.00"),
-    ("Single issuer (Tonbo)", "IP/EQ/4.4.1", "25.00", "0.00"),
-]
+DEFAULT_ISSUER_LABEL = "Tonbo"
+
+
+def limits(issuer_label: str = DEFAULT_ISSUER_LABEL) -> list[tuple[str, str, str, str]]:
+    """The Limits rows; only the single-issuer row names the issuer under review (0 utilised)."""
+    return [
+        ("Annual IPO investments FY2027 YTD", "IP/EQ/4.4.2", "300.00", "212.00"),
+        ("Overall equity CME", "IP/EQ/4.4.3", "1000.00", "742.00"),
+        (f"Single issuer ({issuer_label})", "IP/EQ/4.4.1", "25.00", "0.00"),
+    ]
 
 
 def _money(cell, text: str) -> None:
@@ -55,7 +60,7 @@ def _money(cell, text: str) -> None:
     cell.number_format = "0.00"
 
 
-def build() -> openpyxl.Workbook:
+def build(issuer_label: str = DEFAULT_ISSUER_LABEL) -> openpyxl.Workbook:
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "Holdings"
@@ -70,7 +75,7 @@ def build() -> openpyxl.Workbook:
     lim = wb.create_sheet("Limits")
     lim.append([WATERMARK])
     lim.append(["Limit", "Clause", "Limit INR crore", "Utilised INR crore"])
-    for name, clause, limit, used in LIMITS:
+    for name, clause, limit, used in limits(issuer_label):
         lim.append([name, clause, None, None])
         _money(lim.cell(lim.max_row, 3), limit)
         _money(lim.cell(lim.max_row, 4), used)
@@ -106,9 +111,17 @@ def save_deterministic(wb: openpyxl.Workbook, out: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument(
+        "--issuer-label",
+        default=DEFAULT_ISSUER_LABEL,
+        help="short issuer name for the 'Single issuer (<label>)' Limits row",
+    )
     args = parser.parse_args()
+    label = args.issuer_label.strip()
+    if not label or not all(c.isalnum() or c in " .&-" for c in label):
+        parser.error("--issuer-label must be a short name (letters, digits, space . & -)")
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    save_deterministic(build(), args.out)
+    save_deterministic(build(label), args.out)
 
 
 if __name__ == "__main__":

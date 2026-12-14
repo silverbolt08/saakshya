@@ -335,6 +335,22 @@ def test_offer_dates(session, case):
     }
 
 
+def test_offer_dates_issue_wording(session, case):
+    # a fresh-issue-only (SME) RHP says "Bid / Issue", sometimes with a colon
+    cover = _lines(["BID / ISSUE OPENS ON: Friday, December 11, 2026",
+                    "BID/ISSUE CLOSES ON Tuesday, December 15, 2026"])  # fmt: skip
+    d = _doc(session, case, [cover])
+    got = {c.field_id: c.value for c in offer_dates(session, case.id, d, catalog=CATALOG)}
+    assert got == {"issue.bid_open_date": "2026-12-11", "issue.bid_close_date": "2026-12-15"}
+
+
+def test_the_offer_face_value_with_slash_dash(session, case):
+    lines = ["THE ISSUE", "Up to 40,49,600 Equity shares of face value of Rs. 10/- each fully paid"]
+    d = _doc(session, case, [_lines(lines)], [("the_offer", 1, 1)])
+    cands = the_offer(session, case.id, d, catalog=CATALOG)
+    assert _by(cands)[("issue.face_value", None)].value == "10"
+
+
 def test_offer_dates_wrong_weekday_or_conflict_emit_nothing(session, case):
     lines = [s.replace("Friday,", "Monday,") for s in _DATES]
     other = _lines(["BID/OFFER CLOSES ON Tuesday, October 20, 2026"])

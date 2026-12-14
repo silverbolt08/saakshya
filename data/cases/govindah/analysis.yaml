@@ -1,0 +1,12 @@
+# Analysis settings for this case. The CME data is fictional (same synthetic bank as Tonbo,
+# plus a "Single issuer (Govindah)" limits row with 0 utilised). Govindah is a dairy company;
+# mapping it to the CME's "Consumer" industry is NOT confirmed by anyone, so
+# industry_mapping_confirmed_by stays null and IP/EQ/4.3.1 is MANUAL_REVIEW.
+cme_issuer_label: "Govindah"
+bank_industry: "Consumer"
+industry_mapping_confirmed_by: null
+rating_licence_cleared: false
+cme_max_age_days: 92
+# RHP p.79 ("The Issue"): the Issue consists of a Fresh Issue of up to 40,49,600 Equity Shares;
+# no Offer for Sale (cover page p.1: "OFFER FOR SALE SIZE ... NA").
+offer_structure: fresh_only
