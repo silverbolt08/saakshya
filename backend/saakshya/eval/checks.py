@@ -197,13 +197,29 @@ def recalc_item(manifest: dict, cfg: EvalConfig = DEFAULT_CONFIG) -> ScoreItem:
     return ScoreItem(rid, rubric, label, value, target, "pass" if ok else "fail", detail)
 
 
+_METHOD_NOTE = re.compile(r"prospectus uses the (\w+) method")
+
+
 def cross_check_item(analysis) -> ScoreItem:
+    """OK metrics whose cross-check matches the prospectus's own figure. For a method pair
+    (RoNW on average vs closing equity) only the method the document uses is scored; the
+    alternate's rows are listed as not scored (its note names the chosen method)."""
     rid, rubric = "cross_checks", "Numerical accuracy"
     label = "Metrics agree with the prospectus's own figure"
-    have = [m for m in analysis.metrics if m.status == "OK" and m.cross_check is not None]
+    have, skipped = [], []
+    for m in analysis.metrics:
+        if m.status != "OK" or m.cross_check is None:
+            continue
+        found = _METHOD_NOTE.search(m.cross_check.note or "")
+        if found and not m.metric_id.endswith(found.group(1)):
+            skipped.append((m.metric_id, found.group(1)))
+        else:
+            have.append(m)
     review = [m for m in analysis.metrics if m.status == "REVIEW" and m.cross_check is not None
               and m.cross_check.mismatch]  # fmt: skip
     note = f"{len(review)} REVIEW metric(s) disagree with the prospectus and are flagged"
+    for mid, chosen in sorted(set(skipped)):
+        note += f"; not scored: alternate method ({mid}), document uses {chosen}"
     if not have:
         return ScoreItem(rid, rubric, label, "no cross-checked OK metrics", "100%", "info", note)
     good = sum(1 for m in have if m.cross_check.matches)

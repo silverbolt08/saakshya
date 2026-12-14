@@ -375,3 +375,26 @@ def test_residency_item_detects_a_cme_number_and_synthetic_marker(resdb):
     (cfg.replay_dir / "n.json").write_text(json.dumps({"742": 742}))
     (cfg.replay_dir / "s.json").unlink()
     assert residency_item(session, "tonbo", cfg).status == "pass"
+
+
+def _pair(chosen="average", alt_matches=False, chosen_matches=True):
+    def cc(matches):
+        return CrossCheck("financial.ronw", "9.2", "9.75", matches,
+                          note=f"prospectus uses the {chosen} method")  # fmt: skip
+
+    alt = "closing" if chosen == "average" else "average"
+    return [_m(f"ronw_{chosen}", cc=cc(chosen_matches)), _m(f"ronw_{alt}", cc=cc(alt_matches)),
+            _m("ebitda_margin", cc=CrossCheck("f", "1", "1", True))]  # fmt: skip
+
+
+def test_cross_check_item_excludes_the_alternate_method():
+    it = cross_check_item(_analysis(metrics=_pair()))
+    assert it.status == "pass" and it.value == "100.0% (2/2)"
+    assert "not scored: alternate method (ronw_closing), document uses average" in it.detail
+
+
+def test_cross_check_item_still_fails_when_the_chosen_method_mismatches():
+    it = cross_check_item(_analysis(metrics=_pair(chosen_matches=False)))
+    assert it.status == "fail" and it.value == "50.0% (1/2)"
+    assert "ronw_average@FY2026" in it.detail
+    assert "not scored: alternate method (ronw_closing)" in it.detail
