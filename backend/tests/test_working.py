@@ -354,3 +354,21 @@ def test_long_quote_ends_with_ellipsis_and_text_is_never_a_formula(tmp_path):
         assert c.data_type == "s"
     long = next(c for c in quotes_out if c.value.startswith("=x"))
     assert len(long.value) == 200 and long.value.endswith("\u2026")
+
+
+def test_not_applicable_fact_is_grey_text_in_working(tmp_path):
+    from dataclasses import replace
+
+    fid = "financial.revenue_from_operations"
+    a = analysis(facts=[
+        replace(f, status="NOT_APPLICABLE", value=None, reasons=("not applicable to ofs_only",))
+        if f.field_id == fid else f
+        for f in facts_for()
+    ])  # fmt: skip
+    path, _, _ = written(tmp_path, a)
+    ws = openpyxl.load_workbook(path)["Extracted Data"]
+    cells = [c for row in ws.iter_rows() for c in row
+             if c.value == "Not applicable \u2013 offer structure is ofs_only"]
+    assert cells
+    assert all(c.font.color.rgb.endswith("808080") for c in cells)
+    assert all(c.fill.fgColor.rgb != "00FFE8B0" for c in cells)  # not an exception

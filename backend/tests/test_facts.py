@@ -266,3 +266,22 @@ def test_standalone_only_stays_ok(db):
          extractor="llm:ollama:q")  # fmt: skip
     f = _facts(session, case)[(REV, "FY2026")]
     assert f.status == "OK" and f.basis == "standalone" and not f.alternatives
+
+
+CAPEX = "objects.capex_amount"
+
+
+def test_ofs_fields_not_applicable(db):
+    session, case, _rhp, _snap = db
+    session.commit()
+    cat = FieldCatalog(fields=[CATALOG.get(CAPEX)])
+    ofs = resolve_facts(session, case.id, "run1", cat, admissibility=RULES,
+                        offer_structure="ofs_only")  # fmt: skip
+    assert [(f.status, f.value, f.reasons) for f in ofs] == [
+        ("NOT_APPLICABLE", None, ("not applicable to ofs_only",))
+    ]
+    both = resolve_facts(session, case.id, "run1", cat, admissibility=RULES,
+                         offer_structure="fresh_and_ofs")  # fmt: skip
+    assert [f.status for f in both] == ["MISSING"]
+    none = resolve_facts(session, case.id, "run1", cat, admissibility=RULES)
+    assert [f.status for f in none] == ["MISSING"]

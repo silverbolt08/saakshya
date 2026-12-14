@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Literal
 from xml.sax.saxutils import escape
 
-from saakshya.analyse.facts import Fact
+from saakshya.analyse.facts import Fact, not_applicable_text
 from saakshya.analyse.metrics import MetricResult
 from saakshya.domain import Unit
 from saakshya.output_map import OutputMap
@@ -28,7 +28,13 @@ from saakshya.render.narrative import (
     NarrativeResult,
     NarrativeSentence,
 )
-from saakshya.render.style import BANNER, EXCEPTION_FILL, TAG_COLOURS, Tag
+from saakshya.render.style import (
+    BANNER,
+    EXCEPTION_FILL,
+    NOT_APPLICABLE_COLOUR,
+    TAG_COLOURS,
+    Tag,
+)
 from saakshya.render.working import Lookups, text_for
 
 LineTag = Tag | Literal["IC"]
@@ -66,6 +72,7 @@ class NoteLine:
     text: str
     citations: tuple[str, ...] = ()
     exception: bool = False
+    grey: bool = False  # not applicable to this offer structure: grey, never an exception
 
     def __post_init__(self) -> None:
         self.text = clean(self.text)
@@ -79,6 +86,9 @@ class NoteSectionModel:
     lines: list[NoteLine] = field(default_factory=list)
     narrative_status: str | None = None
 
+    def __post_init__(self) -> None:
+        self.name = clean(self.name)
+
 
 @dataclass
 class Note:
@@ -90,6 +100,12 @@ class Note:
     sections: list[NoteSectionModel]
     synthetic: bool
     conclusion_line: str
+
+    def __post_init__(self) -> None:
+        self.case_name = clean(self.case_name)
+        self.stage = clean(self.stage)
+        self.analysis_id = clean(self.analysis_id)
+        self.conclusion_line = clean(self.conclusion_line)
 
 
 def as_of_ist(as_of: datetime) -> str:
@@ -277,6 +293,8 @@ class _Filler:
         facts.sort(key=lambda f: _period_key(f.period))
         label = self.field_label(fid)
         usable = [f for f in facts if f.status in _USABLE and f.value is not None]
+        if facts and all(f.status == "NOT_APPLICABLE" for f in facts):
+            return NoteLine("EXTRACTED", label, not_applicable_text(facts[0]), (), False, True)
         if not usable:
             why = facts[0].status if facts else "MISSING"
             return NoteLine("EXTRACTED", label, f"{NOT_AVAILABLE} \u2013 {why}", (), True)
@@ -535,13 +553,15 @@ def write_docx(note: Note, path: Path | str) -> None:
             tag = par.add_run(TAG_NAMES[ln.tag] + " ")
             tag.bold = True
             tag.font.size = Pt(8)
-            tag.font.color.rgb = rgb(_colour(ln.tag))
+            tag.font.color.rgb = rgb(NOT_APPLICABLE_COLOUR if ln.grey else _colour(ln.tag))
             if ln.label:
                 lab = par.add_run(ln.label + ": ")
                 lab.bold = True
             body = par.add_run(_ic_text(ln) if ln.tag == "IC" else ln.text)
             if ln.exception:
                 body.font.color.rgb = rgb(TAG_COLOURS["EXCEPTION"])
+            elif ln.grey:
+                body.font.color.rgb = rgb(NOT_APPLICABLE_COLOUR)
             if ln.citations:
                 sup = par.add_run(",".join(str(index[c]) for c in ln.citations))
                 sup.font.superscript = True
@@ -617,6 +637,7 @@ def write_pdf(note: Note, path: Path | str, *, font_path: str | None = None) -> 
     amber = ParagraphStyle("amber", parent=body, backColor=f"#{EXCEPTION_FILL}", textColor=f"#{TAG_COLOURS['EXCEPTION']}")
     h1 = ParagraphStyle("h1", fontName=bold, fontSize=13, leading=16, spaceBefore=10, spaceAfter=4, textColor="#1F3864")
     title = ParagraphStyle("title", fontName=bold, fontSize=17, leading=21, spaceAfter=6)
+    grey = ParagraphStyle("grey", parent=body, textColor=f"#{NOT_APPLICABLE_COLOUR}")
     small = ParagraphStyle("small", parent=body, fontSize=8, leading=10, spaceAfter=0)
     smallb = ParagraphStyle("smallb", parent=small, fontName=bold, spaceBefore=3)
 
@@ -626,7 +647,7 @@ def write_pdf(note: Note, path: Path | str, *, font_path: str | None = None) -> 
         sources = section_sources(sec)
         index = {c: i + 1 for i, c in enumerate(sources)}
         for ln in sec.lines:
-            colour = _colour(ln.tag)
+            colour = NOT_APPLICABLE_COLOUR if ln.grey else _colour(ln.tag)
             parts = [f'<font color="#{colour}" size="7.5"><b>{esc(TAG_NAMES[ln.tag])}</b></font> ']
             if ln.label:
                 parts.append(f"<b>{esc(ln.label)}:</b> ")
@@ -634,7 +655,9 @@ def write_pdf(note: Note, path: Path | str, *, font_path: str | None = None) -> 
             if ln.citations:
                 nums = ",".join(str(index[c]) for c in ln.citations)
                 parts.append(f"<super>{nums}</super>")
-            story.append(Paragraph("".join(parts), amber if ln.exception else body))
+            story.append(Paragraph(
+                "".join(parts), amber if ln.exception else grey if ln.grey else body
+            ))
         if sources:
             story.append(Paragraph("Sources", smallb))
             story.extend(Paragraph(esc(f"{i}. {c}"), small) for i, c in enumerate(sources, 1))

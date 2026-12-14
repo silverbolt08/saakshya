@@ -7,7 +7,8 @@ after `as_of`) cannot confirm gate 5 either. Phase 2's `FieldValue` rows are not
 Status: OK (5 gates), REVIEW (4 gates, or an exception-grade value kept for a person to look
 at, never used as OK; this includes a chosen value whose gate 5 failed), MISSING (nothing evidenced, nothing excluded) and
 INADMISSIBLE (nothing evidenced from admissible documents, but an excluded document had a value).
-CONFLICT: admissible candidates that pass gates 1-3 disagree beyond the field's materiality; it
+NOT_APPLICABLE: the field does not exist under the case's offer structure (catalog `applies_when`);
+it is neither missing nor an exception. CONFLICT: admissible candidates that pass gates 1-3 disagree beyond the field's materiality; it
 has no value, only `alternatives` and a suggested candidate for a person to choose.
 """
 
@@ -26,14 +27,14 @@ from saakshya.analyse.admissibility import (
     is_stale,
 )
 from saakshya.analyse.materiality import DEFAULT_MATERIALITY, Materiality, values_agree
-from saakshya.catalog import FieldCatalog
+from saakshya.catalog import FieldCatalog, OfferStructure
 from saakshya.domain import Unit
 from saakshya.extract.llm_extract import _expected_periods, case_periods
 from saakshya.models import Case, Document, FieldCandidate
 from saakshya.verify.gates_345 import same_value
 from saakshya.verify.score import Scored, choose, classify, score_candidates
 
-FactStatus = Literal["OK", "REVIEW", "MISSING", "CONFLICT", "INADMISSIBLE"]
+FactStatus = Literal["OK", "REVIEW", "MISSING", "CONFLICT", "INADMISSIBLE", "NOT_APPLICABLE"]
 _STATUS = {"usable": "OK", "review": "REVIEW", "exception": "REVIEW"}
 
 
@@ -67,6 +68,12 @@ class Fact:
     reasons: tuple[str, ...] = ()
 
 
+def not_applicable_text(f: Fact) -> str:
+    """The text shown for a NOT_APPLICABLE fact in the Working and the IC note."""
+    why = "; ".join(f.reasons).replace("not applicable to ", "offer structure is ")
+    return f"Not applicable \u2013 {why}" if why else "Not applicable"
+
+
 def resolve_facts(
     session: Session,
     case_id: int,
@@ -75,6 +82,7 @@ def resolve_facts(
     *,
     admissibility: AdmissibilityRules,
     materiality: Materiality | None = None,
+    offer_structure: OfferStructure | None = None,
 ) -> list[Fact]:
     materiality = materiality or DEFAULT_MATERIALITY
     case = session.get(Case, case_id)
@@ -99,6 +107,14 @@ def resolve_facts(
     out: list[Fact] = []
     for spec in catalog.for_profile(case.issue_profile):
         for period in _expected_periods(spec, periods):
+            if (
+                offer_structure is not None
+                and spec.applies_when is not None
+                and offer_structure not in spec.applies_when
+            ):
+                out.append(Fact(spec.id, period, "NOT_APPLICABLE", None, spec.unit,
+                                reasons=(f"not applicable to {offer_structure}",)))  # fmt: skip
+                continue
             key = (spec.id, period)
             group = groups.get(key, [])
             best = choose(group)

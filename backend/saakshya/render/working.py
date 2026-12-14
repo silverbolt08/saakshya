@@ -27,7 +27,7 @@ from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 
 from saakshya.analyse.dsl import Ref, refs, to_excel
-from saakshya.analyse.facts import Fact
+from saakshya.analyse.facts import Fact, not_applicable_text
 from saakshya.analyse.metrics import MetricResult, MetricSpec, concrete_period
 from saakshya.domain import Unit
 from saakshya.output_map import OutputMap
@@ -39,6 +39,7 @@ from saakshya.render.style import (
     EXCEPTION_FILL,
     HEADER_FILL,
     INPUT_FILL,
+    NOT_APPLICABLE_COLOUR,
     TAG_COLOURS,
     Tag,
     doc_label,
@@ -51,7 +52,7 @@ EXCEPTIONS = "Exceptions & Sources"
 SUPPORT = "Supporting calculations"
 _USABLE = ("OK", "REVIEW")
 _NON_NUMERIC = (Unit.date, Unit.text)
-_SEVERITY = {"CONFLICT": 4, "INADMISSIBLE": 3, "MISSING": 2, "REVIEW": 1, "STALE": 0.5, "OK": 0}
+_SEVERITY = {"NOT_APPLICABLE": 0, "CONFLICT": 4, "INADMISSIBLE": 3, "MISSING": 2, "REVIEW": 1, "STALE": 0.5, "OK": 0}
 _FIRST = 4  # first data row
 
 
@@ -70,6 +71,7 @@ class Cell:
     unit: Unit | None = None
     comment: str | None = None
     bold: bool = False
+    grey: bool = False  # not applicable to this offer structure: grey text, never an exception
     live_status: bool = False  # PASS/FAIL formula: highlight FAIL
     bid_validation: bool = False  # the bid cell: only a number above zero
 
@@ -390,6 +392,9 @@ class _Builder:
                 worst = f.status
             if f.stale and worst == "OK":
                 worst = "STALE"
+            if f.status == "NOT_APPLICABLE":
+                sheet.put(row, col, Cell(value=not_applicable_text(f), grey=True))
+                continue
             src = self.fact_source(f)
             if src:
                 sources.append(src if p is None else f"{p}: {src}")
@@ -427,8 +432,14 @@ class _Builder:
         if not any(self.fmap.get((fid, p)) for p in periods):
             worst = "NO FACT"
             sheet.put(row, 3, Cell(value="Not analysed", tag="EXCEPTION", amber=True))
-        sheet.put(row, self.status_col, Cell(
-            value=worst, amber=worst != "OK", tag="EXCEPTION" if worst != "OK" else None))  # fmt: skip
+        if all(
+            (f := self.fmap.get((fid, p))) is not None and f.status == "NOT_APPLICABLE"
+            for p in periods
+        ):
+            sheet.put(row, self.status_col, Cell(value="NOT APPLICABLE", grey=True))
+        else:
+            sheet.put(row, self.status_col, Cell(
+                value=worst, amber=worst != "OK", tag="EXCEPTION" if worst != "OK" else None))  # fmt: skip
         text = "; ".join(dict.fromkeys(sources))
         if notes:
             text = (text + " | " if text else "") + " | ".join(notes)
@@ -748,6 +759,8 @@ def write_working(model: WorkingModel, path: Path | str) -> dict[str, Expected]:
             ):
                 wc.number_format = number_format(cell.unit)
             colour = TAG_COLOURS.get(cell.tag) if cell.tag else None
+            if cell.grey:
+                colour = NOT_APPLICABLE_COLOUR
             if colour or cell.bold:
                 wc.font = Font(color=colour, bold=cell.bold)
             if cell.amber:

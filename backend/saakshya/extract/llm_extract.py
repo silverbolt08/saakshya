@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from saakshya.catalog import FieldCatalog, FieldSpec
 from saakshya.domain import DocType, ParseStatus, Unit
 from saakshya.extract.prompts import SYSTEM_PROMPT, build_prompt, field_line
+from saakshya.extract.rating import NO_EVIDENCE, rating_evidence_ok
 from saakshya.extract.rules import _fmt
 from saakshya.extract.tables import unit_scale
 from saakshya.index.page_index import PageIndex, PageRef, route_pages
@@ -272,6 +273,8 @@ def _candidate(
         value = " ".join(written.split())
     if not value:
         return FieldCandidate(**common, status="error", error="empty value_as_written")
+    if spec.id == "rating.rating" and not rating_evidence_ok(value, quote or ""):
+        return FieldCandidate(**common, status="not_found", error=NO_EVIDENCE)
     return FieldCandidate(**common, value=value, status="found")
 
 

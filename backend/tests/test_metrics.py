@@ -385,3 +385,15 @@ def test_chosen_method_mismatch_in_a_period_is_review():
     assert r[("ronw_average", "FY2026")].status == "OK"
     assert r[("ronw_closing", "FY2025")].status == "OK"
     assert r[("ronw_closing", "FY2025")].reason is None
+
+
+def test_metric_with_not_applicable_input_is_missing_input():
+    facts = [
+        fact("financial.revenue_from_operations", "FY2026", "110"),
+        fact("financial.revenue_from_operations", "FY2025", "100", status="NOT_APPLICABLE"),
+    ]
+    r = run(facts)[("revenue_growth", "FY2026")]
+    assert r.status == "MISSING_INPUT" and r.result is None
+    assert "field:financial.revenue_from_operations@FY2025 not applicable" in r.reason
+    line = next(i for i in r.inputs if i.ref.endswith("@FY2025"))
+    assert line.status == "NOT_APPLICABLE"

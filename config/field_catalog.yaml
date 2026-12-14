@@ -326,6 +326,7 @@ fields:
 
 - id: issue.fresh_issue_size
   label: Fresh issue size
+  applies_when: [fresh_only, fresh_and_ofs]
   category: issue
   unit: INR_crore
   periods: point_in_time
@@ -342,6 +343,7 @@ fields:
 
 - id: issue.fresh_issue_shares
   label: Fresh issue size (shares)
+  applies_when: [fresh_only, fresh_and_ofs]
   category: issue
   unit: shares
   periods: point_in_time
@@ -357,6 +359,7 @@ fields:
 
 - id: issue.ofs_size
   label: Offer for sale size
+  applies_when: [ofs_only, fresh_and_ofs]
   aliases:
   - Offer for Sale
   category: issue
@@ -374,6 +377,7 @@ fields:
 
 - id: issue.ofs_shares
   label: Offer for sale size (shares)
+  applies_when: [ofs_only, fresh_and_ofs]
   aliases:
   - Offer for Sale
   category: issue
@@ -391,6 +395,7 @@ fields:
 
 - id: issue.selling_shareholders
   label: Selling shareholders
+  applies_when: [ofs_only, fresh_and_ofs]
   category: issue
   unit: text
   periods: point_in_time
@@ -1167,6 +1172,7 @@ fields:
 
 - id: issue.minimum_subscription
   label: Minimum subscription
+  applies_when: [fresh_only, fresh_and_ofs]
   category: issue
   unit: percent
   periods: point_in_time
@@ -1198,6 +1204,7 @@ fields:
 
 - id: issue.ofs_split_by_seller
   label: OFS split by selling shareholder
+  applies_when: [ofs_only, fresh_and_ofs]
   category: issue
   unit: text
   periods: point_in_time
@@ -1572,6 +1579,7 @@ fields:
 
 - id: objects.total_proceeds_utilisation
   label: Net proceeds to be used
+  applies_when: [fresh_only, fresh_and_ofs]
   category: objects
   unit: INR_crore
   periods: point_in_time
@@ -1587,6 +1595,7 @@ fields:
 
 - id: objects.debt_repayment_amount
   label: Amount for debt repayment
+  applies_when: [fresh_only, fresh_and_ofs]
   category: objects
   unit: INR_crore
   periods: point_in_time
@@ -1602,6 +1611,7 @@ fields:
 
 - id: objects.capex_amount
   label: Amount for capital expenditure
+  applies_when: [fresh_only, fresh_and_ofs]
   category: objects
   unit: INR_crore
   periods: point_in_time
@@ -1617,6 +1627,7 @@ fields:
 
 - id: objects.working_capital_amount
   label: Amount for working capital
+  applies_when: [fresh_only, fresh_and_ofs]
   category: objects
   unit: INR_crore
   periods: point_in_time
@@ -1632,6 +1643,7 @@ fields:
 
 - id: objects.general_corporate_purposes
   label: Amount for general corporate purposes
+  applies_when: [fresh_only, fresh_and_ofs]
   category: objects
   unit: INR_crore
   periods: point_in_time

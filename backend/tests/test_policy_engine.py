@@ -30,6 +30,7 @@ CFG = CaseAnalysisConfig(
     bank_industry="Defence & Aerospace Electronics",
     industry_mapping_confirmed_by="Risk Management (synthetic)",
     rating_licence_cleared=False,
+    offer_structure="ofs_only",
 )
 CME = CmeInputs(
     as_on=date(2026, 9, 30),

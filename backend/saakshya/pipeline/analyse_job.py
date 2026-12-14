@@ -233,6 +233,7 @@ def run_analysis(
             session, case_id, extraction_run, ctx.catalog,
             admissibility=load_admissibility(cfg / "admissibility.yaml"),
             materiality=load_materiality(cfg / "materiality.yaml"),
+            offer_structure=ctx.case_cfg.offer_structure,
         )  # fmt: skip
         thr, units = policy_thresholds(ctx.rules)
         metrics = compute_metrics(

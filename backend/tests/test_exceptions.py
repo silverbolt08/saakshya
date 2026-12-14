@@ -228,3 +228,9 @@ def test_item_is_frozen():
 
 
 
+
+
+def test_not_applicable_is_not_an_exception():
+    f = Fact(CRITICAL, None, "NOT_APPLICABLE", None, Unit.text,
+             reasons=("not applicable to ofs_only",))  # fmt: skip
+    assert build(facts=[f]) == []

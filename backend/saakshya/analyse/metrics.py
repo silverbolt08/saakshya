@@ -337,6 +337,9 @@ def compute_metrics(
                 if f is None or f.status == "MISSING":
                     missing.append(f"{name} missing")
                     lineage[name] = InputLineage(name, None, "MISSING", None)
+                elif f.status == "NOT_APPLICABLE":
+                    missing.append(f"{name} not applicable")
+                    lineage[name] = InputLineage(name, None, "NOT_APPLICABLE", None)
                 elif f.status == "CONFLICT":
                     blocked.append(f"conflict in {name}")
                     lineage[name] = InputLineage(name, None, "CONFLICT", None)

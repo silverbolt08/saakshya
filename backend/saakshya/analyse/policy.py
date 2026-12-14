@@ -28,6 +28,7 @@ from saakshya.analyse.metrics import (
     compute_metrics,
     format_value,
 )
+from saakshya.catalog import OfferStructure
 from saakshya.domain import Unit
 from saakshya.policy.rules import PolicyRule, PolicyRuleSet
 
@@ -53,6 +54,7 @@ class CaseAnalysisConfig(BaseModel):
     industry_mapping_confirmed_by: str | None = None
     rating_licence_cleared: bool = False
     cme_max_age_days: int = 92  # the CME is quarterly
+    offer_structure: OfferStructure
 
 
 def load_case_config(path: Path | str) -> CaseAnalysisConfig:
@@ -128,6 +130,8 @@ def _fact_line(f: Fact | None, fid: str) -> InputLineage:
 def _fact_problem(f: Fact | None, label: str) -> str | None:
     if f is None or f.status == "MISSING":
         return f"{label} missing"
+    if f.status == "NOT_APPLICABLE":
+        return f"{label} not applicable"
     if f.status == "CONFLICT":
         return f"conflict in {label}"
     if f.status == "INADMISSIBLE":
