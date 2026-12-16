@@ -9,3 +9,7 @@ node_modules/
 
 # Recorded LLM responses for internal/confidential documents
 data/replay_private/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
