@@ -10,3 +10,6 @@ export const PROVENANCE = {
 /** Exact strings the backend and the outputs use. */
 export const MASKED_TEXT = 'Masked – DCM-only'
 export const SYNTHETIC_BANNER = 'SYNTHETIC – FOR PROTOTYPE'
+
+/** Shown after a review action: overrides apply at the next analysis and render. */
+export const REGENERATE_NOTE = 'Regenerate to apply corrections to the outputs.'

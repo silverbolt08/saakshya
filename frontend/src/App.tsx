@@ -2,9 +2,12 @@ import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { useAuth } from '@/lib/auth'
 import { CaseLayout, TabPlaceholder } from '@/pages/CaseLayout'
 import { CasesPage } from '@/pages/CasesPage'
+import { ConflictsPage } from '@/pages/ConflictsPage'
 import { DocumentsPage } from '@/pages/DocumentsPage'
 import { FieldsPage } from '@/pages/FieldsPage'
 import { LoginPage } from '@/pages/LoginPage'
+import { MetricsPage } from '@/pages/MetricsPage'
+import { PolicyPage } from '@/pages/PolicyPage'
 
 function RequireAuth() {
   const { user, checking } = useAuth()
@@ -25,9 +28,9 @@ export default function App() {
           <Route path="dashboard" element={<TabPlaceholder title="Dashboard" />} />
           <Route path="documents" element={<DocumentsPage />} />
           <Route path="fields" element={<FieldsPage />} />
-          <Route path="conflicts" element={<TabPlaceholder title="Conflicts" />} />
-          <Route path="metrics" element={<TabPlaceholder title="Metrics" />} />
-          <Route path="policy" element={<TabPlaceholder title="Policy" />} />
+          <Route path="conflicts" element={<ConflictsPage />} />
+          <Route path="metrics" element={<MetricsPage />} />
+          <Route path="policy" element={<PolicyPage />} />
           <Route path="note" element={<TabPlaceholder title="IC Note" />} />
           <Route path="outputs" element={<TabPlaceholder title="Outputs" />} />
           <Route path="audit" element={<TabPlaceholder title="Audit" />} />

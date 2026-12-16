@@ -65,3 +65,8 @@ export function humanise(code: string): string {
   const s = code.replace(/_/g, ' ')
   return s.charAt(0).toUpperCase() + s.slice(1)
 }
+
+/** "RHP p.312", the citation chip text. */
+export function citeLabel(docLabel: string | null, pageNo: number | null): string {
+  return `${docLabel ?? 'Document'}${pageNo !== null ? ` p.${pageNo}` : ''}`
+}

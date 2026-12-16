@@ -1,17 +1,23 @@
-import { AlertTriangle, FileText } from 'lucide-react'
+import { AlertTriangle, Check, FileText, PencilLine, Scale, X } from 'lucide-react'
 import { Suspense, lazy, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { CommentThread } from '@/components/CommentThread'
+import { CorrectionDialog } from '@/components/CorrectionDialog'
+import type { CorrectionMode } from '@/components/CorrectionDialog'
 import { GateBreakdown } from '@/components/GateBreakdown'
-import { MaskedValue, isMasked } from '@/components/MaskedValue'
+import { isMasked } from '@/components/MaskedValue'
 import { StatusBadge } from '@/components/StatusBadge'
+import { ValueNode } from '@/components/ValueNode'
+import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import { useAuth } from '@/lib/auth'
 import { useCase } from '@/lib/caseContext'
-import { humanise, istDateTime, withUnit } from '@/lib/format'
-import { PROVENANCE } from '@/lib/provenance'
+import { citeLabel, humanise, istDateTime } from '@/lib/format'
+import { PROVENANCE, REGENERATE_NOTE } from '@/lib/provenance'
 import { useFact, useFacts } from '@/lib/queries'
-import type { Box, Fact, FactDetail, FactStatus, Gate, ReviewState, Unit } from '@/lib/types'
+import type { Box, Fact, FactDetail, FactStatus, Gate, ReviewState } from '@/lib/types'
 
 // pdf.js is large: load it with the first source page, not with the app.
 const PdfPane = lazy(() => import('@/components/PdfPane').then((m) => ({ default: m.PdfPane })))
@@ -23,19 +29,6 @@ const EMPTY_VALUE: Partial<Record<FactStatus, string>> = {
   CONFLICT: 'Sources disagree – see the alternatives',
   NOT_APPLICABLE: 'Not applicable to this offer',
   INADMISSIBLE: 'Only in sources not admissible at the as-of date',
-}
-
-/** "RHP p.312", the citation chip text. */
-export function citeLabel(docLabel: string | null, pageNo: number | null): string {
-  return `${docLabel ?? 'Document'}${pageNo !== null ? ` p.${pageNo}` : ''}`
-}
-
-/** A value as text: the masked marker, the empty-state words, or the server's string with its
- * unit word. A unit is never put around the masked marker. */
-function ValueNode({ value, unit, empty }: { value: string | null; unit: Unit; empty: string }) {
-  if (isMasked(value)) return <MaskedValue />
-  if (value === null) return <span className="text-slate italic">{empty}</span>
-  return <span>{withUnit(value, unit)}</span>
 }
 
 function ValueText({ fact }: { fact: Fact }) {
@@ -226,14 +219,41 @@ function Meta({ term, children }: { term: string; children: React.ReactNode }) {
   )
 }
 
+function ReviewActions({ fact, onAction }: { fact: Fact; onAction: (m: CorrectionMode) => void }) {
+  const verifiable = (fact.status === 'OK' || fact.status === 'REVIEW') && fact.value !== null
+  return (
+    <div className="mt-3 flex flex-wrap gap-1.5" aria-label="Review actions" role="group">
+      {fact.status === 'CONFLICT' ? (
+        <Button size="sm" onClick={() => onAction('resolve')}>
+          <Scale aria-hidden="true" /> Resolve
+        </Button>
+      ) : (
+        <Button size="sm" variant="outline" disabled={!verifiable} onClick={() => onAction('verify')}>
+          <Check aria-hidden="true" /> Verify
+        </Button>
+      )}
+      <Button size="sm" variant="outline" onClick={() => onAction('correct')}>
+        <PencilLine aria-hidden="true" /> Correct
+      </Button>
+      <Button size="sm" variant="outline" onClick={() => onAction('reject')}>
+        <X aria-hidden="true" /> Reject
+      </Button>
+    </div>
+  )
+}
+
 function FactPanel({
   fact,
   source,
   onSource,
+  saved,
+  onAction,
 }: {
   fact: FactDetail
   source: Source
   onSource: (s: Source) => void
+  saved: boolean
+  onAction?: (m: CorrectionMode) => void
 }) {
   const cite = fact.citation
   const tag = valueTag(fact)
@@ -259,6 +279,13 @@ function FactPanel({
           {fact.review_state !== 'extracted' && <StatusBadge status={fact.review_state} />}
         </p>
       </div>
+
+      {onAction && <ReviewActions fact={fact} onAction={onAction} />}
+      {saved && (
+        <p role="status" className="mt-2 rounded-md bg-tint px-3 py-1.5 text-xs text-ink">
+          Review recorded. {REGENERATE_NOTE}
+        </p>
+      )}
 
       <dl className="mt-3">
         <Meta term="Period">{fact.period ?? 'None'}</Meta>
@@ -385,6 +412,10 @@ function FactPanel({
           </table>
         </>
       )}
+
+      <div className="mt-6">
+        <CommentThread entityType="field" entityId={fact.field_id} period={fact.period} />
+      </div>
     </div>
   )
 }
@@ -420,6 +451,9 @@ export function FieldsPage() {
   const period = params.has('period') ? params.get('period') : null
   const selected = field ? { field, period } : null
   const detail = useFact(kase.slug, field, period)
+  const { can } = useAuth()
+  const [action, setAction] = useState<CorrectionMode | null>(null)
+  const [savedKey, setSavedKey] = useState<string | null>(null)
   // The alternative being viewed belongs to one selection; any other selection (a row click,
   // back/forward, a link) shows the cited page again.
   const selKey = `${field ?? ''}|${period ?? ''}`
@@ -461,7 +495,13 @@ export function FieldsPage() {
           </p>
         </div>
       ) : (
-        <section aria-label="Evidence" className="grid min-h-0 grid-cols-[20rem_minmax(0,1fr)]">
+        <section
+          aria-label="Evidence"
+          aria-busy={detail.isFetching && detail.isPlaceholderData}
+          className={`grid min-h-0 grid-cols-[20rem_minmax(0,1fr)] transition-opacity ${
+            detail.isPlaceholderData ? 'opacity-50' : ''
+          }`}
+        >
           {detail.isLoading && <p className="p-6 text-sm text-slate">Loading evidence…</p>}
           {detail.isError && (
             <p role="alert" className="p-6 text-sm text-vermilion">
@@ -470,13 +510,27 @@ export function FieldsPage() {
           )}
           {detail.data && (
             <>
-              <FactPanel fact={detail.data} source={source} onSource={setSource} />
+              <FactPanel
+                fact={detail.data}
+                source={source}
+                onSource={setSource}
+                saved={savedKey === selKey}
+                onAction={can('review') && !detail.isPlaceholderData ? setAction : undefined}
+              />
               <div className="min-h-0 overflow-y-auto bg-mist/50 p-4 [scrollbar-gutter:stable]">
                 <Suspense fallback={<div className="h-96 animate-pulse rounded-sm bg-mist" />}>
                   <SourcePane fact={detail.data} source={source} />
                 </Suspense>
               </div>
             </>
+          )}
+          {action && detail.data && !detail.isPlaceholderData && (
+            <CorrectionDialog
+              fact={detail.data}
+              mode={action}
+              onSaved={() => setSavedKey(selKey)}
+              onDone={() => setAction(null)}
+            />
           )}
         </section>
       )}

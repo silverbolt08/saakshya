@@ -27,6 +27,9 @@ const TONE: Record<string, Tone> = {
   failed: 'fail',
   rejected: 'fail',
   NOT_APPLICABLE: 'muted',
+  REFUSED: 'review',
+  MISSING_INPUT: 'fail',
+  MASKED: 'muted',
   draft: 'neutral',
 }
 
@@ -42,6 +45,9 @@ const LABEL: Record<string, string> = {
   OK: 'OK',
   NOT_APPLICABLE: 'Not applicable',
   MANUAL_REVIEW: 'Manual review',
+  MISSING_INPUT: 'Missing input',
+  REFUSED: 'Not meaningful',
+  MASKED: 'Masked',
 }
 
 export function StatusBadge({ status, label }: { status: string; label?: string }) {

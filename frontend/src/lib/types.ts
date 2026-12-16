@@ -155,6 +155,8 @@ export interface Citation {
 export interface Alternative {
   value: string
   document_id: number
+  /** The citation label of the document ("RHP", "Anchor filing", …). */
+  doc_label: string | null
   page_no: number | null
   rank: number | null
   candidate_id: number
@@ -257,6 +259,11 @@ export interface RuleResult {
   reasons: string[]
   inputs: InputLineage[]
   near_limit: boolean
+  /** GET /policy only (absent in a what-if response): the rule's kind from the policy file. */
+  kind?: 'check' | 'limit' | null
+  /** GET /policy only: measure ÷ limit × 100 as a server decimal string for every `<=` limit
+   * test, null elsewhere, the masked marker for a viewer. The browser never computes it. */
+  utilisation_pct?: string | null
 }
 
 /** GET /cases/{slug}/policy. */
@@ -304,6 +311,56 @@ export interface AuditVerify {
   ok: boolean
   checked: number
   first_bad_event_id: number | null
+}
+
+// --- review (Task 4) --------------------------------------------------------------------------
+
+export type OverrideAction = 'verify' | 'correct' | 'reject' | 'resolve'
+export type Scale = 'none' | 'lakh' | 'million' | 'crore'
+
+/** The body of POST /cases/{slug}/overrides (OverrideIn). */
+export interface OverrideIn {
+  field_id: string
+  period: string | null
+  action: OverrideAction
+  reason: string
+  value?: string | null
+  scale?: Scale
+  candidate_id?: number | null
+  document_id?: number | null
+  page_no?: number | null
+  quote?: string | null
+}
+
+export interface Override {
+  id: number
+  field_id: string
+  period: string | null
+  action: OverrideAction
+  value: string | null
+  unit: Unit | null
+  scale: string
+  replaced_value: string | null
+  replaced_status: string | null
+  chosen_candidate_id: number | null
+  citation: { document_id: number; page_no: number | null; quote: string | null } | null
+  reason: string
+  actor: string
+  based_on_analysis_id: string
+  created_at: string
+}
+
+export type CommentEntity = 'field' | 'metric' | 'rule' | 'note_section' | 'exception' | 'output'
+
+/** One item of GET /cases/{slug}/comments. A DCM-only body reads as the masked marker. */
+export interface Comment {
+  id: number
+  entity_type: CommentEntity
+  entity_id: string
+  period: string | null
+  body: string
+  actor: string
+  created_at: string
 }
 
 // --- outputs (Task 5) -------------------------------------------------------------------------

@@ -313,3 +313,41 @@ def test_fact_view_fails_closed_for_unknown_document(ws):
     view.docs, view.user = {}, type("U", (), {"clearance": "internal"})()
     assert view.visible(None) is True
     assert view.visible(999) is False
+
+
+def test_policy_limit_rules_carry_server_utilisation(ws):
+    """R14: the gauge's utilisation is a server decimal string (measure / limit x 100, 2 dp), on
+    every `<=` limit test only, and masked for a viewer; the browser never computes it."""
+    client, *_ = ws
+    login(client, "vikram.reviewer")
+    full = {x["rule_id"]: x for x in client.get("/cases/tonbo/policy").json()["results"]}
+    assert full["IP/EQ/4.3.1"]["utilisation_pct"] == "96.00"  # (38 + 10) / 50
+    assert full["IP/EQ/4.4.2"]["utilisation_pct"] == "74.00"  # (212 + 10) / 300
+    assert full["IP/EQ/4.4.3"]["utilisation_pct"] == "75.20"  # (742 + 10) / 1000
+    assert full["IP/EQ/4.4.1"]["kind"] == "limit" and full["IP/EQ/4.3.1"]["kind"] == "check"
+    for rid in ("IP/EQ/4.2.1", "IP/EQ/4.2.3", "IP/EQ/5.1.1"):
+        assert full[rid]["utilisation_pct"] is None, rid
+    v = TestClient(client.app)
+    login(v, "nina.viewer")
+    masked = {x["rule_id"]: x for x in v.get("/cases/tonbo/policy").json()["results"]}
+    for rid in ("IP/EQ/4.3.1", "IP/EQ/4.4.1", "IP/EQ/4.4.2", "IP/EQ/4.4.3"):
+        assert masked[rid]["utilisation_pct"] == MASKED_TEXT, rid
+    assert masked["IP/EQ/4.2.1"]["utilisation_pct"] is None
+    assert masked["IP/EQ/4.4.1"]["kind"] == "limit"
+
+
+def test_alternative_carries_its_document_label(ws):
+    """An alternative names its document the way a citation does (the Conflicts page shows it)."""
+    from saakshya.analyse.facts import Alternative
+    from saakshya.api.routes_workspace import _FactView
+    from saakshya.auth import CurrentUser
+    from saakshya.domain import Role
+    from saakshya.pipeline.analyse_job import latest_analysis, load_analysis
+
+    _, session, case, _ids = ws
+    rhp = next(d for d in case.documents if d.doc_type == DocType.rhp)
+    loaded = load_analysis(session, latest_analysis(session, "tonbo").id)
+    user = CurrentUser("vikram.reviewer", "Vikram", Role.reviewer)
+    view = _FactView(session, case, loaded, user)
+    alt = view.alternative(Alternative("92.41", rhp.id, 1, 1, 999999))
+    assert alt["doc_label"] == "RHP"

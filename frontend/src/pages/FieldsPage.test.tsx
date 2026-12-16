@@ -60,8 +60,8 @@ const masked: FactDetail = {
     field_id: 'fin.net_worth', label: 'Net worth', status: 'CONFLICT', value: null, gates: [],
     gates_passed: 0, citation: null,
     alternatives: [
-      { value: 'Masked – DCM-only', document_id: 9, page_no: 2, rank: 4, candidate_id: 31, quote: null, highlight: [] },
-      { value: '410.00', document_id: 7, page_no: 340, rank: 1, candidate_id: 32, quote: 'x', highlight: [] },
+      { value: 'Masked – DCM-only', document_id: 9, doc_label: 'CME summary', page_no: 2, rank: 4, candidate_id: 31, quote: null, highlight: [] },
+      { value: '410.00', document_id: 7, doc_label: 'RHP', page_no: 340, rank: 1, candidate_id: 32, quote: 'x', highlight: [] },
     ],
   }),
   page: null,
@@ -91,6 +91,9 @@ describe('FieldsPage', () => {
       if (path === '/cases/tonbo/facts/fin.revenue_ok?period=FY2026') return revenue
       if (path === '/cases/tonbo/facts/fin.ebitda?period=FY2026') return corrected
       if (path === '/cases/tonbo/facts/fin.net_worth?period=FY2026') return masked
+      if (path.startsWith('/cases/tonbo/comments?')) return []
+      if (path === '/cases/1/documents') return []
+      if (path === '/cases/tonbo/overrides') return { id: 5 }
       throw new Error(`unexpected ${path}`)
     })
   })
@@ -150,5 +153,60 @@ describe('FieldsPage', () => {
     expect(within(panel).queryByText('Extracted')).not.toBeInTheDocument()
     const value = within(panel).getByText('₹ 101.20 crore')
     expect(value.closest('[style*="color"]')?.getAttribute('style') ?? '').not.toMatch(/47, 94, 168|2F5EA8/i)
+  })
+
+  it('offers Verify, Correct and Reject to a reviewer', async () => {
+    renderCaseTab(<FieldsPage />)
+    await userEvent.click(await screen.findByText('Restated PAT'))
+    const panel = await screen.findByRole('region', { name: /evidence/i })
+    for (const name of ['Verify', 'Correct', 'Reject']) {
+      expect(await within(panel).findByRole('button', { name })).toBeInTheDocument()
+    }
+  })
+
+  it('shows a viewer the fact and its comments but no review actions', async () => {
+    renderCaseTab(<FieldsPage />, 'viewer')
+    await userEvent.click(await screen.findByText('Restated PAT'))
+    const panel = await screen.findByRole('region', { name: /evidence/i })
+    await within(panel).findByText('Five-gate check')
+    expect(within(panel).queryByRole('button', { name: 'Verify' })).not.toBeInTheDocument()
+    expect(within(panel).queryByRole('button', { name: 'Correct' })).not.toBeInTheDocument()
+    expect(await within(panel).findByText(/read-only/i)).toBeInTheDocument()
+  })
+
+  it('verifies with a reason, refetches the facts and says outputs need a regenerate', async () => {
+    renderCaseTab(<FieldsPage />)
+    await userEvent.click(await screen.findByText('Restated PAT'))
+    const panel = await screen.findByRole('region', { name: /evidence/i })
+    await userEvent.click(await within(panel).findByRole('button', { name: 'Verify' }))
+    await userEvent.type(await screen.findByLabelText(/reason/i), 'Ties to the audited statement')
+    const before = mocked.mock.calls.filter(([p]) => p === '/cases/tonbo/facts').length
+    await userEvent.click(screen.getByRole('button', { name: /verify value/i }))
+    expect(await screen.findByText(/Regenerate to apply corrections to the outputs\./)).toBeInTheDocument()
+    const call = mocked.mock.calls.find(([p]) => p === '/cases/tonbo/overrides')
+    expect(JSON.parse(call?.[1]?.body as string)).toEqual({
+      field_id: 'fin.restated_pat', period: 'FY2026', action: 'verify', reason: 'Ties to the audited statement',
+    })
+    await waitFor(() =>
+      expect(mocked.mock.calls.filter(([p]) => p === '/cases/tonbo/facts').length).toBeGreaterThan(before),
+    )
+  })
+
+  it('marks the panel as loading while the previous fact is still shown', async () => {
+    let release: (v: FactDetail) => void = () => {}
+    renderCaseTab(<FieldsPage />)
+    await userEvent.click(await screen.findByText('Restated PAT'))
+    const panel = await screen.findByRole('region', { name: /evidence/i })
+    await within(panel).findByText('RHP p.312')
+    const base = mocked.getMockImplementation()
+    mocked.mockImplementation(async (path: string, init?: RequestInit) =>
+      path === '/cases/tonbo/facts/fin.revenue_ok?period=FY2026'
+        ? new Promise<FactDetail>((r) => (release = r))
+        : base?.(path, init),
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Revenue' }))
+    await waitFor(() => expect(panel).toHaveAttribute('aria-busy', 'true'))
+    release(revenue)
+    await waitFor(() => expect(panel).toHaveAttribute('aria-busy', 'false'))
   })
 })

@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 from collections import Counter
 from dataclasses import asdict
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import select
@@ -46,6 +46,7 @@ from saakshya.pipeline.analyse_job import (
     load_analysis,
     report_to_dict,
 )
+from saakshya.policy.rules import PolicyRuleSet, load_policy_rules
 from saakshya.render.style import doc_label
 from saakshya.settings import Settings
 from saakshya.verify.score import score_candidates
@@ -201,7 +202,8 @@ class _FactView:
 
     def alternative(self, a: Alternative) -> dict:
         quote = self.quotes.get(a.candidate_id)
-        return {**asdict(a), "quote": quote,
+        doc = self.docs.get(a.document_id)
+        return {**asdict(a), "doc_label": doc_label(doc) if doc else None, "quote": quote,
                 "highlight": self.highlight(a.document_id, a.page_no, quote)}  # fmt: skip
 
 
@@ -396,10 +398,47 @@ def policy_report(
 ) -> dict:
     case = _case_or_404(session, slug)
     settings: Settings = request.app.state.settings
-    analysis, _ = _masked_latest(session, case, settings, user, _catalog(settings))
-    if analysis is None:
+    run = latest_analysis(session, case.slug)
+    if run is None:
         raise HTTPException(404, "No analysis for this case")
-    return report_to_dict(analysis.policy)
+    full = load_analysis(session, run.id)
+    specs = _specs(settings, _catalog(settings))
+    analysis = mask_analysis(full, specs, user.clearance)
+    cfg = settings.config_dir
+    rules = load_policy_rules(cfg / "policy_rules.yaml", settings.data_dir / "cases" / slug, cfg)
+    out = report_to_dict(analysis.policy)
+    util = _utilisation(rules, full.metrics)
+    dcm = can_see(user.clearance, "dcm_only")
+    kinds = {r.id: r.kind for r in rules.rules}
+    for r in out["results"]:
+        rid = r["rule_id"]
+        r["kind"] = kinds.get(rid)
+        if not dcm and rid in util:
+            r["utilisation_pct"] = MASKED_TEXT
+        else:
+            r["utilisation_pct"] = util.get(rid)
+    return out
+
+
+_PCT = Decimal("0.01")
+
+
+def _utilisation(rules: PolicyRuleSet, metrics: list[MetricResult]) -> dict[str, str | None]:
+    """Measure / limit x 100 (2 dp) for every `<=` limit test, keyed by rule id; None where the
+    measure is not computed. The gauge on the Policy page renders this string as it is."""
+    mmap = {m.metric_id: m for m in metrics if m.period is None}
+    out: dict[str, str | None] = {}
+    for rule in rules.rules:
+        if rule.comparator != "<=" or rule.threshold is None:
+            continue
+        m = mmap.get((rule.measure or "").removeprefix("metric."))
+        limit = Decimal(rule.threshold)
+        if m is None or m.result is None or m.status not in ("OK", "REVIEW") or limit <= 0:
+            out[rule.id] = None
+            continue
+        pct = (m.result / limit * 100).quantize(_PCT, rounding=ROUND_HALF_UP)
+        out[rule.id] = _dec(pct)
+    return out
 
 
 def _dismissals(session: Session, ids: list[int]) -> dict[int, ExceptionDismissal]:
