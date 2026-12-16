@@ -75,8 +75,8 @@ class NoteLine:
     citations: tuple[str, ...] = ()
     exception: bool = False
     grey: bool = False  # not applicable to this offer structure: grey, never an exception
-    # (document_id, page_no) of each citation that points at a page, in citation order
-    refs: tuple[tuple[int, int], ...] = ()
+    # parallel to `citations`: (document_id, page_no) of a citation that points at a page, else None
+    refs: tuple[tuple[int, int] | None, ...] = ()
     fact_ref: str | None = None  # "field:<id>@<period>" (or "field:<id>") of an EXTRACTED line
 
     def __post_init__(self) -> None:
@@ -242,8 +242,10 @@ class _Filler:
             self.cite_refs.setdefault(text, (self.lk.rhp_id, page))
         return text
 
-    def refs_of(self, citations) -> tuple[tuple[int, int], ...]:
-        return tuple(self.cite_refs[c] for c in citations if c in self.cite_refs)
+    def refs_of(self, citations) -> tuple[tuple[int, int] | None, ...]:
+        """One entry per citation: its (document_id, page_no), or None for a citation that names
+        no page (a calculation, an analysis input)."""
+        return tuple(self.cite_refs.get(c) for c in citations)
 
     def metric_cite(self, m: MetricResult) -> str:
         return f"Saakshya calculation ({self.humanise(m.formula)})"
@@ -538,7 +540,7 @@ def note_to_dict(note: Note) -> dict:
                     {
                         "tag": ln.tag, "label": ln.label, "text": ln.text,
                         "citations": list(ln.citations),
-                        "refs": [list(r) for r in ln.refs],
+                        "refs": [None if r is None else list(r) for r in ln.refs],
                         "fact_ref": ln.fact_ref,
                         "exception": ln.exception, "grey": ln.grey,
                     }

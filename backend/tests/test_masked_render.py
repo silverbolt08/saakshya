@@ -175,7 +175,7 @@ def test_note_json_refs(rendered):
     for ln in extracted:
         assert len(ln["refs"]) == len(ln["citations"]), ln
         assert ln["fact_ref"] and ln["fact_ref"].startswith("field:"), ln
-        for doc_id, page_no in ln["refs"]:
+        for doc_id, page_no in (r for r in ln["refs"] if r is not None):
             assert session.query(Page).filter_by(document_id=doc_id, page_no=page_no).count() == 1
     assert any(ln["refs"] for ln in extracted)
     assert any(ln["fact_ref"] == "field:financial.revenue_from_operations@FY2026"

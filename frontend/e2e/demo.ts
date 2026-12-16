@@ -3,7 +3,11 @@
  * A maker-approver (meera.approver) corrects a REVIEW field with its own quote, regenerates and
  * submits; her own attempt to approve is refused by the server (409, maker-checker) and the UI
  * shows why; a second approver (kabir.approver) approves; the audit chain verifies; a viewer
- * sees the DCM-only numbers masked. */
+ * sees the DCM-only numbers masked.
+ *
+ * It WRITES to the stack it runs against (an override, a new analysis and output version, a
+ * submit, an approval, their audit events); playwright.config.ts refuses to run without an
+ * explicit E2E_BASE_URL. */
 import { expect } from '@playwright/test'
 import type { Page } from '@playwright/test'
 
@@ -34,6 +38,9 @@ export async function logout(page: Page) {
   await page.getByRole('button', { name: 'Sign out' }).click()
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible()
 }
+
+/** The workflow card of the latest version; Approve is clicked inside it only. */
+const workflow = (page: Page) => page.getByRole('region', { name: 'Review workflow' })
 
 async function tab(page: Page, label: string) {
   await page.getByRole('navigation', { name: 'Case sections' }).getByRole('link', { name: label, exact: true }).click()
@@ -105,11 +112,12 @@ export async function runDemo(page: Page, snap: Snap) {
   await row.getByRole('button', { name: `IC_Note_v${version}.pdf` }).click()
   expect((await download).suggestedFilename()).toBe(`IC_Note_v${version}.pdf`)
   await snap('outputs-regenerated')
-  await page.getByRole('button', { name: 'Submit' }).click()
+  await expect(workflow(page)).toHaveCount(1)
+  await workflow(page).getByRole('button', { name: 'Submit' }).click()
   await expect(row).toContainText('In review')
 
   // 5. The maker cannot approve her own version: the server refuses and the UI says why.
-  await page.getByRole('button', { name: 'Approve' }).click()
+  await workflow(page).getByRole('button', { name: 'Approve' }).click()
   await expect(page.getByRole('alert')).toContainText(`meera.approver cannot approve v${version}`)
   await page.getByRole('alert').scrollIntoViewIfNeeded()
   await snap('approve-refused-maker-checker')
@@ -135,7 +143,7 @@ export async function runDemo(page: Page, snap: Snap) {
   // 6. A second approver, who made no part of it, approves.
   await login(page, 'kabir.approver')
   await page.goto(`/cases/${CASE}/outputs`)
-  await page.getByRole('button', { name: 'Approve' }).click()
+  await workflow(page).getByRole('button', { name: 'Approve' }).click()
   await expect(page.getByRole('row', { name: `v${version}`, exact: true })).toContainText('Approved')
   await snap('approved-by-checker')
 

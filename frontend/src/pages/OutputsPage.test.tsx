@@ -104,6 +104,29 @@ describe('OutputsPage', () => {
     await waitFor(() => expect(posts).toEqual([['/cases/tonbo/regenerate', { bid_amount: '15' }]]))
   })
 
+  it('keeps exactly one workflow card after a regenerate adds a version', async () => {
+    let list = [v(2, 'approved'), v(3, 'approved')]
+    mocked.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        list = [...list, v(4, 'draft')]
+        return { version: 4, analysis_id: 'a4' }
+      }
+      if (path === '/cases/tonbo/outputs') return list
+      if (path.endsWith('/transitions')) return []
+      throw new Error(`unexpected ${path}`)
+    })
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    renderCaseTab(<OutputsPage />, 'reviewer')
+    expect(await screen.findByRole('region', { name: 'Review workflow' })).toHaveTextContent('v3')
+    await userEvent.click(screen.getByRole('button', { name: 'Regenerate' }))
+    await screen.findByRole('row', { name: 'v4' })
+    await waitFor(() => expect(screen.getAllByRole('region', { name: 'Review workflow' })).toHaveLength(1))
+    expect(screen.getByRole('region', { name: 'Review workflow' })).toHaveTextContent('Workflow · v4')
+    const dupes = errors.mock.calls.filter((c) => String(c[0]).includes('same key'))
+    errors.mockRestore()
+    expect(dupes).toEqual([])
+  })
+
   it('compares two versions', async () => {
     mockApi('draft')
     renderCaseTab(<OutputsPage />)

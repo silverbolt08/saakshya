@@ -382,3 +382,21 @@ def test_not_applicable_fact_is_grey_text_not_exception(tmp_path):
     ln = fl.field_line(f"field:{REV}")
     assert ln.text == "Not applicable \u2013 offer structure is ofs_only"
     assert ln.grey and not ln.exception
+
+
+def test_note_json_refs_are_parallel_to_citations():
+    """Task 10 review: `refs[i]` belongs to `citations[i]`; a citation with no page is null."""
+    from saakshya.render.note import note_to_dict
+
+    d = note_to_dict(make())
+    all_lines = [ln for s in d["sections"] for ln in s["lines"]]
+    for ln in all_lines:
+        assert len(ln["refs"]) == len(ln["citations"]), ln
+        for cite, ref in zip(ln["citations"], ln["refs"], strict=True):
+            if ref is not None:
+                assert cite.endswith(f"p.{ref[1]}"), (cite, ref)
+    calc = [ln for ln in all_lines if ln["tag"] == "CALCULATED" and ln["citations"]]
+    assert calc and all(r is None for ln in calc for r in ln["refs"])
+    paged = [ln for ln in all_lines if ln["tag"] == "EXTRACTED" and ln["refs"]]
+    assert paged and all(r == [1, int(c.rsplit("p.", 1)[1])] for ln in paged
+                         for c, r in zip(ln["citations"], ln["refs"], strict=True))  # fmt: skip

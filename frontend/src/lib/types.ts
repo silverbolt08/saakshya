@@ -393,8 +393,8 @@ export interface NoteLine {
   label: string | null
   text: string
   citations: string[]
-  /** [document_id, page_no] of each citation that names a document page, in citation order. */
-  refs: [number, number][]
+  /** Parallel to `citations`: [document_id, page_no] of a citation that names a page, else null. */
+  refs: Array<[number, number] | null>
   /** "field:<id>@<period>" or "field:<id>" on EXTRACTED lines. */
   fact_ref: string | null
   exception: boolean

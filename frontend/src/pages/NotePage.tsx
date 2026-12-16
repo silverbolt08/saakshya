@@ -15,7 +15,7 @@ const TAG_COLOUR: Record<ProvenanceTag, string> = {
   CALCULATED: PROVENANCE.CALCULATED,
   AI_NARRATIVE: PROVENANCE.AI_NARRATIVE,
   EXCEPTION: PROVENANCE.EXCEPTION_TEXT,
-  IC: '#0E2A24',
+  IC: PROVENANCE.IC,
 }
 
 /** The source a clicked chip opens: a document page, plus the fact whose highlight to draw. */
@@ -35,20 +35,12 @@ export function parseFactRef(ref: string | null): { fieldId: string; period: str
   return at < 0 ? { fieldId: body, period: null } : { fieldId: body.slice(0, at), period: body.slice(at + 1) }
 }
 
-/** Pairs each citation with its [document, page] ref. `refs` lists, in citation order, only
- * the citations that name a document page, so a ref belongs to the next citation whose
- * "p.<n>" matches its page. Other citations (a calculation, an analysis input) get none. */
+/** Pairs each citation with its [document, page] ref by index: the server sends `refs`
+ * parallel to `citations`, null where a citation names no page. A note whose lists differ in
+ * length (rendered before refs were parallel) gets no clickable chip rather than a guess. */
 export function citationRefs(line: NoteLine): Array<{ text: string; ref: [number, number] | null }> {
-  let j = 0
-  return line.citations.map((text) => {
-    const page = /\bp\.(\d+)\s*$/.exec(text)?.[1]
-    const ref = line.refs[j]
-    if (ref && page !== undefined && String(ref[1]) === page) {
-      j += 1
-      return { text, ref }
-    }
-    return { text, ref: null }
-  })
+  const parallel = line.refs.length === line.citations.length
+  return line.citations.map((text, i) => ({ text, ref: parallel ? (line.refs[i] ?? null) : null }))
 }
 
 function Line({ line, onOpen }: { line: NoteLine; onOpen: (s: Source) => void }) {

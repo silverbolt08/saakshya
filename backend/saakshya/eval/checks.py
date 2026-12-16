@@ -309,7 +309,7 @@ def traceability_item(
             n += 1
             name = f"{sec['name']}: {ln.get('label') or str(ln['text'])[:40]}"
             ref = ln.get("fact_ref")
-            refs = [tuple(r) for r in ln.get("refs") or []]
+            refs = [tuple(r) for r in ln.get("refs") or [] if r is not None]
             if not ref or not ref.startswith("field:"):
                 bad.append(f"{name} (no fact ref)")
                 continue

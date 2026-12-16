@@ -5,6 +5,8 @@ export const PROVENANCE = {
   AI_NARRATIVE: '#6A3FA0',
   EXCEPTION_FILL: '#FFE8B0',
   EXCEPTION_TEXT: '#8A5A00',
+  /** Lines left for the Investment Committee: the deck's ink, not a provenance colour. */
+  IC: '#0E2A24',
 } as const
 
 /** Exact strings the backend and the outputs use. */

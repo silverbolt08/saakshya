@@ -276,10 +276,11 @@ export function OutputsPage() {
           )}
         </tbody>
       </table>
-      {latest && <Workflow key={latest.version} latest={latest} />}
+      {latest && <Workflow key={`wf-${latest.version}`} latest={latest} />}
       {versions.length > 1 && (
-        // Keyed by the latest version, so a new render resets the default pair to the newest two.
-        <Compare key={latest?.version} versions={[...versions].reverse()} />
+        // Keyed by the latest version (distinct from the workflow card's key), so a new render
+        // resets the default pair to the newest two.
+        <Compare key={`cmp-${latest?.version}`} versions={[...versions].reverse()} />
       )}
     </div>
   )

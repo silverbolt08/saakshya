@@ -40,7 +40,11 @@ const note: NoteJson = {
             line({ label: 'Profit after tax (FY2026)', text: '₹50.88 Cr', citations: ['RHP p.334'],
                    refs: [[1, 334]], fact_ref: 'field:financial.pat@FY2026' }),
             line({ tag: 'CALCULATED', label: 'PAT margin (FY2026)', text: '14.03%',
-                   citations: ['Saakshya calculation (Profit after tax / Revenue * 100)'] }),
+                   citations: ['Saakshya calculation (Profit after tax / Revenue * 100)'], refs: [null] }),
+            // refs are parallel to citations: the ref at index 1 belongs to the second citation,
+            // whatever its label says.
+            line({ tag: 'AI_NARRATIVE', text: 'Margins narrowed.', citations: ['analysis input', 'Anchor filing p.2'],
+                   refs: [null, [5, 2]] }),
             line({ label: 'Total borrowings (FY2026)', text: '₹116.06 Cr (under review)',
                    citations: ['RHP p.396'], refs: [[1, 396]], exception: true,
                    fact_ref: 'field:financial.total_borrowings@FY2026' }),
@@ -89,7 +93,7 @@ describe('NotePage', () => {
     const row = (await screen.findByText('Profit after tax (FY2026)')).closest('li') as HTMLElement
     expect(within(row).getByText('[EXTRACTED]')).toBeInTheDocument()
     expect(screen.getByText('[CALCULATED]')).toBeInTheDocument()
-    expect(screen.getByText('[AI_NARRATIVE]')).toBeInTheDocument()
+    expect(screen.getAllByText('[AI_NARRATIVE]').length).toBeGreaterThan(0)
     const exc = screen.getByText('Total borrowings (FY2026)').closest('li') as HTMLElement
     expect(exc).toHaveAttribute('data-exception', 'true')
     expect(screen.getByText('For the Investment Committee')).toBeInTheDocument()
@@ -111,6 +115,35 @@ describe('NotePage', () => {
     const pane = await screen.findByTestId('pdf-pane')
     expect(pane).toHaveAttribute('data-page', '95')
     expect(pane).toHaveAttribute('data-boxes', '0')
+  })
+
+  it('pairs citations with refs by index and leaves unpaired citations plain', async () => {
+    renderCaseTab(<NotePage />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Anchor filing p.2' }))
+    const pane = await screen.findByTestId('pdf-pane')
+    expect(pane).toHaveAttribute('data-doc', '5')
+    expect(pane).toHaveAttribute('data-page', '2')
+    expect(screen.queryByRole('button', { name: 'analysis input' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Saakshya calculation/ })).not.toBeInTheDocument()
+  })
+
+  it('makes no chip clickable when refs are not parallel to citations', async () => {
+    const legacy: NoteJson = {
+      ...note,
+      sections: note.sections.map((s) =>
+        s.name === 'Executive Summary'
+          ? { ...s, lines: [line({ tag: 'AI_NARRATIVE', text: 'Old note.', citations: ['calc', 'RHP p.9'], refs: [[1, 9]] })] }
+          : s,
+      ),
+    }
+    mocked.mockImplementation(async (path: string) => {
+      if (path === '/cases/tonbo/outputs') return outputs
+      if (path === '/cases/tonbo/outputs/3/note') return legacy
+      throw new Error(`unexpected ${path}`)
+    })
+    renderCaseTab(<NotePage />)
+    expect(await screen.findByText('RHP p.9')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'RHP p.9' })).not.toBeInTheDocument()
   })
 
   it('never recommends', async () => {
