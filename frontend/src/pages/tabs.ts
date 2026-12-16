@@ -1,4 +1,4 @@
-/** The case workspace tabs, in order. Tasks 9–10 replace the placeholders in App.tsx. */
+/** The case workspace tabs, in order. */
 export const CASE_TABS = [
   { path: 'dashboard', label: 'Dashboard' },
   { path: 'documents', label: 'Documents' },

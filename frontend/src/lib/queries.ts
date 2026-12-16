@@ -1,18 +1,27 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from './api'
 import type {
+  AuditEvent,
+  AuditVerify,
   CaseListItem,
   CaseSummary,
   Comment,
   CommentEntity,
+  Dismissal,
   DocumentItem,
   DocumentMeta,
+  ExceptionItem,
   Fact,
   FactDetail,
   MetricResult,
+  NoteJson,
+  OutputVersion,
   Override,
   OverrideIn,
   PolicyReport,
+  Scorecard,
+  Transition,
+  VersionDiff,
 } from './types'
 
 /** Every query key in one place, so later screens can invalidate precisely. */
@@ -29,6 +38,14 @@ export const qk = {
   policy: (slug: string) => ['cases', slug, 'policy'] as const,
   comments: (slug: string, entityType: string, entityId: string) =>
     ['cases', slug, 'comments', entityType, entityId] as const,
+  outputs: (slug: string) => ['cases', slug, 'outputs'] as const,
+  note: (slug: string, version: number) => ['cases', slug, 'outputs', version, 'note'] as const,
+  transitions: (slug: string, version: number) =>
+    ['cases', slug, 'outputs', version, 'transitions'] as const,
+  diff: (slug: string, from: number, to: number) => ['cases', slug, 'diff', from, to] as const,
+  exceptions: (slug: string) => ['cases', slug, 'exceptions'] as const,
+  audit: (slug: string, offset: number, limit: number) => ['cases', slug, 'audit', offset, limit] as const,
+  scorecard: ['eval', 'scorecard'] as const,
 }
 
 const casePath = (slug: string) => `/cases/${encodeURIComponent(slug)}`
@@ -151,3 +168,122 @@ export function useWhatIf(slug: string) {
       }),
   })
 }
+
+// --- outputs (Task 10) ------------------------------------------------------------------------
+
+export const useOutputs = (slug: string) =>
+  useQuery({
+    queryKey: qk.outputs(slug),
+    queryFn: () => apiFetch<OutputVersion[]>(`${casePath(slug)}/outputs`),
+  })
+
+/** The latest output version of a case, or null when nothing has been rendered. */
+export function latestVersion(outputs: OutputVersion[] | undefined): OutputVersion | null {
+  if (!outputs || outputs.length === 0) return null
+  return outputs.reduce((a, b) => (b.version > a.version ? b : a))
+}
+
+export const useNote = (slug: string, version: number | null) =>
+  useQuery({
+    queryKey: qk.note(slug, version ?? 0),
+    queryFn: () => apiFetch<NoteJson>(`${casePath(slug)}/outputs/${version}/note`),
+    enabled: version !== null,
+  })
+
+export const useTransitions = (slug: string, version: number | null) =>
+  useQuery({
+    queryKey: qk.transitions(slug, version ?? 0),
+    queryFn: () => apiFetch<Transition[]>(`${casePath(slug)}/outputs/${version}/transitions`),
+    enabled: version !== null,
+  })
+
+export const useDiff = (slug: string, pair: { from: number; to: number } | null) =>
+  useQuery({
+    queryKey: qk.diff(slug, pair?.from ?? 0, pair?.to ?? 0),
+    queryFn: () =>
+      apiFetch<VersionDiff>(`${casePath(slug)}/diff?from=${pair?.from}&to=${pair?.to}`),
+    enabled: pair !== null,
+  })
+
+/** After a new version or a state change: the version list, the case header (latest version
+ * and state) and the summary all change. */
+function refreshOutputs(client: ReturnType<typeof useQueryClient>, slug: string) {
+  return Promise.all([
+    client.invalidateQueries({ queryKey: qk.outputs(slug) }),
+    client.invalidateQueries({ queryKey: qk.cases, exact: true }),
+    client.invalidateQueries({ queryKey: qk.summary(slug) }),
+  ])
+}
+
+/** POST /cases/{slug}/regenerate: a new analysis and a new output version. Everything the
+ * analysis feeds (facts, metrics, policy, exceptions) is refetched. */
+export function useRegenerate(slug: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (bid: string | null) =>
+      apiFetch<{ version: number; analysis_id: string }>(`${casePath(slug)}/regenerate`, {
+        method: 'POST',
+        body: JSON.stringify(bid === null ? {} : { bid_amount: bid }),
+      }),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['cases'] }),
+  })
+}
+
+export type TransitionAction = 'submit' | 'return' | 'approve'
+
+export function useTransition(slug: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ version, action, reason }: { version: number; action: TransitionAction; reason?: string }) =>
+      apiFetch<Transition>(`${casePath(slug)}/outputs/${version}/transitions`, {
+        method: 'POST',
+        body: JSON.stringify(reason === undefined ? { action } : { action, reason }),
+      }),
+    onSuccess: (t) =>
+      Promise.all([
+        refreshOutputs(client, slug),
+        client.invalidateQueries({ queryKey: qk.transitions(slug, t.version) }),
+      ]),
+  })
+}
+
+// --- exceptions, audit, eval (Task 10) --------------------------------------------------------
+
+export const useExceptions = (slug: string) =>
+  useQuery({
+    queryKey: qk.exceptions(slug),
+    queryFn: () => apiFetch<ExceptionItem[]>(`${casePath(slug)}/exceptions`),
+  })
+
+export function useDismissExceptions(slug: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ ids, reason }: { ids: number[]; reason: string }) =>
+      apiFetch<Dismissal[]>(`${casePath(slug)}/exceptions/dismiss`, {
+        method: 'POST',
+        body: JSON.stringify({ exception_ids: ids, reason }),
+      }),
+    onSuccess: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: qk.exceptions(slug) }),
+        client.invalidateQueries({ queryKey: qk.summary(slug) }),
+      ]),
+  })
+}
+
+export const useAudit = (slug: string, offset: number, limit: number) =>
+  useQuery({
+    queryKey: qk.audit(slug, offset, limit),
+    queryFn: () => apiFetch<AuditEvent[]>(`${casePath(slug)}/audit?limit=${limit}&offset=${offset}`),
+    placeholderData: keepPreviousData,
+  })
+
+/** GET /cases/{slug}/audit/verify, run on demand (a button), so a mutation. */
+export function useAuditVerify(slug: string) {
+  return useMutation({
+    mutationFn: () => apiFetch<AuditVerify>(`${casePath(slug)}/audit/verify`),
+  })
+}
+
+export const useScorecard = () =>
+  useQuery({ queryKey: qk.scorecard, queryFn: () => apiFetch<Scorecard>('/eval/scorecard') })

@@ -81,18 +81,10 @@ export function CaseLayout() {
         </header>
         {synthetic && <SyntheticBanner detail="this case includes synthetic policy or exposure data" />}
         <main className="min-h-0 flex-1 overflow-auto bg-white">
-          <Outlet />
+          {/* Keyed by case, so no page state (a what-if result, a selection) survives a switch. */}
+          <Outlet key={slug} />
         </main>
       </div>
     </CaseContext.Provider>
-  )
-}
-
-export function TabPlaceholder({ title }: { title: string }) {
-  return (
-    <div className="p-8">
-      <h2 className="font-heading text-xl text-ink">{title}</h2>
-      <p className="mt-1 text-sm text-slate">This view is not built yet.</p>
-    </div>
   )
 }

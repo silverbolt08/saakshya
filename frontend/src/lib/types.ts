@@ -385,14 +385,17 @@ export interface Transition {
   created_at: string
 }
 
-export type ProvenanceTag = 'EXTRACTED' | 'CALCULATED' | 'AI_NARRATIVE' | 'EXCEPTION'
+/** `IC` lines are left blank for the Investment Committee to fill in. */
+export type ProvenanceTag = 'EXTRACTED' | 'CALCULATED' | 'AI_NARRATIVE' | 'EXCEPTION' | 'IC'
 
 export interface NoteLine {
   tag: ProvenanceTag
   label: string | null
   text: string
   citations: string[]
-  refs: string[][]
+  /** [document_id, page_no] of each citation that names a document page, in citation order. */
+  refs: [number, number][]
+  /** "field:<id>@<period>" or "field:<id>" on EXTRACTED lines. */
   fact_ref: string | null
   exception: boolean
   grey: boolean
@@ -400,7 +403,7 @@ export interface NoteLine {
 
 export interface NoteSection {
   name: string
-  narrative_status: string
+  narrative_status: string | null
   sources: string[]
   lines: NoteLine[]
 }
@@ -431,7 +434,12 @@ export interface VersionDiff {
   from: number
   to: number
   analyses: { before: string; after: string }
-  facts: Array<{ field_id: string; period: string | null; cause: number | null } & DiffSide<unknown>>
+  facts: Array<
+    { field_id: string; period: string | null; cause: number | null } & DiffSide<{
+      status: FactStatus
+      value: string | null
+    }>
+  >
   metrics: Array<{ metric_id: string; period: string | null } & DiffSide<string>>
   rules: Array<{ rule_id: string } & DiffSide<{ status: RuleStatus; measure: string | null }>>
   conclusion: DiffSide<{ conclusion: Conclusion; provisional: boolean }>
@@ -467,4 +475,14 @@ export interface Scorecard {
   generated_at: string
   gold_verified: Record<string, boolean>
   cases: Record<string, { items: ScoreItem[] }>
+}
+
+/** One row of POST /cases/{slug}/exceptions/dismiss. */
+export interface Dismissal {
+  id: number
+  exception_id: number
+  actor: string
+  reason: string
+  carried_from: number | null
+  ts: string
 }

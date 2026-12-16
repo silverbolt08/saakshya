@@ -1,12 +1,16 @@
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { useAuth } from '@/lib/auth'
-import { CaseLayout, TabPlaceholder } from '@/pages/CaseLayout'
+import { AuditPage } from '@/pages/AuditPage'
+import { CaseLayout } from '@/pages/CaseLayout'
 import { CasesPage } from '@/pages/CasesPage'
 import { ConflictsPage } from '@/pages/ConflictsPage'
+import { DashboardPage } from '@/pages/DashboardPage'
 import { DocumentsPage } from '@/pages/DocumentsPage'
 import { FieldsPage } from '@/pages/FieldsPage'
 import { LoginPage } from '@/pages/LoginPage'
 import { MetricsPage } from '@/pages/MetricsPage'
+import { NotePage } from '@/pages/NotePage'
+import { OutputsPage } from '@/pages/OutputsPage'
 import { PolicyPage } from '@/pages/PolicyPage'
 
 function RequireAuth() {
@@ -25,15 +29,15 @@ export default function App() {
         <Route path="/cases" element={<CasesPage />} />
         <Route path="/cases/:slug" element={<CaseLayout />}>
           <Route index element={<Navigate to="dashboard" replace />} />
-          <Route path="dashboard" element={<TabPlaceholder title="Dashboard" />} />
+          <Route path="dashboard" element={<DashboardPage />} />
           <Route path="documents" element={<DocumentsPage />} />
           <Route path="fields" element={<FieldsPage />} />
           <Route path="conflicts" element={<ConflictsPage />} />
           <Route path="metrics" element={<MetricsPage />} />
           <Route path="policy" element={<PolicyPage />} />
-          <Route path="note" element={<TabPlaceholder title="IC Note" />} />
-          <Route path="outputs" element={<TabPlaceholder title="Outputs" />} />
-          <Route path="audit" element={<TabPlaceholder title="Audit" />} />
+          <Route path="note" element={<NotePage />} />
+          <Route path="outputs" element={<OutputsPage />} />
+          <Route path="audit" element={<AuditPage />} />
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/cases" replace />} />
