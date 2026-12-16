@@ -1,7 +1,6 @@
-import { useQuery } from '@tanstack/react-query'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Document, Page, pdfjs } from 'react-pdf'
-import { apiFetchBlob } from '@/lib/api'
+import { API_PREFIX, getToken, onUnauthorized, setToken } from '@/lib/api'
 import { toCssRect } from '@/lib/pdfGeometry'
 import type { Box } from '@/lib/types'
 
@@ -19,14 +18,22 @@ export interface PdfPaneProps {
   width?: number
 }
 
-/** The original PDF (fetched with the token, cached per document), for the whole session. */
-function usePdfBlob(documentId: number) {
-  return useQuery({
-    queryKey: ['documents', documentId, 'file'],
-    queryFn: () => apiFetchBlob(`/documents/${documentId}/file`),
-    staleTime: Infinity,
-    gcTime: 30 * 60 * 1000,
-  })
+/** pdf.js options: fetch only the byte ranges a page needs (the API serves Range requests),
+ * instead of downloading and parsing the whole prospectus before the first page draws. */
+const PDF_OPTIONS = { disableStream: true, disableAutoFetch: true, rangeChunkSize: 262144 }
+
+/** The source file for pdf.js: the API URL with the bearer token. Memoised per document and
+ * token, so react-pdf keeps the parsed document while only the page or the boxes change. */
+function usePdfSource(documentId: number) {
+  const token = getToken()
+  return useMemo(
+    () => ({
+      url: `${API_PREFIX}/documents/${documentId}/file`,
+      httpHeaders: token ? { Authorization: `Bearer ${token}` } : {},
+      withCredentials: false,
+    }),
+    [documentId, token],
+  )
 }
 
 function useContainerWidth(fixed?: number) {
@@ -47,7 +54,7 @@ function useContainerWidth(fixed?: number) {
 
 /** One page of a source document with the cited words marked in saffron. */
 export function PdfPane({ documentId, pageNo, page, boxes, width }: PdfPaneProps) {
-  const blob = usePdfBlob(documentId)
+  const file = usePdfSource(documentId)
   const { ref, width: w } = useContainerWidth(width)
   // Keyed by document, page and width, so the marks wait for the page to draw again.
   const pageKey = `${documentId}:${pageNo}`
@@ -65,11 +72,7 @@ export function PdfPane({ documentId, pageNo, page, boxes, width }: PdfPaneProps
   const height = w && geom ? (geom.height_pt / geom.width_pt) * w : 0
   return (
     <div ref={ref} className="w-full">
-      {blob.isError ? (
-        <p className="p-4 text-sm text-vermilion">
-          The source file could not be opened: {(blob.error as Error).message}
-        </p>
-      ) : !blob.data || !w ? (
+      {!w ? (
         <div
           className="flex items-center justify-center rounded-sm bg-white/70 text-sm text-slate"
           style={{ height: height || 480 }}
@@ -78,9 +81,28 @@ export function PdfPane({ documentId, pageNo, page, boxes, width }: PdfPaneProps
         </div>
       ) : (
         <Document
-          file={blob.data}
-          loading={<div className="rounded-sm bg-mist" style={{ height }} />}
-          error={<p className="p-4 text-sm text-vermilion">This PDF could not be rendered.</p>}
+          file={file}
+          options={PDF_OPTIONS}
+          onLoadError={(err) => {
+            // pdf.js fetches outside apiFetch: an expired token still signs the user out.
+            if ((err as { status?: number }).status === 401) {
+              setToken(null)
+              onUnauthorized()
+            }
+          }}
+          loading={
+            <div
+              className="flex items-center justify-center rounded-sm bg-white/70 text-sm text-slate"
+              style={{ height: height || 480 }}
+            >
+              Opening the source document…
+            </div>
+          }
+          error={
+            <p className="p-4 text-sm text-vermilion">
+              The source document could not be opened. Sign in again if your session has ended.
+            </p>
+          }
         >
           <div className="relative mx-auto bg-white shadow-[0_1px_3px_rgba(14,42,36,0.18)]" style={{ width: w }}>
             <Page

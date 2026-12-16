@@ -1,4 +1,5 @@
 import type { Gate, GateResult } from '@/lib/types'
+import { StatusBadge } from './StatusBadge'
 
 /** Short names of the five gates (spec §0 A2). */
 export const GATE_NAMES: Record<number, string> = {
@@ -15,13 +16,6 @@ const MARK: Record<GateResult, { glyph: string; cls: string; label: string }> = 
   'n/a': { glyph: 'n/a', cls: 'bg-mist text-slate ring-1 ring-inset ring-slate/25', label: 'does not apply' },
 }
 
-const BANDS = ['usable', 'review', 'exception'] as const
-
-/** The spec's confidence bands: 5 of 5 usable, 4 review, 3 or fewer exception. */
-function bandOf(k: number): (typeof BANDS)[number] {
-  return k >= 5 ? 'usable' : k === 4 ? 'review' : 'exception'
-}
-
 /** A gate that cannot apply counts as passed (spec §0 A2), as in verify/score.py. */
 function countPassed(gates: Gate[]): number {
   return gates.filter((g) => g.result !== 'fail').length
@@ -31,12 +25,13 @@ interface Props {
   gates: Gate[]
   /** The server's `gates_passed`; counted from `gates` when not given (candidates). */
   gatesPassed?: number
+  /** The server's status for the value (OK, REVIEW, …); the band is never re-derived here. */
+  status?: string
 }
 
-export function GateBreakdown({ gates, gatesPassed }: Props) {
+export function GateBreakdown({ gates, gatesPassed, status }: Props) {
   const byNo = new Map(gates.map((g) => [g.gate, g]))
   const k = gatesPassed ?? countPassed(gates)
-  const band = bandOf(k)
   return (
     <div>
       <ol className="divide-y divide-border rounded-md border border-border bg-white">
@@ -64,19 +59,14 @@ export function GateBreakdown({ gates, gatesPassed }: Props) {
           )
         })}
       </ol>
-      <p className="mt-2 text-xs text-slate">
-        {`Confidence = gates passed (${k}/5): `}
-        {BANDS.map((b, i) => (
-          <span key={b}>
-            {i > 0 && ' | '}
-            <span
-              aria-current={b === band ? 'true' : undefined}
-              className={b === band ? 'rounded-sm bg-tint px-1 font-semibold text-ink' : ''}
-            >
-              {b}
-            </span>
-          </span>
-        ))}
+      <p className="mt-2 flex items-center gap-1.5 text-xs text-slate">
+        {`Confidence = gates passed (${k}/5)`}
+        {status && (
+          <>
+            {': '}
+            <StatusBadge status={status} />
+          </>
+        )}
       </p>
     </div>
   )

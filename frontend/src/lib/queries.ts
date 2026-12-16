@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from './api'
 import type {
   CaseListItem,
@@ -51,6 +51,9 @@ export const useFact = (slug: string, fieldId: string | null, period: string | n
     queryKey: qk.fact(slug, fieldId ?? '', period),
     queryFn: () => apiFetch<FactDetail>(factPath(slug, fieldId as string, period)),
     enabled: fieldId !== null,
+    // Keep showing the previous fact while the next loads, so the source pane (and the
+    // parsed PDF inside it) stays mounted when moving between rows.
+    placeholderData: keepPreviousData,
   })
 
 /** POST /cases/{case_id}/documents: multipart with the file and a JSON `meta` field. */

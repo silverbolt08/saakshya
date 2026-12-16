@@ -11,7 +11,7 @@ import { useCase } from '@/lib/caseContext'
 import { humanise, istDateTime, withUnit } from '@/lib/format'
 import { PROVENANCE } from '@/lib/provenance'
 import { useFact, useFacts } from '@/lib/queries'
-import type { Box, Fact, FactDetail, FactStatus, Gate } from '@/lib/types'
+import type { Box, Fact, FactDetail, FactStatus, Gate, ReviewState, Unit } from '@/lib/types'
 
 // pdf.js is large: load it with the first source page, not with the app.
 const PdfPane = lazy(() => import('@/components/PdfPane').then((m) => ({ default: m.PdfPane })))
@@ -30,11 +30,32 @@ export function citeLabel(docLabel: string | null, pageNo: number | null): strin
   return `${docLabel ?? 'Document'}${pageNo !== null ? ` p.${pageNo}` : ''}`
 }
 
+/** A value as text: the masked marker, the empty-state words, or the server's string with its
+ * unit word. A unit is never put around the masked marker. */
+function ValueNode({ value, unit, empty }: { value: string | null; unit: Unit; empty: string }) {
+  if (isMasked(value)) return <MaskedValue />
+  if (value === null) return <span className="text-slate italic">{empty}</span>
+  return <span>{withUnit(value, unit)}</span>
+}
+
 function ValueText({ fact }: { fact: Fact }) {
-  if (isMasked(fact.value)) return <MaskedValue />
-  if (fact.value === null)
-    return <span className="text-slate italic">{EMPTY_VALUE[fact.status] ?? 'No value'}</span>
-  return <span>{withUnit(fact.value, fact.unit)}</span>
+  return <ValueNode value={fact.value} unit={fact.unit} empty={EMPTY_VALUE[fact.status] ?? 'No value'} />
+}
+
+/** Where the shown value comes from. A reviewer's correction or conflict choice is not an
+ * extraction, so it gets its own neutral tag instead of the EXTRACTED blue. */
+const REVIEWED: Partial<Record<ReviewState, string>> = {
+  corrected: 'Reviewer-corrected',
+  conflict_resolved: 'Reviewer-resolved',
+}
+const REVIEWED_COLOUR = '#0E2A24'
+
+function valueTag(fact: Fact): { label: string; colour: string } | null {
+  if (fact.value === null || isMasked(fact.value)) return null
+  const reviewed = REVIEWED[fact.review_state]
+  return reviewed
+    ? { label: reviewed, colour: REVIEWED_COLOUR }
+    : { label: 'Extracted', colour: PROVENANCE.EXTRACTED }
 }
 
 function GateMarks({ gates }: { gates: Gate[] }) {
@@ -169,7 +190,7 @@ function FactsGrid({
                   <td className="px-2 py-2 whitespace-nowrap text-slate">{f.period ?? '—'}</td>
                   <td
                     className="px-2 py-2 break-words"
-                    style={f.value !== null && !isMasked(f.value) ? { color: PROVENANCE.EXTRACTED } : undefined}
+                    style={valueTag(f) ? { color: valueTag(f)?.colour } : undefined}
                   >
                     <span className="line-clamp-2">
                       <ValueText fact={f} />
@@ -215,6 +236,7 @@ function FactPanel({
   onSource: (s: Source) => void
 }) {
   const cite = fact.citation
+  const tag = valueTag(fact)
   return (
     <div className="min-h-0 overflow-y-auto border-r border-border px-5 py-4">
       <p className="font-mono text-[11px] text-slate">{fact.field_id}</p>
@@ -222,15 +244,15 @@ function FactPanel({
 
       <div
         className="mt-3 rounded-md border-l-4 bg-mist/60 px-3 py-2.5"
-        style={{ borderColor: fact.value !== null && !isMasked(fact.value) ? PROVENANCE.EXTRACTED : '#8DB5A5' }}
+        style={{ borderColor: tag?.colour ?? '#8DB5A5' }}
       >
-        <p className="text-[1.35rem] leading-tight font-semibold" style={{ color: PROVENANCE.EXTRACTED }}>
+        <p className="text-[1.35rem] leading-tight font-semibold" style={tag ? { color: tag.colour } : undefined}>
           <ValueText fact={fact} />
         </p>
         <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate">
-          {fact.value !== null && !isMasked(fact.value) && (
-            <span style={{ color: PROVENANCE.EXTRACTED }} className="font-medium">
-              Extracted
+          {tag && (
+            <span style={{ color: tag.colour }} className="font-medium">
+              {tag.label}
             </span>
           )}
           <StatusBadge status={fact.status} />
@@ -260,7 +282,7 @@ function FactPanel({
       )}
 
       <h3 className="mt-5 mb-2 text-sm font-semibold text-ink">Five-gate check</h3>
-      <GateBreakdown gates={fact.gates} gatesPassed={fact.gates_passed} />
+      <GateBreakdown gates={fact.gates} gatesPassed={fact.gates_passed} status={fact.status} />
 
       {cite && (
         <>
@@ -311,8 +333,11 @@ function FactPanel({
                       on ? 'bg-tint ring-saffron' : 'ring-border hover:bg-mist'
                     }`}
                   >
-                    <span style={{ color: PROVENANCE.EXTRACTED }} className="font-medium">
-                      {withUnit(a.value, fact.unit)}
+                    <span
+                      style={isMasked(a.value) ? undefined : { color: PROVENANCE.EXTRACTED }}
+                      className="font-medium"
+                    >
+                      <ValueNode value={a.value} unit={fact.unit} empty="No value" />
                     </span>
                     <span className="text-xs text-slate">
                       {a.page_no !== null ? `p.${a.page_no}` : 'no page'}
@@ -347,7 +372,9 @@ function FactPanel({
                       <span className="ml-1 text-[10px] text-jade">suggested</span>
                     )}
                   </td>
-                  <td className="py-1.5 pr-2 break-words">{c.value ?? <span className="text-slate">{humanise(c.status)}</span>}</td>
+                  <td className="py-1.5 pr-2 break-words">
+                    <ValueNode value={c.value} unit={fact.unit} empty={humanise(c.status)} />
+                  </td>
                   <td className="py-1.5 pr-2 text-slate">{c.page_no ?? '—'}</td>
                   <td className="py-1.5">
                     <GateMarks gates={c.gates} />
@@ -393,7 +420,12 @@ export function FieldsPage() {
   const period = params.has('period') ? params.get('period') : null
   const selected = field ? { field, period } : null
   const detail = useFact(kase.slug, field, period)
-  const [source, setSource] = useState<Source>({ kind: 'cited' })
+  // The alternative being viewed belongs to one selection; any other selection (a row click,
+  // back/forward, a link) shows the cited page again.
+  const selKey = `${field ?? ''}|${period ?? ''}`
+  const [picked, setPicked] = useState<{ key: string; source: Source }>({ key: '', source: { kind: 'cited' } })
+  const source: Source = picked.key === selKey ? picked.source : { kind: 'cited' }
+  const setSource = (s: Source) => setPicked({ key: selKey, source: s })
 
   function select(f: Fact) {
     const next = new URLSearchParams(params)
@@ -401,7 +433,6 @@ export function FieldsPage() {
     if (f.period === null) next.delete('period')
     else next.set('period', f.period)
     setParams(next, { replace: true })
-    setSource({ kind: 'cited' })
   }
 
   if (facts.isLoading) return <p className="p-6 text-sm text-slate">Loading fields…</p>

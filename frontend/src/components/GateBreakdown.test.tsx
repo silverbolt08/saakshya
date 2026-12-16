@@ -22,9 +22,16 @@ describe('GateBreakdown', () => {
     expect(within(rows[3]).getByText('no validator for this field')).toBeInTheDocument()
   })
 
-  it('states confidence as gates passed out of five', () => {
+  it('states confidence as gates passed out of five with the server status', () => {
+    render(<GateBreakdown gates={gates} gatesPassed={4} status="REVIEW" />)
+    const line = screen.getByText(/Confidence = gates passed \(4\/5\)/)
+    expect(line).toBeInTheDocument()
+    expect(line.querySelector('[data-status="REVIEW"]')).not.toBeNull()
+  })
+
+  it('does not derive a band of its own', () => {
     render(<GateBreakdown gates={gates} gatesPassed={4} />)
-    expect(screen.getByText(/Confidence = gates passed \(4\/5\)/)).toBeInTheDocument()
-    expect(screen.getByText('review')).toHaveAttribute('aria-current', 'true')
+    expect(screen.queryByText('review')).not.toBeInTheDocument()
+    expect(screen.queryByText('usable')).not.toBeInTheDocument()
   })
 })

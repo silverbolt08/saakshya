@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
-import { apiFetch, getToken, setOnUnauthorized, setToken } from './api'
+import { LOGIN_PATH, apiFetch, getToken, setOnUnauthorized, setToken } from './api'
 import type { LoginResponse, Permission, Role, User } from './types'
 
 /** Mirrors backend saakshya/auth.py ROLE_PERMISSIONS. It only hides controls; the server
@@ -70,7 +70,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const login = useCallback(async (username: string, password: string) => {
-    const res = await apiFetch<LoginResponse>('/auth/login', {
+    const res = await apiFetch<LoginResponse>(LOGIN_PATH, {
       method: 'POST',
       body: JSON.stringify({ username, password }),
     })

@@ -3,6 +3,7 @@
 
 const TOKEN_KEY = 'saakshya.token'
 export const API_PREFIX = '/api'
+export const LOGIN_PATH = '/auth/login'
 
 export class ApiError extends Error {
   readonly status: number
@@ -61,7 +62,8 @@ async function request(path: string, init: RequestInit = {}): Promise<Response> 
   } catch {
     body = null
   }
-  if (res.status === 401) {
+  // A failed sign-in is an answer for the login form, not an expired session.
+  if (res.status === 401 && path !== LOGIN_PATH) {
     setToken(null)
     onUnauthorized()
   }

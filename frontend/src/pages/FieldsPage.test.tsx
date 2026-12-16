@@ -1,4 +1,5 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
+import { useEffect } from 'react'
 import userEvent from '@testing-library/user-event'
 import { apiFetch } from '@/lib/api'
 import type { Fact, FactDetail, Gate } from '@/lib/types'
@@ -10,9 +11,13 @@ vi.mock('@/lib/api', async (orig) => ({
   apiFetch: vi.fn(),
 }))
 const pdfPane = vi.fn()
+const paneMounts = { n: 0 }
 vi.mock('@/components/PdfPane', () => ({
   PdfPane: (props: unknown) => {
     pdfPane(props)
+    useEffect(() => {
+      paneMounts.n += 1
+    }, [])
     return <div data-testid="pdf-pane" />
   },
 }))
@@ -30,9 +35,41 @@ const facts: Fact[] = [
   fact({}),
   fact({ field_id: 'fin.revenue', label: 'Revenue from operations', status: 'CONFLICT', value: null,
          gates: [], gates_passed: 0, citation: null }),
+  fact({ field_id: 'fin.revenue_ok', label: 'Revenue', value: '575.31' }),
+  fact({ field_id: 'fin.ebitda', label: 'EBITDA', value: '101.20', review_state: 'corrected', override_id: 4 }),
+  fact({ field_id: 'fin.net_worth', label: 'Net worth', status: 'CONFLICT', value: null, gates: [],
+         gates_passed: 0, citation: null }),
   fact({ field_id: 'offer.price_band_upper', label: 'Price band upper', category: 'offer',
          period: null, status: 'MISSING', value: null, gates: [], gates_passed: 0, citation: null }),
 ]
+const revenue: FactDetail = {
+  ...fact({ field_id: 'fin.revenue_ok', label: 'Revenue', value: '575.31' }),
+  citation: { document_id: 7, page_no: 330, doc_label: 'RHP', quote: 'Revenue from operations 5,753.10' },
+  page: { width_pt: 612, height_pt: 792 },
+  highlight: [{ x0: 70, y0: 200, x1: 320, y1: 212 }],
+  candidates: [],
+}
+const corrected: FactDetail = {
+  ...fact({ field_id: 'fin.ebitda', label: 'EBITDA', value: '101.20', review_state: 'corrected', override_id: 4 }),
+  page: { width_pt: 612, height_pt: 792 },
+  highlight: [],
+  candidates: [],
+}
+const masked: FactDetail = {
+  ...fact({
+    field_id: 'fin.net_worth', label: 'Net worth', status: 'CONFLICT', value: null, gates: [],
+    gates_passed: 0, citation: null,
+    alternatives: [
+      { value: 'Masked – DCM-only', document_id: 9, page_no: 2, rank: 4, candidate_id: 31, quote: null, highlight: [] },
+      { value: '410.00', document_id: 7, page_no: 340, rank: 1, candidate_id: 32, quote: 'x', highlight: [] },
+    ],
+  }),
+  page: null,
+  highlight: [],
+  candidates: [
+    { id: 31, extractor: 'rules', value: 'Masked – DCM-only', document_id: 9, page_no: 2, quote: null, status: 'found', gates: [] },
+  ],
+}
 const detail: FactDetail = {
   ...facts[0],
   page: { width_pt: 612, height_pt: 792, printed_page_no: '310' },
@@ -47,9 +84,13 @@ describe('FieldsPage', () => {
   beforeEach(() => {
     mocked.mockReset()
     pdfPane.mockReset()
+    paneMounts.n = 0
     mocked.mockImplementation(async (path: string) => {
       if (path === '/cases/tonbo/facts') return facts
       if (path === '/cases/tonbo/facts/fin.restated_pat?period=FY2026') return detail
+      if (path === '/cases/tonbo/facts/fin.revenue_ok?period=FY2026') return revenue
+      if (path === '/cases/tonbo/facts/fin.ebitda?period=FY2026') return corrected
+      if (path === '/cases/tonbo/facts/fin.net_worth?period=FY2026') return masked
       throw new Error(`unexpected ${path}`)
     })
   })
@@ -78,5 +119,36 @@ describe('FieldsPage', () => {
         boxes: detail.highlight,
       }),
     )
+  })
+
+  it('keeps the source pane mounted when moving to another row on the same document', async () => {
+    renderCaseTab(<FieldsPage />)
+    await userEvent.click(await screen.findByText('Restated PAT'))
+    await screen.findByTestId('pdf-pane')
+    await userEvent.click(screen.getByRole('button', { name: 'Revenue' }))
+    await waitFor(() =>
+      expect(pdfPane).toHaveBeenLastCalledWith(expect.objectContaining({ documentId: 7, pageNo: 330 })),
+    )
+    expect(paneMounts.n).toBe(1)
+  })
+
+  it('never puts a unit around a masked alternative or candidate value', async () => {
+    renderCaseTab(<FieldsPage />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Net worth' }))
+    const panel = await screen.findByRole('region', { name: /evidence/i })
+    await within(panel).findByText('Alternatives')
+    expect(within(panel).getAllByText('Masked – DCM-only').length).toBe(2)
+    expect(panel.textContent).not.toMatch(/₹ Masked/)
+    expect(within(panel).getByText('₹ 410.00 crore')).toBeInTheDocument()
+  })
+
+  it('tags a reviewer-corrected value as such, not as extracted', async () => {
+    renderCaseTab(<FieldsPage />)
+    await userEvent.click(await screen.findByRole('button', { name: 'EBITDA' }))
+    const panel = await screen.findByRole('region', { name: /evidence/i })
+    expect(await within(panel).findByText('Reviewer-corrected')).toBeInTheDocument()
+    expect(within(panel).queryByText('Extracted')).not.toBeInTheDocument()
+    const value = within(panel).getByText('₹ 101.20 crore')
+    expect(value.closest('[style*="color"]')?.getAttribute('style') ?? '').not.toMatch(/47, 94, 168|2F5EA8/i)
   })
 })

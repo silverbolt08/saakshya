@@ -9,6 +9,11 @@ export default defineConfig({
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },
+  build: {
+    // The only chunk over Vite's 500 kB default is react-pdf + pdf.js, which FieldsPage
+    // loads lazily on the first source page (the pdf.js worker is a separate asset).
+    chunkSizeWarningLimit: 800,
+  },
   server: {
     proxy: {
       '/api': {

@@ -45,6 +45,17 @@ describe('apiFetch', () => {
     expect(handler).toHaveBeenCalledTimes(1)
   })
 
+  it('does not call onUnauthorized for a failed login', async () => {
+    const handler = vi.fn()
+    setOnUnauthorized(handler)
+    fetchMock.mockResolvedValue(respond(401, { detail: 'invalid credentials' }))
+    await expect(apiFetch('/auth/login', { method: 'POST', body: '{}' })).rejects.toMatchObject({
+      status: 401,
+      detail: 'invalid credentials',
+    })
+    expect(handler).not.toHaveBeenCalled()
+  })
+
   it('throws an ApiError with the detail on 422', async () => {
     fetchMock.mockResolvedValue(respond(422, { detail: 'reason must not be blank' }))
     const err = (await apiFetch('/x', { method: 'POST' }).catch((e) => e)) as ApiError
