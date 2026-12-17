@@ -14,11 +14,15 @@ import type {
   Fact,
   FactDetail,
   MetricResult,
+  NewIpoMeta,
   NoteJson,
   OutputVersion,
   Override,
   OverrideIn,
+  PipelineRun,
+  PipelineStatus,
   PolicyReport,
+  ProviderStatus,
   Scorecard,
   Transition,
   VersionDiff,
@@ -46,6 +50,11 @@ export const qk = {
   exceptions: (slug: string) => ['cases', slug, 'exceptions'] as const,
   audit: (slug: string, offset: number, limit: number) => ['cases', slug, 'audit', offset, limit] as const,
   scorecard: ['eval', 'scorecard'] as const,
+  pipeline: {
+    providers: ['pipeline', 'providers'] as const,
+    industries: ['pipeline', 'industries'] as const,
+    run: (jobId: number) => ['pipeline', 'runs', jobId] as const,
+  },
 }
 
 const casePath = (slug: string) => `/cases/${encodeURIComponent(slug)}`
@@ -287,3 +296,52 @@ export function useAuditVerify(slug: string) {
 
 export const useScorecard = () =>
   useQuery({ queryKey: qk.scorecard, queryFn: () => apiFetch<Scorecard>('/eval/scorecard') })
+
+// --- New IPO pipeline ---------------------------------------------------------------------------
+
+export const useProviders = () =>
+  useQuery({ queryKey: qk.pipeline.providers, queryFn: () => apiFetch<ProviderStatus[]>('/pipeline/providers') })
+
+export const useBankIndustries = () =>
+  useQuery({
+    queryKey: qk.pipeline.industries,
+    queryFn: () => apiFetch<{ industries: string[] }>('/pipeline/bank-industries'),
+  })
+
+/** POST /pipeline/runs: the prospectus and the request as multipart, like a document upload. */
+export function useStartRun() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ file, meta }: { file: File; meta: NewIpoMeta }) => {
+      const form = new FormData()
+      form.append('rhp', file)
+      form.append('meta', JSON.stringify(meta))
+      return apiFetch<{ job_id: number; slug: string }>('/pipeline/runs', { method: 'POST', body: form })
+    },
+    onSuccess: () => client.invalidateQueries({ queryKey: qk.cases }),
+  })
+}
+
+const ACTIVE: PipelineStatus[] = ['queued', 'running']
+
+/** A run, polled every 2 s while it is queued or running. */
+export const usePipelineRun = (jobId: number) =>
+  useQuery({
+    queryKey: qk.pipeline.run(jobId),
+    queryFn: () => apiFetch<PipelineRun>(`/pipeline/runs/${jobId}`),
+    refetchInterval: (q) => (q.state.data && !ACTIVE.includes(q.state.data.status) ? false : 2000),
+  })
+
+function useRunAction(jobId: number, action: 'cancel' | 'retry') {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => apiFetch<PipelineRun>(`/pipeline/runs/${jobId}/${action}`, { method: 'POST' }),
+    onSuccess: (run) => {
+      client.setQueryData(qk.pipeline.run(jobId), run)
+      client.invalidateQueries({ queryKey: qk.cases })
+    },
+  })
+}
+
+export const useCancelRun = (jobId: number) => useRunAction(jobId, 'cancel')
+export const useRetryRun = (jobId: number) => useRunAction(jobId, 'retry')

@@ -496,3 +496,54 @@ export interface Dismissal {
   carried_from: number | null
   ts: string
 }
+
+// --- New IPO pipeline (/pipeline/*) -------------------------------------------------------------
+
+export type OfferStructure = 'fresh_only' | 'ofs_only' | 'fresh_and_ofs'
+export type ProviderName = 'ollama' | 'gemini'
+
+/** GET /pipeline/providers: which live models a run may use now. */
+export interface ProviderStatus {
+  name: ProviderName
+  available: boolean
+  reason: string | null
+}
+
+/** The `meta` JSON of POST /pipeline/runs. `bid` is a decimal string in ₹ crore. */
+export interface NewIpoMeta {
+  slug: string
+  issuer_name: string
+  issue_profile: IssueProfile
+  lifecycle_stage: LifecycleStage
+  as_of: string
+  offer_structure: OfferStructure
+  bank_industry: string
+  bid: string
+  provider: ProviderName
+}
+
+export type StageStatus = 'waiting' | 'running' | 'done' | 'failed' | 'cancelled'
+
+export interface PipelineStage {
+  name: string
+  status: StageStatus
+  started_at: string | null
+  finished_at: string | null
+  detail: string | null
+}
+
+/** GET /pipeline/runs/{id}. */
+export interface PipelineRun {
+  job_id: number
+  slug: string
+  issuer_name: string
+  provider: ProviderName
+  bid: string
+  status: PipelineStatus
+  stages: PipelineStage[]
+  created_by: string
+  created_at: string
+  updated_at: string
+  case_exists?: boolean
+  log?: Array<{ at: string; action: string; detail: string | null }>
+}

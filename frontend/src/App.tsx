@@ -9,8 +9,10 @@ import { DocumentsPage } from '@/pages/DocumentsPage'
 import { FieldsPage } from '@/pages/FieldsPage'
 import { LoginPage } from '@/pages/LoginPage'
 import { MetricsPage } from '@/pages/MetricsPage'
+import { NewIpoPage } from '@/pages/NewIpoPage'
 import { NotePage } from '@/pages/NotePage'
 import { OutputsPage } from '@/pages/OutputsPage'
+import { PipelineRunPage } from '@/pages/PipelineRunPage'
 import { PolicyPage } from '@/pages/PolicyPage'
 
 function RequireAuth() {
@@ -27,6 +29,8 @@ export default function App() {
       <Route path="/login" element={<LoginPage />} />
       <Route element={<RequireAuth />}>
         <Route path="/cases" element={<CasesPage />} />
+        <Route path="/cases/new" element={<NewIpoPage />} />
+        <Route path="/runs/:jobId" element={<PipelineRunPage />} />
         <Route path="/cases/:slug" element={<CaseLayout />}>
           <Route index element={<Navigate to="dashboard" replace />} />
           <Route path="dashboard" element={<DashboardPage />} />
