@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 
 from saakshya.access import dcm_metric_ids
 from saakshya.audit import verify_chain
+from saakshya.case_config import case_config_path
 from saakshya.eval.extraction import ExtractionScore, latest_finished_run, run_seconds
 from saakshya.groundtruth import GroundTruth
 from saakshya.models import (
@@ -485,7 +486,7 @@ def _cme_numbers(session: Session, settings: Settings, case: Case) -> set[Decima
     ).first()  # fmt: skip
     if doc is None:
         return set()
-    cfg = load_case_config(settings.data_dir / "cases" / case.slug / "analysis.yaml")
+    cfg = load_case_config(case_config_path(settings, case.slug))
     cme = read_cme(settings.storage_abs(doc.storage_path), issuer_label=cfg.cme_issuer_label,
                    bank_industry=cfg.bank_industry)  # fmt: skip
     nums = {

@@ -52,6 +52,7 @@ from saakshya.analyse.policy import (
     policy_thresholds,
 )
 from saakshya.audit import append_event
+from saakshya.case_config import case_config_path
 from saakshya.catalog import load_field_catalog
 from saakshya.db import utc_now
 from saakshya.domain import DocType
@@ -137,7 +138,7 @@ def _context(session: Session, settings: Settings, case: Case) -> _Context:
     catalog = load_field_catalog(cfg / "field_catalog.yaml", cfg / "rhp_sections.yaml")
     docs = list(session.scalars(select(Document).where(Document.case_id == case.id).order_by(Document.id)))
     cme_doc = next((d for d in docs if d.doc_type == DocType.cme_summary and d.duplicate_of is None), None)
-    case_cfg = load_case_config(case_dir / "analysis.yaml")
+    case_cfg = load_case_config(case_config_path(settings, case.slug))
     cme = None
     if cme_doc is not None:
         path = Path(settings.storage_abs(cme_doc.storage_path))
@@ -180,7 +181,7 @@ def inputs_fingerprint(ctx: _Context) -> dict:
         "policy_rules_sha256": _sha(cfg / "policy_rules.yaml"),
         "policy_signed_off": ctx.rules.signed_off_by is not None,
         "metrics_sha256": _sha(cfg / "metrics.yaml"),
-        "analysis_cfg_sha256": _sha(ctx.settings.data_dir / "cases" / ctx.case.slug / "analysis.yaml"),
+        "analysis_cfg_sha256": _sha(case_config_path(ctx.settings, ctx.case.slug)),
     }  # fmt: skip
 
 
