@@ -1,4 +1,6 @@
 import type { Gate, GateResult } from '@/lib/types'
+import { SegmentBar } from './SegmentBar'
+import type { Segment } from './SegmentBar'
 import { StatusBadge } from './StatusBadge'
 
 /** Short names of the five gates (spec §0 A2). */
@@ -14,6 +16,15 @@ const MARK: Record<GateResult, { glyph: string; cls: string; label: string }> = 
   pass: { glyph: '✓', cls: 'bg-jade text-white', label: 'passed' },
   fail: { glyph: '✗', cls: 'bg-vermilion text-white', label: 'failed' },
   'n/a': { glyph: 'n/a', cls: 'bg-mist text-slate ring-1 ring-inset ring-slate/25', label: 'does not apply' },
+}
+
+/** The five gates in order as bar segments; a gate not run shows as "does not apply". */
+export function gateSegments(gates: Gate[]): Segment[] {
+  const byNo = new Map(gates.map((g) => [g.gate, g.result]))
+  return [1, 2, 3, 4, 5].map((n) => {
+    const r = byNo.get(n)
+    return r === 'pass' ? 'pass' : r === 'fail' ? 'fail' : 'na'
+  })
 }
 
 /** A gate that cannot apply counts as passed (spec §0 A2), as in verify/score.py. */
@@ -34,6 +45,10 @@ export function GateBreakdown({ gates, gatesPassed, status }: Props) {
   const k = gatesPassed ?? countPassed(gates)
   return (
     <div>
+      <div className="mb-2 flex items-center gap-3">
+        <SegmentBar segments={gateSegments(gates)} />
+        <span className="figure text-xs text-slate">{k}/5</span>
+      </div>
       <ol className="divide-y divide-border rounded-md border border-border bg-white">
         {[1, 2, 3, 4, 5].map((n) => {
           const g = byNo.get(n)

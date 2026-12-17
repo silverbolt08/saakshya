@@ -1,3 +1,4 @@
+import { FileText } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Document, Page, pdfjs } from 'react-pdf'
 import { API_PREFIX, getToken, onUnauthorized, setToken } from '@/lib/api'
@@ -52,6 +53,10 @@ function useContainerWidth(fixed?: number) {
   return { ref, width: fixed ?? measured }
 }
 
+function prefersReducedMotion(): boolean {
+  return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
 /** One page of a source document with the cited words marked in saffron. */
 export function PdfPane({ documentId, pageNo, page, boxes, width }: PdfPaneProps) {
   const file = usePdfSource(documentId)
@@ -68,10 +73,28 @@ export function PdfPane({ documentId, pageNo, page, boxes, width }: PdfPaneProps
   useEffect(() => {
     if (rendered) firstMark.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
   }, [rendered, boxes])
+  const calm = prefersReducedMotion()
 
   const height = w && geom ? (geom.height_pt / geom.width_pt) * w : 0
   return (
     <div ref={ref} className="w-full">
+      <div className="sticky top-0 z-10 mb-2 flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => firstMark.current?.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' })}
+          disabled={boxes.length === 0}
+          className="inline-flex items-center gap-1.5 rounded-full bg-ink px-3 py-1 text-xs text-white shadow-card disabled:opacity-70"
+          title={boxes.length ? 'Scroll to the highlighted line' : undefined}
+        >
+          <FileText aria-hidden className="size-3.5 text-saffron" />
+          <span className="figure">p. {pageNo}</span>
+        </button>
+        {boxes.length > 0 && (
+          <span className="rounded-full bg-white/90 px-2.5 py-0.5 text-[11px] text-slate shadow-card">
+            {boxes.length === 1 ? '1 highlighted line' : `${boxes.length} highlighted lines`}
+          </span>
+        )}
+      </div>
       {!w ? (
         <div
           className="flex items-center justify-center rounded-sm bg-white/70 text-sm text-slate"
@@ -124,6 +147,7 @@ export function PdfPane({ documentId, pageNo, page, boxes, width }: PdfPaneProps
                     ref={i === 0 ? firstMark : undefined}
                     className="evidence-mark"
                     data-testid="evidence-mark"
+                    data-pulse={i === 0 && !calm ? 'true' : undefined}
                     style={{ left: r.left - 2, top: r.top - 1, width: r.width + 4, height: r.height + 2 }}
                   />
                 )

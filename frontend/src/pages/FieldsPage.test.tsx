@@ -209,4 +209,24 @@ describe('FieldsPage', () => {
     release(revenue)
     await waitFor(() => expect(panel).toHaveAttribute('aria-busy', 'false'))
   })
+
+  it('shows the value as a figure in the extracted colour with its tag', async () => {
+    renderCaseTab(<FieldsPage />)
+    await userEvent.click(await screen.findByText('Restated PAT'))
+    const panel = await screen.findByRole('region', { name: /evidence/i })
+    const values = await within(panel).findAllByText('₹ 92.41 crore')
+    const fig = values.map((v) => v.closest('.figure')).find((f) => f !== null) as HTMLElement
+    expect(fig).toBeTruthy()
+    expect(fig.className).toMatch(/text-extracted/)
+    expect(within(panel).getByText('Extracted')).toBeInTheDocument()
+    const bars = within(panel).getAllByRole('img', { name: '5 of 5 gates passed, 0 failed, 0 not applicable' })
+    const list = within(panel).getByText('Gate 1').closest('ol') as HTMLElement
+    expect(bars[0].compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('puts a mini gate bar on each list row', async () => {
+    renderCaseTab(<FieldsPage />)
+    const row = (await screen.findByText('Restated PAT')).closest('tr') as HTMLElement
+    expect(within(row).getByRole('img', { name: /5 of 5 gates passed/ })).toBeInTheDocument()
+  })
 })

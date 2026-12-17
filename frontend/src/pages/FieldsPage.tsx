@@ -4,7 +4,8 @@ import { useSearchParams } from 'react-router-dom'
 import { CommentThread } from '@/components/CommentThread'
 import { CorrectionDialog } from '@/components/CorrectionDialog'
 import type { CorrectionMode } from '@/components/CorrectionDialog'
-import { GateBreakdown } from '@/components/GateBreakdown'
+import { GateBreakdown, gateSegments } from '@/components/GateBreakdown'
+import { SegmentBar } from '@/components/SegmentBar'
 import { isMasked } from '@/components/MaskedValue'
 import { StatusBadge } from '@/components/StatusBadge'
 import { ValueNode } from '@/components/ValueNode'
@@ -43,31 +44,17 @@ const REVIEWED: Partial<Record<ReviewState, string>> = {
 }
 const REVIEWED_COLOUR = '#0E2A24'
 
-function valueTag(fact: Fact): { label: string; colour: string } | null {
+function valueTag(fact: Fact): { label: string; colour: string; cls: string } | null {
   if (fact.value === null || isMasked(fact.value)) return null
   const reviewed = REVIEWED[fact.review_state]
   return reviewed
-    ? { label: reviewed, colour: REVIEWED_COLOUR }
-    : { label: 'Extracted', colour: PROVENANCE.EXTRACTED }
+    ? { label: reviewed, colour: REVIEWED_COLOUR, cls: 'text-ink' }
+    : { label: 'Extracted', colour: PROVENANCE.EXTRACTED, cls: 'text-extracted' }
 }
 
 function GateMarks({ gates }: { gates: Gate[] }) {
   if (gates.length === 0) return <span className="text-slate">—</span>
-  return (
-    <span className="inline-flex gap-0.5" aria-label="Gate results">
-      {[...gates]
-        .sort((a, b) => a.gate - b.gate)
-        .map((g) => (
-          <span
-            key={g.gate}
-            title={`Gate ${g.gate}: ${g.result}`}
-            className={`inline-block h-3 w-2 rounded-[1px] ${
-              g.result === 'pass' ? 'bg-jade' : g.result === 'fail' ? 'bg-vermilion' : 'bg-sage/50'
-            }`}
-          />
-        ))}
-    </span>
-  )
+  return <SegmentBar segments={gateSegments(gates)} />
 }
 
 type Source =
@@ -98,7 +85,7 @@ function FactsGrid({
   )
 
   return (
-    <div className="flex min-h-0 flex-col border-r border-border">
+    <div className="flex min-h-0 flex-col border-r border-border bg-white">
       <div className="grid grid-cols-[auto_auto_1fr] items-end gap-2 border-b border-border bg-mist/60 px-4 py-3">
         <div className="grid gap-1">
           <Label htmlFor="f-status" className="text-xs text-slate">
@@ -258,26 +245,23 @@ function FactPanel({
   const cite = fact.citation
   const tag = valueTag(fact)
   return (
-    <div className="min-h-0 overflow-y-auto border-r border-border px-5 py-4">
+    <div className="min-h-0 overflow-y-auto border-r border-border bg-mist/60 px-5 py-4">
       <p className="font-mono text-[11px] text-slate">{fact.field_id}</p>
-      <h2 className="font-heading text-xl leading-snug text-ink">{fact.label}</h2>
+      <h2 className="font-heading text-[1.35rem] leading-snug text-ink">{fact.label}</h2>
 
-      <div
-        className="mt-3 rounded-md border-l-4 bg-mist/60 px-3 py-2.5"
-        style={{ borderColor: tag?.colour ?? '#8DB5A5' }}
-      >
-        <p className="text-[1.35rem] leading-tight font-semibold" style={tag ? { color: tag.colour } : undefined}>
-          <ValueText fact={fact} />
-        </p>
-        <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate">
-          {tag && (
-            <span style={{ color: tag.colour }} className="font-medium">
-              {tag.label}
-            </span>
-          )}
-          <StatusBadge status={fact.status} />
-          {fact.review_state !== 'extracted' && <StatusBadge status={fact.review_state} />}
-        </p>
+      <div className="mt-3 overflow-hidden rounded-xl bg-white shadow-card">
+        <div className="h-1" style={{ background: tag?.colour ?? '#8DB5A5' }} aria-hidden />
+        <div className="px-4 pt-3 pb-3.5">
+          <p className={`figure font-heading text-[1.9rem] leading-tight ${tag?.cls ?? 'text-slate'}`}>
+            <ValueText fact={fact} />
+          </p>
+          <p className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-slate">
+            {tag && <span className={`font-medium ${tag.cls}`}>{tag.label}</span>}
+            {fact.period && <span className="figure">{fact.period}</span>}
+            <StatusBadge status={fact.status} />
+            {fact.review_state !== 'extracted' && <StatusBadge status={fact.review_state} />}
+          </p>
+        </div>
       </div>
 
       {onAction && <ReviewActions fact={fact} onAction={onAction} />}
@@ -308,12 +292,12 @@ function FactPanel({
         </ul>
       )}
 
-      <h3 className="mt-5 mb-2 text-sm font-semibold text-ink">Five-gate check</h3>
+      <h3 className="mt-5 mb-2 font-heading text-[1rem] text-ink">Five-gate check</h3>
       <GateBreakdown gates={fact.gates} gatesPassed={fact.gates_passed} status={fact.status} />
 
       {cite && (
         <>
-          <h3 className="mt-5 mb-2 text-sm font-semibold text-ink">Source</h3>
+          <h3 className="mt-5 mb-2 font-heading text-[1rem] text-ink">Source</h3>
           <button
             type="button"
             onClick={() => onSource({ kind: 'cited' })}
@@ -517,7 +501,7 @@ export function FieldsPage() {
                 saved={savedKey === selKey}
                 onAction={can('review') && !detail.isPlaceholderData ? setAction : undefined}
               />
-              <div className="min-h-0 overflow-y-auto bg-mist/50 p-4 [scrollbar-gutter:stable]">
+              <div className="min-h-0 overflow-y-auto bg-[#DCE5E0] p-4 [scrollbar-gutter:stable]">
                 <Suspense fallback={<div className="h-96 animate-pulse rounded-sm bg-mist" />}>
                   <SourcePane fact={detail.data} source={source} />
                 </Suspense>
