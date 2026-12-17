@@ -192,3 +192,17 @@ def test_a_case_without_an_answer_key_is_scored_as_info(session, factory, cfg, r
     items = {i["id"]: i for i in card["cases"]["acme"]["items"]}
     assert items["extraction"]["status"] == "info"
     assert items["extraction"]["value"] == "no answer key"
+
+
+def test_a_fetched_prospectus_keeps_its_link(cfg, factory, rhp):
+    source = {"requested_url": "https://www.sebi.gov.in/x", "final_url": "https://www.sebi.gov.in/x.pdf",
+              "bytes": 10, "sha256": "ab" * 32, "fetched_at": "2026-12-18T00:00:00+00:00"}  # fmt: skip
+    with factory() as s:
+        job = create_job(s, cfg, _req(), rhp, "asha.analyst", rhp_source=source)
+        jid = job.id
+    run_job(factory, cfg, jid, provider=FakeProvider(_empty))
+    with factory() as s:
+        doc = s.scalars(select(Document).where(Document.doc_type == "rhp")).one()
+        assert doc.source_url == "https://www.sebi.gov.in/x.pdf"
+        created = s.scalars(select(AuditEvent).where(AuditEvent.action == "pipeline.job_created")).one()
+        assert "https://www.sebi.gov.in/x.pdf" in created.after_json

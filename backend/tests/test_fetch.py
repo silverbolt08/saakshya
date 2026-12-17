@@ -32,6 +32,10 @@ def fetch(url, routes, tmp_path, resolver=public, **kw):
     return fetch_pdf(url, tmp_path, allowlist=ALLOW, resolver=resolver, transport=serve(routes), **kw)
 
 
+def test_a_missing_allowlist_allows_nothing(tmp_path):
+    assert load_allowlist(tmp_path) == []
+
+
 def test_repo_allowlist_loads():
     hosts = load_allowlist(REPO_ROOT / "config")
     assert "sebi.gov.in" in hosts and "web.archive.org" in hosts

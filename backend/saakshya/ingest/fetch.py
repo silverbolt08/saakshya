@@ -45,7 +45,11 @@ class FetchedFile:
 
 
 def load_allowlist(config_dir: Path) -> list[str]:
-    with open(config_dir / "fetch_allowlist.yaml", encoding="utf-8") as f:
+    """The allowed hosts; a missing file allows nothing (every link is refused)."""
+    path = config_dir / "fetch_allowlist.yaml"
+    if not path.is_file():
+        return []
+    with open(path, encoding="utf-8") as f:
         data = yaml.safe_load(f) or {}
     return [str(h).strip().lower().rstrip(".") for h in data.get("hosts", []) if str(h).strip()]
 

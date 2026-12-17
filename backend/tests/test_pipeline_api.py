@@ -146,3 +146,58 @@ def test_startup_marks_a_running_job_interrupted(settings, pdf):
         s.commit()
     with TestClient(create_app(settings)) as c, c.app.state.session_factory() as s:
         assert s.scalar(select(PipelineJob.status)) == "interrupted"
+
+
+# --- Starting from a prospectus link (the server fetches it; no real network) ---------------------
+
+RHP_URL = "https://www.sebi.gov.in/sebi_data/attachdocs/dec-2026/1796211671274.pdf"
+
+
+@pytest.fixture
+def linked(client, pdf, settings):
+    import shutil
+
+    import httpx
+
+    settings.config_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy(Path(__file__).resolve().parents[2] / "config" / "fetch_allowlist.yaml", settings.config_dir)
+
+    def handler(request):
+        if str(request.url) == RHP_URL:
+            return httpx.Response(200, content=pdf.read_bytes())
+        return httpx.Response(404)
+    client.app.state.fetch_resolver = lambda host: ["93.184.216.34"]
+    client.app.state.fetch_transport = httpx.MockTransport(handler)
+    return client
+
+
+def _post_url(client, url, meta=None):
+    return client.post("/pipeline/runs", data={"meta": json.dumps(meta or META), "rhp_url": url})
+
+
+def test_a_run_can_start_from_a_prospectus_link(linked, pdf, settings):
+    login(linked, "asha.analyst")
+    r = _post_url(linked, RHP_URL)
+    assert r.status_code == 201, r.text
+    folder = settings.storage_dir / "cases" / "acme"
+    assert (folder / "rhp.pdf").read_bytes() == pdf.read_bytes()
+    source = json.loads((folder / "rhp_source.json").read_text(encoding="utf-8"))
+    assert source["final_url"] == RHP_URL and source["sha256"]
+    log = linked.get(f"/pipeline/runs/{r.json()['job_id']}").json()["log"]
+    assert any(e["action"] == "pipeline.job_created" for e in log)
+
+
+def test_a_link_off_the_allowlist_is_refused_and_nothing_written(linked, settings):
+    login(linked, "asha.analyst")
+    r = _post_url(linked, "https://example.com/rhp.pdf")
+    assert r.status_code == 422 and "allowlist" in r.text
+    assert not (settings.storage_dir / "cases" / "acme").exists()
+
+
+def test_give_a_file_or_a_link_not_both_or_neither(linked, pdf):
+    login(linked, "asha.analyst")
+    both = linked.post("/pipeline/runs", data={"meta": json.dumps(META), "rhp_url": RHP_URL},
+                       files={"rhp": ("rhp.pdf", pdf.read_bytes(), "application/pdf")})  # fmt: skip
+    assert both.status_code == 422 and "either" in both.text
+    neither = linked.post("/pipeline/runs", data={"meta": json.dumps(META)})
+    assert neither.status_code == 422 and "either" in neither.text

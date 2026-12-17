@@ -72,7 +72,9 @@ analyse at your bid, write the outputs, score. Progress shows stage by stage; it
 pulled (Docker reaches it at `host.docker.internal:11434`; set `SAAKSHYA_OLLAMA_HOST` to change
 it), or a Gemini key in `SAAKSHYA_GEMINI_API_KEY` (only the public prospectus is ever sent to
 Gemini). A new case gets the same synthetic bank policy and exposure data as the demo cases,
-and has no answer key, so its accuracy row reads "no answer key".
+and has no answer key, so its accuracy row reads "no answer key". Instead of uploading the
+prospectus you can paste a link to it; the server fetches it under the same guardrails as
+"Add from a link" below (SEBI works; the exchanges usually refuse automated downloads).
 
 ### Add a public document from a link
 

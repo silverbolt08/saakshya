@@ -20,6 +20,8 @@ from sqlalchemy.orm import Session
 from saakshya.api.app import get_session
 from saakshya.auth import CurrentUser, require
 from saakshya.db import iso_utc
+from saakshya.ingest.fetch import FetchError, fetch_pdf, load_allowlist
+from saakshya.ingest.registry import sha256_file
 from saakshya.models import AuditEvent, Case, PipelineJob
 from saakshya.pipeline.new_ipo import (
     JobConflict,
@@ -121,34 +123,53 @@ def list_runs(session: Session = Depends(get_session)) -> list[dict]:
 @router.post("/pipeline/runs", status_code=201)
 def start_run(
     request: Request,
-    rhp: UploadFile = File(...),
     meta: str = Form(...),
+    rhp: UploadFile | None = File(None),
+    rhp_url: str | None = Form(None, max_length=2000),
     user: CurrentUser = Depends(require("run")),
     session: Session = Depends(get_session),
 ) -> dict:
+    """Start a run from an uploaded prospectus (`rhp`) or a link the server fetches (`rhp_url`,
+    allowlisted hosts only, see saakshya.ingest.fetch)."""
     settings: Settings = request.app.state.settings
     try:
         req = NewIpoRequest.model_validate(json.loads(meta))
     except (json.JSONDecodeError, ValidationError) as exc:
         raise HTTPException(422, f"Invalid request: {exc}") from None
+    url = (rhp_url or "").strip() or None
+    if (rhp is None) == (url is None):
+        raise HTTPException(422, "give either the prospectus file or a link to it")
     status = {p["name"]: p for p in provider_status(settings)}[req.provider]
     if not status["available"]:
         raise HTTPException(422, f"{req.provider} cannot be used: {status['reason']}")
-    session.commit()  # no read snapshot held across the upload
+    session.commit()  # no read snapshot held across the upload or fetch
     with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "rhp.pdf"
-        size = 0
-        with open(path, "wb") as out:
-            while chunk := rhp.file.read(1024 * 1024):
-                size += len(chunk)
-                if size > MAX_UPLOAD_BYTES:
-                    raise HTTPException(422, "the prospectus is larger than 100 MB")
-                out.write(chunk)
-        with open(path, "rb") as f:
-            if size == 0 or f.read(5) != b"%PDF-":
-                raise HTTPException(422, "the uploaded file is not a PDF")
+        source = None
+        if url is not None:
+            kwargs = {k: v for k, v in (("resolver", getattr(request.app.state, "fetch_resolver", None)),
+                                        ("transport", getattr(request.app.state, "fetch_transport", None)))
+                      if v is not None}  # fmt: skip
+            try:
+                got = fetch_pdf(url, Path(tmp), allowlist=load_allowlist(settings.config_dir), **kwargs)
+            except FetchError as exc:
+                raise HTTPException(422, str(exc)) from None
+            path = got.path
+            source = {"requested_url": got.requested_url, "final_url": got.final_url, "bytes": got.size,
+                      "sha256": sha256_file(path), "fetched_at": got.fetched_at.isoformat()}  # fmt: skip
+        else:
+            path = Path(tmp) / "rhp.pdf"
+            size = 0
+            with open(path, "wb") as out:
+                while chunk := rhp.file.read(1024 * 1024):
+                    size += len(chunk)
+                    if size > MAX_UPLOAD_BYTES:
+                        raise HTTPException(422, "the prospectus is larger than 100 MB")
+                    out.write(chunk)
+            with open(path, "rb") as f:
+                if size == 0 or f.read(5) != b"%PDF-":
+                    raise HTTPException(422, "the uploaded file is not a PDF")
         try:
-            job = create_job(session, settings, req, path, user.username)
+            job = create_job(session, settings, req, path, user.username, rhp_source=source)
         except JobConflict as exc:
             raise HTTPException(409, str(exc)) from None
     _start(request.app, job.id)

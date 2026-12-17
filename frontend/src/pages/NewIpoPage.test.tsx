@@ -123,4 +123,22 @@ describe('NewIpoPage', () => {
       expect(screen.getByRole('alert')).toHaveTextContent("a case called 'acme-widgets-ltd' already exists"),
     )
   })
+
+  it('can start from a link instead of a file', async () => {
+    let sent: FormData | null = null
+    mockApi(UP, (init) => {
+      sent = init?.body as FormData
+      return { job_id: 9, slug: 'acme-widgets-ltd' }
+    })
+    renderAs('analyst')
+    await screen.findByLabelText('Ollama (local)')
+    await userEvent.type(screen.getByLabelText('…or a link to it'), 'https://www.sebi.gov.in/sebi_data/attachdocs/dec-2026/1.pdf')
+    await userEvent.type(screen.getByLabelText('Issuer name'), 'Acme Widgets Ltd')
+    await userEvent.selectOptions(await screen.findByLabelText('Bank industry'), 'Energy')
+    await userEvent.click(screen.getByRole('button', { name: 'Start the pipeline' }))
+    expect(await screen.findByText('run page')).toBeInTheDocument()
+    const form = sent as unknown as FormData
+    expect(form.get('rhp')).toBeNull()
+    expect(form.get('rhp_url')).toBe('https://www.sebi.gov.in/sebi_data/attachdocs/dec-2026/1.pdf')
+  })
 })

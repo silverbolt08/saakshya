@@ -86,6 +86,7 @@ export function NewIpoPage() {
   const industries = useBankIndustries()
   const start = useStartRun()
   const [file, setFile] = useState<File | null>(null)
+  const [link, setLink] = useState('')
   const [dragging, setDragging] = useState(false)
   const [name, setName] = useState('')
   const [slug, setSlug] = useState('')
@@ -117,12 +118,16 @@ export function NewIpoPage() {
   const provider = chosen && available.some((p) => p.name === chosen) ? chosen : (available[0]?.name ?? null)
   const effectiveSlug = slugEdited ? slug : suggestSlug(name)
   const bidOk = BID_PATTERN.test(bid.trim()) && !/^0+(\.0+)?$/.test(bid.trim())
+  const linkOk = /^https:\/\/\S+$/.test(link.trim())
   const ready =
-    file !== null && name.trim() !== '' && SLUG_RE.test(effectiveSlug) && industry !== '' && bidOk &&
+    (file !== null || linkOk) && name.trim() !== '' && SLUG_RE.test(effectiveSlug) && industry !== '' && bidOk &&
     asOf !== '' && provider !== null && !start.isPending
 
   function take(f: File | undefined) {
-    if (f) setFile(f)
+    if (f) {
+      setFile(f)
+      setLink('')
+    }
   }
   function drop(e: DragEvent) {
     e.preventDefault()
@@ -131,10 +136,10 @@ export function NewIpoPage() {
   }
   function submit(e: FormEvent) {
     e.preventDefault()
-    if (!ready || !file || !provider) return
+    if (!ready || !provider) return
     start.mutate(
       {
-        file,
+        ...(file ? { file } : { url: link.trim() }),
         meta: {
           slug: effectiveSlug, issuer_name: name.trim(), issue_profile: profile, lifecycle_stage: stage,
           as_of: `${asOf}:00+05:30`, offer_structure: offer, bank_industry: industry, bid: bid.trim(),
@@ -182,6 +187,24 @@ export function NewIpoPage() {
               onChange={(e) => take(e.target.files?.[0])}
             />
           </label>
+
+          <Field
+            id="rhp-link"
+            label="…or a link to it"
+            hint="The server fetches it from SEBI, BSE, NSE or another allowlisted site. SEBI works best; the exchanges often refuse automated downloads."
+          >
+            <Input
+              id="rhp-link"
+              type="url"
+              inputMode="url"
+              placeholder="https://www.sebi.gov.in/sebi_data/attachdocs/…/….pdf"
+              value={link}
+              onChange={(e) => {
+                setLink(e.target.value)
+                if (e.target.value.trim()) setFile(null)
+              }}
+            />
+          </Field>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <Field id="issuer" label="Issuer name">
@@ -286,7 +309,7 @@ export function NewIpoPage() {
           )}
           <div className="flex flex-wrap items-center gap-4">
             <Button type="submit" disabled={!ready} className="h-10 px-5">
-              {start.isPending ? 'Uploading…' : 'Start the pipeline'}
+              {start.isPending ? (file ? 'Uploading…' : 'Fetching the prospectus…') : 'Start the pipeline'}
             </Button>
             {available.length === 0 && !providers.isLoading && (
               <span className="text-xs text-vermilion">No model is available; start Ollama or set a Gemini key.</span>

@@ -309,13 +309,14 @@ export const useBankIndustries = () =>
     queryFn: () => apiFetch<{ industries: string[] }>('/pipeline/bank-industries'),
   })
 
-/** POST /pipeline/runs: the prospectus and the request as multipart, like a document upload. */
+/** POST /pipeline/runs: the prospectus (a file, or a link the server fetches) and the request. */
 export function useStartRun() {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: ({ file, meta }: { file: File; meta: NewIpoMeta }) => {
+    mutationFn: ({ file, url, meta }: { file?: File; url?: string; meta: NewIpoMeta }) => {
       const form = new FormData()
-      form.append('rhp', file)
+      if (file) form.append('rhp', file)
+      if (url) form.append('rhp_url', url)
       form.append('meta', JSON.stringify(meta))
       return apiFetch<{ job_id: number; slug: string }>('/pipeline/runs', { method: 'POST', body: form })
     },

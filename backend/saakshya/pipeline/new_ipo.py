@@ -113,9 +113,14 @@ def _label(issuer_name: str) -> str:
 
 
 def create_job(
-    session: Session, settings: Settings, req: NewIpoRequest, rhp_path: Path, actor: str
+    session: Session, settings: Settings, req: NewIpoRequest, rhp_path: Path, actor: str,
+    *, rhp_source: dict | None = None,
 ) -> PipelineJob:
-    """Check, then write the case's files and a queued job. Raises JobConflict (nothing written)."""
+    """Check, then write the case's files and a queued job. Raises JobConflict (nothing written).
+
+    `rhp_source` describes a prospectus the server fetched by link (requested_url, final_url,
+    bytes, sha256, fetched_at); it is kept beside the case files and in the audit event, and the
+    registered prospectus records final_url as its source."""
     running = session.scalar(select(PipelineJob).where(PipelineJob.status.in_(ACTIVE)))
     if running is not None:
         raise JobConflict(f"a pipeline run is in progress for {running.case_slug}")
@@ -136,6 +141,8 @@ def create_job(
     shutil.copyfile(rhp_path, folder / "rhp.pdf")
     save_deterministic(build(label), folder / "cme_summary.xlsx")
     (folder / "request.json").write_text(req.model_dump_json(indent=2), encoding="utf-8")
+    if rhp_source is not None:
+        (folder / "rhp_source.json").write_text(json.dumps(rhp_source, indent=2), encoding="utf-8")
 
     job = PipelineJob(
         case_slug=req.slug, issuer_name=req.issuer_name, provider=req.provider, bid=req.bid, status="queued",
@@ -145,7 +152,8 @@ def create_job(
     session.flush()
     append_event(session, case_id=None, actor=actor, action="pipeline.job_created",
                  entity_type="pipeline_job", entity_id=job.id,
-                 after={"slug": req.slug, "provider": req.provider, "bid": req.bid})  # fmt: skip
+                 after={"slug": req.slug, "provider": req.provider, "bid": req.bid,
+                        **({"rhp_source": rhp_source} if rhp_source else {})})  # fmt: skip
     session.commit()
     return job
 
@@ -319,10 +327,12 @@ def _stage_register(session: Session, settings: Settings, job, book, provider) -
         session.flush()
     have = {d.doc_type for d in session.scalars(select(Document).where(Document.case_id == case.id))}
     folder = case_storage_dir(settings, job.case_slug)
+    source = folder / "rhp_source.json"
+    rhp_url = json.loads(source.read_text(encoding="utf-8"))["final_url"] if source.is_file() else None
     files = [
         (DocType.rhp, folder / "rhp.pdf",
          DocumentMeta(doc_type=DocType.rhp, source_owner=req.issuer_name,
-                      confidentiality=Confidentiality.public)),
+                      confidentiality=Confidentiality.public, source_url=rhp_url)),
         (DocType.investment_policy, settings.data_dir / BANK_POLICY,
          DocumentMeta(doc_type=DocType.investment_policy, source_owner="Bank (synthetic)",
                       confidentiality=Confidentiality.confidential, is_synthetic=True)),
