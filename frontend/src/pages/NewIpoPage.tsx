@@ -9,11 +9,11 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { ApiError } from '@/lib/api'
+import { BID_PATTERN } from '@/lib/format'
 import { useAuth } from '@/lib/auth'
 import { STAGE_LABELS } from '@/lib/pipeline'
 import { useBankIndustries, useProviders, useStartRun } from '@/lib/queries'
 import type { IssueProfile, LifecycleStage, OfferStructure, ProviderName } from '@/lib/types'
-import { BID_PATTERN } from './PolicyPage'
 
 const SLUG_RE = /^[a-z0-9-]{3,40}$/
 

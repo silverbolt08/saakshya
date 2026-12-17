@@ -10,11 +10,10 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea'
 import { useAuth } from '@/lib/auth'
 import { useCase } from '@/lib/caseContext'
-import { istDateTime } from '@/lib/format'
+import { istDateTime, BID_PATTERN } from '@/lib/format'
 import { latestVersion, useDiff, useOutputs, useRegenerate, useTransition, useTransitions } from '@/lib/queries'
 import type { TransitionAction } from '@/lib/queries'
 import type { OutputVersion } from '@/lib/types'
-import { BID_PATTERN } from './PolicyPage'
 
 function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e)

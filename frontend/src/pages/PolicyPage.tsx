@@ -7,13 +7,13 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { ApiError } from '@/lib/api'
+import { BID_PATTERN } from '@/lib/format'
 import { useAuth } from '@/lib/auth'
 import { useCase } from '@/lib/caseContext'
 import { usePolicy, useWhatIf } from '@/lib/queries'
 import type { PolicyReport, RuleResult } from '@/lib/types'
 
 /** A bid in ₹ crore as the server accepts it: up to 6 digits and 2 decimals. */
-export const BID_PATTERN = /^\d{1,6}(\.\d{1,2})?$/
 
 const COMPARATOR: Record<string, string> = {
   '<=': '≤',

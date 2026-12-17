@@ -213,3 +213,60 @@ def test_a_fetched_prospectus_keeps_its_link(cfg, factory, rhp):
         assert doc.source_url == "https://www.sebi.gov.in/x.pdf"
         created = s.scalars(select(AuditEvent).where(AuditEvent.action == "pipeline.job_created")).one()
         assert "https://www.sebi.gov.in/x.pdf" in created.after_json
+
+
+def test_a_slug_with_an_earlier_job_conflicts(session, cfg, rhp, factory):
+    """A run that failed before registering leaves files but no case row; a new run with the same
+    slug must not overwrite them (retry the old job instead)."""
+    job = create_job(session, cfg, _req(), rhp, "asha.analyst")
+    with factory() as s:
+        s.get(PipelineJob, job.id).status = "failed"
+        s.commit()
+    session.expire_all()
+    with pytest.raises(JobConflict, match="already has a pipeline run"):
+        create_job(session, cfg, _req(), rhp, "asha.analyst")
+
+
+def test_failure_details_do_not_show_server_paths(cfg, factory, rhp, monkeypatch):
+    from saakshya.pipeline import new_ipo
+
+    def boom(*_a, **_k):
+        raise RuntimeError(r"could not open C:\srv\saakshya\storage\cases\acme\rhp.pdf or /srv/app/x/y.pdf")
+    monkeypatch.setitem(new_ipo._STAGE_FNS, "parse", boom)
+    with factory() as s:
+        jid = create_job(s, cfg, _req(), rhp, "asha.analyst").id
+    run_job(factory, cfg, jid, provider=FakeProvider(_empty))
+    detail = next(st for st in _stages(_job(factory, jid)) if st["name"] == "parse")["detail"]
+    assert "rhp.pdf" in detail and "y.pdf" in detail
+    assert "srv" not in detail and "storage" not in detail
+
+
+def test_two_starts_at_once_make_one_job(cfg, factory, rhp, monkeypatch):
+    import threading
+    import time
+
+    from saakshya.pipeline import new_ipo
+
+    real = new_ipo.save_deterministic
+
+    def slow(*a, **k):
+        time.sleep(0.5)
+        return real(*a, **k)
+    monkeypatch.setattr(new_ipo, "save_deterministic", slow)
+    results = []
+
+    def go():
+        with factory() as s:
+            try:
+                results.append(create_job(s, cfg, _req(), rhp, "asha.analyst").id)
+            except JobConflict as exc:
+                results.append(str(exc))
+            except Exception as exc:  # noqa: BLE001 - any other failure is the bug being pinned
+                results.append(repr(exc))
+    threads = [threading.Thread(target=go) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(results) == 2 and sum(isinstance(r, int) for r in results) == 1, results
+    assert any(isinstance(r, str) and "in progress" in r for r in results), results

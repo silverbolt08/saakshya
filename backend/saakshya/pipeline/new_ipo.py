@@ -49,6 +49,9 @@ ACTIVE = ("queued", "running")
 RETRYABLE = ("failed", "cancelled", "interrupted")
 SLUG_RE = re.compile(r"^[a-z0-9-]{3,40}$")
 _RUN_LOCK = threading.Lock()
+# Serialises create_job's checks and writes, so two starts at once give one job and one 409
+# (SQLite would otherwise answer the second with "database is locked").
+_CREATE_LOCK = threading.Lock()
 
 
 class JobConflict(Exception):
@@ -121,6 +124,12 @@ def create_job(
     `rhp_source` describes a prospectus the server fetched by link (requested_url, final_url,
     bytes, sha256, fetched_at); it is kept beside the case files and in the audit event, and the
     registered prospectus records final_url as its source."""
+    with _CREATE_LOCK:
+        session.commit()  # read what other starts have committed, not an older snapshot
+        return _create_job(session, settings, req, rhp_path, actor, rhp_source)
+
+
+def _create_job(session, settings, req, rhp_path, actor, rhp_source) -> PipelineJob:
     running = session.scalar(select(PipelineJob).where(PipelineJob.status.in_(ACTIVE)))
     if running is not None:
         raise JobConflict(f"a pipeline run is in progress for {running.case_slug}")
@@ -128,6 +137,10 @@ def create_job(
         settings.data_dir / "cases" / req.slug
     ).exists():
         raise JobConflict(f"a case called {req.slug!r} already exists")
+    earlier = session.scalar(select(PipelineJob).where(PipelineJob.case_slug == req.slug))
+    if earlier is not None:
+        raise JobConflict(f"{req.slug!r} already has a pipeline run (#{earlier.id}, {earlier.status}); "
+                          "retry that run or choose another case ID")  # fmt: skip
     if not (settings.data_dir / BANK_POLICY).is_file():
         raise JobConflict(f"the bank's policy file is missing ({BANK_POLICY})")
 
@@ -301,12 +314,22 @@ def run_job(session_factory, settings: Settings, job_id: int, *, provider=None) 
                 return
             except Exception as exc:
                 log.exception("pipeline job %s failed at %s", job_id, name)
-                book.stage(name, "failed", f"{type(exc).__name__}: {exc}"[:500],
+                book.stage(name, "failed", scrub_paths(f"{type(exc).__name__}: {exc}")[:500],
                            audit="pipeline.stage_failed")  # fmt: skip
                 book.set_status("failed")
                 return
             book.stage(name, "done", audit="pipeline.stage_finished")
         book.set_status("succeeded")
+
+
+_WIN_PATH = re.compile(r"[A-Za-z]:\\(?:[^\\\s'\"]+\\)*([^\\\s'\"]+)")
+_POSIX_PATH = re.compile(r"(?<![\w:/.])/(?:[^/\s'\"]+/)+([^/\s'\"]+)")
+
+
+def scrub_paths(message: str) -> str:
+    """Keep only the file name of any absolute path, so a failure shown to every reader does not
+    reveal where the server keeps its files. URLs are left alone."""
+    return _POSIX_PATH.sub(r"\1", _WIN_PATH.sub(r"\1", message))
 
 
 def _request(settings: Settings, slug: str) -> NewIpoRequest:
