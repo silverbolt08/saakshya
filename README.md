@@ -304,6 +304,12 @@ one. GitHub Actions runs the same steps as `scripts/ci.ps1` (`.github/workflows/
   and uploaded. The private-address check runs when the host is resolved; a host that changes
   its DNS answer before the connection (DNS rebinding) is not fully defended against, so keep
   the allowlist to well-known public sites.
+- **BSE and NSE turn the fetcher away.** Tried for real on 2026-12-18: SEBI served two December
+  2026 abridged prospectuses (Anjali LabTech, Mehta Hitech) in under 2 s, and both parsed. BSE
+  answered 403 and NSE's archive stalled until the 30 s timeout: their bot protection serves
+  browsers only, and Saakshya does not pose as one. Exchange filings and price-band ads still
+  need download-and-upload, and offer documents print the price band as "[●]", so the band
+  itself must come from the ad.
 - Prototype scope: SQLite, a single node, local JWT users (no SSO), no migrations.
 
 ## Design decisions (ADRs)
