@@ -10,19 +10,25 @@ Product: **Saakshya** (साक्ष्य, "evidence"), tagline "Every number
 - Roadmap, four phases (Ground truth → Read and verify → Compute and draft → Review and prove): `docs/superpowers/plans/2026-12-09-saakshya-roadmap.md`
 - Foundation plan (done): `docs/superpowers/plans/2026-12-09-saakshya-plan-1-foundation.md`. Its ledger is `.superpowers/sdd/2026-12-09-pramaan-plan-1-foundation/progress.md` (gitignored; the folder keeps its old name).
 - Phase 1 plan: `docs/superpowers/plans/2026-12-10-saakshya-phase-1-ground-truth.md`. Its ledger is `.superpowers/sdd/2026-12-10-saakshya-phase-1-ground-truth/progress.md`.
+- Phase 4 plan: `docs/superpowers/plans/2026-12-11-saakshya-phase-4-review-and-prove.md`. Its ledger is `.superpowers/sdd/2026-12-11-saakshya-phase-4-review-and-prove/progress.md`.
+- Judge-facing docs: `README.md`, `docs/architecture.md`, `docs/demo-script.md` (+ `docs/demo-screens/`), `docs/adr/0001–0006`, `docs/bakeoff.md`. Build rulings: `docs/phase3-rulings.md`, `docs/phase4-rulings.md`.
 
 ## How to run (Windows; uv is not on PATH, so use `python -m uv`)
 ```
 cd backend
-python -m uv run pytest -q              # 1075 passed, 1 skipped (Hindi OCR) as of 2026-12-11 (run with SAAKSHYA_STORAGE_DIR unset)
+python -m uv run pytest -q              # 1250 passed, 1 skipped (Hindi OCR) as of 2026-12-16 (run with SAAKSHYA_STORAGE_DIR unset)
 python -m uv run saakshya extract tonbo --provider replay   # offline replay of the recorded qwen2.5:7b run (~7 s)
 python -m uv run saakshya eval extraction tonbo --include-unverified   # score vs gold (gold unverified)
 python -m uv run saakshya groundtruth check tonbo   # Phase 1 configs + gold set
 python -m uv run ruff check . ../scripts
 python -m uv run saakshya seed tonbo     # needs the public files (see Status)
 python -m uv run saakshya verify-audit --case tonbo
-python -m uv run saakshya serve          # FastAPI on :8000, /docs
+python -m uv run saakshya serve          # FastAPI on :8000, /docs; needs SAAKSHYA_DEV=1 or SAAKSHYA_JWT_SECRET (≥ 32 bytes)
+python -m uv run saakshya users sync     # demo users from config/users.yaml (password <firstname>-demo-pass)
+python -m uv run saakshya eval all       # rubric scorecard for every seeded case → storage/eval/scorecard.{json,md}; --no-determinism is faster
 ```
+Frontend (from `frontend/`): `npm run lint`, `npm test -- --run` (77 tests), `npm run build`, `npm run dev` (:5173, proxies /api → :8000). Playwright: `E2E_BASE_URL=http://localhost:8080 npm run e2e` (smoke; required variable; it WRITES to that stack) and `CAPTURE_DIR=… E2E_BASE_URL=… npm run capture` (numbered PNGs).
+Whole stack: `docker compose up --build` → http://localhost:8080 (seeds both cases from replay on first start, healthy ≈ 209 s with warm caches; reset with `docker compose down -v`). A blank `SAAKSHYA_JWT_SECRET` makes the entrypoint generate a random secret into the volume. `scripts/demo.ps1` (wait + print logins; `-E2E` runs the smoke), `scripts/ci.ps1` (ruff + pytest + npm ci/lint/test/build; same as `.github/workflows/ci.yml`).
 Tesseract 5.4: Program Files tessdata (not writable) has eng+osd; eng, osd and hin are in C:/Users/Acer/AppData/Local/saakshya/tessdata, used via `SAAKSHYA_TESSDATA_DIR` (set it when seeding). Second OCR engine: rapidocr-onnxruntime (pip). LibreOffice is not installed.
 LLM: Ollama 0.40 installed (`%LOCALAPPDATA%/Programs/Ollama/ollama.exe`, model qwen2.5:7b, ~60 s cold start, full live extract ≈ 28 min). Gemini via `GEMINI_API_KEY` in env or `backend/.env` (gitignored) — **not configured yet**. Providers: `--provider ollama|gemini|replay|none`; `--record` writes replay fixtures to data/replay/ (public docs only; private → data/replay_private, gitignored).
 
@@ -69,24 +75,35 @@ LLM: Ollama 0.40 installed (`%LOCALAPPDATA%/Programs/Ollama/ollama.exe`, model q
     - a period-completeness check;
     - FY2024 total borrowings, which conflict on RHP p.396 (956.26 vs 963.58);
     - coverage counts doc-missing rows.
-- **User to-do:**
-  1. Hand-verify the gold set with `data/cases/tonbo/GROUND_TRUTH_NOTES.md`. Check the row and the period column by eye, because the check cannot. At least 75 entries must be verified.
-  2. Sign off the policy rules, or leave them unsigned for the prototype.
-  3. Fetch the anchor, NSE and price-band files in a browser. The price band, issue size, market cap and P/E fields stay out of the gold set until the price-band ad arrives.
+- **User to-do:** consolidated in the Phase 4 entry below.
 - **Phase 2 (Read and verify): DONE and merged to `main` 2026-12-11** (merge eb02256; the branch `saakshya-phase-2` is kept). Plan `docs/superpowers/plans/2026-12-10-saakshya-phase-2-read-and-verify.md`; ledger `.superpowers/sdd/2026-12-10-saakshya-phase-2-read-and-verify/progress.md`.
   - **Built:** parse fixes (31/32 sections, mdna found); RapidOCR second engine; BM25 index over every page + `route_pages` → `RouteResult(pages, missing_sections)`; LLM layer `saakshya/llm` — always call `generate_for(provider, documents, …)` (fail-closed residency: only public docs to a non-local model); rule extractors + table geometry `saakshya/extract/{tables,rules}.py`; LLM extractor; gates 3–5 + scoring `saakshya/verify/{gates_345,score}.py`; gap hunt, quote re-anchoring, `saakshya extract`; `saakshya eval extraction`; `docs/bakeoff.md`.
   - **Results (UNVERIFIED gold, n=148):** rules only 111 correct / 0 wrong; rules + qwen2.5:7b 118 correct, 0 usable-wrong, 8 review-wrong, 22 missed (docs/bakeoff.md, per run id). The first live run had 2 usable-wrong text values (label copied into the value) → fixed by a gate-3 text rule. After the final-review fix wave (date row check, stricter table end) the replay gives 116 correct, 0 usable-wrong, 8 review-wrong, 24 missed; 95 usable / 18 review / 75 missing. Lost recall: incorporation_date (quote 237 chars > 200 cap) and ROCE p.417 (values outside column spans) — easy Phase 3 wins.
   - **Key rulings:** gate 5 counts agreement only from a different extractor AND a different (document, page); a model's row_label counts only if on the cited page and never binds pre/post; pre/post-issue fields need their own qualifier in the quote; Standalone columns accepted only beside Consolidated ones and tagged `basis="standalone"` (Phase 3: flag NON_COMPARABLE_PERIOD); text values compared to gold with `same_text_value` (punctuation-insensitive).
   - **Phase 3 must know:** "latest run" = latest run_id with an `extraction.run_finished` audit event; FieldValue rows are rebuilt per run (key overrides by run/field/period, not id); the 7B model loops on ~1 in 6 calls and misreads scale; THE OFFER prompts change whenever catalog aliases change (re-record).
-- **User to-do (added):** put `GEMINI_API_KEY=...` in `backend/.env` to enable the Gemini bake-off row.
-  - **Final review (opus) open items for Phase 3:** (1) `FieldValue.basis` is NULL for consolidated columns without their own heading — NULL means unknown; build a case-level period→basis map before any cross-period growth check (first Phase 3 task); (2) admissibility is not applied: values from post-as_of snapshots can be usable; (3) gate 5 n/a = unconfirmed, not confirmed; (4) a field routed to a confidential doc makes Gemini runs abort (ResidencyError) — needs a local provider or per-group skip.
+- **Phase 2 final review (opus) open items for Phase 3:** (1) `FieldValue.basis` is NULL for consolidated columns without their own heading — NULL means unknown; build a case-level period→basis map before any cross-period growth check (first Phase 3 task); (2) admissibility is not applied: values from post-as_of snapshots can be usable; (3) gate 5 n/a = unconfirmed, not confirmed; (4) a field routed to a confidential doc makes Gemini runs abort (ResidencyError) — needs a local provider or per-group skip.
 - **Phase 3 (Compute and draft): DONE and merged to `main` 2026-12-11** (branch `saakshya-phase-3` kept). Plan `docs/superpowers/plans/2026-12-11-saakshya-phase-3-compute-and-draft.md`. **Every ruling and parked item is in `docs/phase3-rulings.md` — read it.**
   - **Pipeline:** `saakshya extract tonbo --provider replay` → `saakshya analyse tonbo --bid 10` → `saakshya whatif tonbo --bid 15` → `saakshya render tonbo --provider replay` → `saakshya verify-audit --case tonbo`. API: `POST /cases/{slug}/what-if`.
   - **Modules:** `saakshya/analyse/` (admissibility, facts, materiality/conflicts, dsl, metrics [32 in config/metrics.yaml], cme, policy, exceptions); `saakshya/pipeline/{analyse_job,render_job}.py`; `saakshya/render/` (working + recalc via pycel, narrative + critic, note docx/pdf, reports, style). Outputs go to `storage/outputs/<slug>/v<N>/` (append-only `OutputVersion`; never overwritten; recalc mismatch refuses).
   - **Tonbo results (bid 10):** 4.3.1 PASS near-limit (38+10=48 ≤ 50, headroom 2); bid 15 → FAIL (53). 4.2.3 PASS (sign test; basis mix + Q1FY2027 interim loss −17.74 Cr as reasons). 4.2.1/4.2.2/4.2.4/4.2.5 MANUAL_REVIEW (rating text unparsed, price band and promoter post-issue holding missing). 5.1.1 CONDITIONAL. Conclusion BLOCKED (provisional, rules unsigned). 30 hard-block exceptions. Working recalc 133 formulas, 0 mismatches; Excel (COM) opens it with 0 errors.
   - **Narrative (qwen2.5:7b, replay fixtures in data/replay/ollama):** ok for Executive Summary and Strengths only (5 sentences, all checked true); Compliance Status is deterministic; 6 sections fall back to "AI narrative unavailable – reviewer to draft." The critic is strict by design (placeholders only, no direction/causal/evaluative claims unless verified). **Any prompt or critic change that alters retry prompts needs a re-record (~25 min Ollama).** Gemini would likely do better (RHP is public) once `GEMINI_API_KEY` is set.
   - **Extraction unchanged:** replay 117/148 correct, usable-wrong 0 (99 usable / 15 review / 75 missing).
-- **Next: Phase 4 (Review and prove)** — the user said to write the Phase 4 plan and build it without waiting.
+- **Phase 4 (Review and prove): DONE on branch `saakshya-phase-4`, NOT yet merged** (the controller merges after the final whole-branch review). Plan and ledger in Key documents. **Every ruling and parked item is in `docs/phase4-rulings.md` — read it.**
+  - **Tests:** backend 1250 passed, 1 skipped; frontend 77 (Vitest); Playwright smoke 1 passed against the Docker stack. `scripts/ci.ps1` exits 0.
+  - **Backend added:** `auth.py` (scrypt + HS256 JWT, 4 roles, `require()`), `access.py` (tiers public/internal/dcm_only, masking `Masked – DCM-only`, masked output pack), `review.py` + `analyse/overrides.py` (append-only overrides, comments, dismissals), `workflow.py` (draft → in_review → approved / changes_requested; server-side maker-checker, 409), `diff.py`, `eval/{checks,scorecard}.py`, `extract/rating.py`; routes `api/routes_{auth,workspace,review,outputs,eval}.py`; `config/users.yaml` (5 fictional users), `config/eval.yaml`.
+  - **Frontend:** `frontend/` (React + TS + Vite + Tailwind + TanStack Query + react-pdf with range loading): Dashboard (scorecard, exceptions), Documents, Fields (gates + PDF highlight + correction), Conflicts, Metrics (lineage), Policy (gauges + what-if), IC Note (click-to-source), Outputs (regenerate, workflow, diff, downloads), Audit (verify, export). Computes no numbers.
+  - **Second case `govindah`** (Govindah Nutrition, BSE SME, 432 pp, fresh issue only, ₹ lakhs): gold 59 entries (UNVERIFIED); replay 23/59 correct, usable-wrong 0, 4 review-wrong, 32 missed. Low recall: a bare-date stub column breaks SME row parsing (parked: column model shared with gate 3). Policy BLOCKED (bid ₹1 Cr). Section map 31/32.
+  - **Scorecard (`saakshya eval all`):** tonbo 12 pass / 1 info / 0 fail; govindah 11 pass / 2 info / 0 fail. Extraction rows are INFO while gold is unverified (tonbo 117/148 = 79.1%, govindah 23/59 = 39.0%). Recalc 0 mismatches in both tiers; traceability 100%; determinism identical.
+  - **Tonbo now:** rating.rating MISSING (4.2.1 MANUAL_REVIEW "no rating"); 26 hard blocks (was 30: not-applicable OFS fields no longer block). Utilisation at bid 10: 4.3.1 96.00%, 4.4.1 40.00, 4.4.2 74.00, 4.4.3 75.20.
+  - **Demo (R15):** meera.approver corrects, regenerates, submits; her approval gets 409 (maker-checker); kabir.approver approves; nina.viewer sees masks. No real CONFLICT exists in either case — never fabricate one. Present the correction as `risk.top_customer_concentration` FY2026 98.17 → 77.83 (RHP p.29); see `docs/demo-script.md`.
+- **User to-do (current, consolidated):**
+  1. Hand-verify both gold sets (`data/cases/{tonbo,govindah}/ground_truth.yaml`, with each `GROUND_TRUTH_NOTES.md`). Check the row and period column by eye. At least 75 Tonbo entries must be verified.
+  2. Sign off the policy rules in `config/policy_rules.yaml`, or leave them unsigned (conclusions stay "provisional").
+  3. Fetch the missing Tonbo public files in a browser: anchor intimation, NSE issue information and post-anchor parameters, the Financial Express and Jansatta price-band ads (rating rationale optional). Price band, issue size, market cap and P/E stay out of the gold set until the price-band ad arrives.
+  4. Decide whether free-text comments and override reasons should be masked for viewers (today they are shown as written) — a policy call.
+  5. Record the backup demo video by following `docs/demo-script.md` on a fresh stack (the PNGs in `docs/demo-screens/` are the fallback).
+  6. Optional: put `GEMINI_API_KEY=...` in `backend/.env` for the Gemini bake-off row and likely better narrative.
+  7. The real repo `storage/` is on an old schema (predates the Phase 3–4 tables): delete it and re-seed (`saakshya users sync`, then seed/extract/analyse/render per case; Tonbo needs `seed --allow-missing`), or just use Docker.
 
 ## Conventions (binding)
 - **Field and value formats:**
