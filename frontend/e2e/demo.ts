@@ -85,6 +85,7 @@ export async function runDemo(page: Page, snap: Snap) {
 
   // 3. Conflicts (none in the seeded data), then correct a REVIEW field with its own quote.
   await tab(page, 'Conflicts')
+  await expect(page.getByRole('heading', { level: 2, name: 'Conflicts' })).toBeVisible()
   await snap('conflicts')
   const fact = await correctableFact(page)
   await page.goto(fieldUrl(fact))
