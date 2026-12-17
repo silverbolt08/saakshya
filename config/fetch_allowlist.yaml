@@ -1,0 +1,16 @@
+# Hosts the server may fetch public documents from ("Add a document by URL").
+# A host matches an entry when it equals it or is a subdomain of it (www.sebi.gov.in matches
+# sebi.gov.in; evilsebi.gov.in does not). Only https on the default port is fetched, and every
+# address the host resolves to must be a public (global) address.
+# The bank may add, for example, a lead manager's site that hosts the prospectus.
+hosts:
+  - sebi.gov.in          # offer documents (DRHP, RHP)
+  - bseindia.com         # exchange filings, price-band ads, anchor intimations
+  - nseindia.com
+  - crisilratings.com    # rating rationales
+  - crisil.com
+  - icra.in
+  - careratings.com
+  - careedge.in
+  - indiaratings.co.in
+  - web.archive.org      # point-in-time copies of pages (market snapshots)

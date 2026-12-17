@@ -2,7 +2,9 @@ import json
 import mimetypes
 import re
 import tempfile
+from datetime import date
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 import yaml
 from fastapi import (
@@ -16,7 +18,7 @@ from fastapi import (
     UploadFile,
 )
 from fastapi.responses import FileResponse
-from pydantic import ValidationError
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -25,7 +27,8 @@ from saakshya.api.app import get_session
 from saakshya.audit import append_event
 from saakshya.auth import CurrentUser, require
 from saakshya.db import iso_utc
-from saakshya.domain import ParseStatus
+from saakshya.domain import Confidentiality, DocType, ParseStatus
+from saakshya.ingest.fetch import FetchError, fetch_pdf, load_allowlist
 from saakshya.ingest.registry import DocumentMeta, register_document
 from saakshya.models import Case, Document, Page, SectionSpan
 from saakshya.pipeline.ingest_job import run_ingest_job
@@ -94,6 +97,80 @@ def upload_document(
                 out.write(chunk)
         doc = register_document(session, settings, case, tmp_path, parsed, original_name,
                                 actor=user.username)
+        session.commit()
+    if doc.duplicate_of is None:
+        background.add_task(_run_job, request, doc.id)
+    return document_out(doc)
+
+
+# Types that are public by nature and may be fetched from the open web.
+FETCHABLE_TYPES = {DocType.rhp, DocType.exchange_filing, DocType.price_band_ad, DocType.rating_rationale,
+                   DocType.anchor_filing, DocType.market_snapshot}  # fmt: skip
+
+
+class FetchIn(BaseModel):
+    url: str = Field(min_length=8, max_length=2000)
+    doc_type: DocType
+    source_owner: str = Field(min_length=1, max_length=200)
+    version_label: str | None = Field(default=None, max_length=100)
+    doc_date: date | None = None
+
+
+def _file_name(url: str) -> str:
+    name = unquote(Path(urlsplit(url).path).name)
+    name = re.sub(r"[^\w.\- ]+", "_", name).strip(" ._")[:120]
+    if not name:
+        return "document.pdf"
+    return name if name.lower().endswith(".pdf") else f"{name}.pdf"
+
+
+@router.post("/cases/{case_id}/documents/fetch", status_code=201)
+def fetch_document(
+    case_id: int,
+    body: FetchIn,
+    request: Request,
+    background: BackgroundTasks,
+    user: CurrentUser = Depends(require("run")),
+    session: Session = Depends(get_session),
+) -> dict:
+    """Fetch a public PDF from an allowlisted host and register it like an upload.
+
+    The fetch is recorded in the audit chain (requested URL, URL served, bytes, SHA-256, time).
+    `retrieved_at` is set only for a market snapshot; a primary document is judged by its
+    publication date, which is therefore required."""
+    case = session.get(Case, case_id)
+    if case is None:
+        raise HTTPException(404, "Case not found")
+    if body.doc_type not in FETCHABLE_TYPES:
+        raise HTTPException(422, f"only a public document can be fetched by link, not {body.doc_type.value}")
+    snapshot = body.doc_type == DocType.market_snapshot
+    if not snapshot and body.doc_date is None:
+        raise HTTPException(422, "give the publication date printed on the document")
+    settings: Settings = request.app.state.settings
+    session.commit()  # no read snapshot held across the network fetch
+    kwargs = {}
+    if getattr(request.app.state, "fetch_resolver", None) is not None:
+        kwargs["resolver"] = request.app.state.fetch_resolver
+    if getattr(request.app.state, "fetch_transport", None) is not None:
+        kwargs["transport"] = request.app.state.fetch_transport
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            got = fetch_pdf(body.url, Path(tmp), allowlist=load_allowlist(settings.config_dir), **kwargs)
+        except FetchError as exc:
+            raise HTTPException(422, str(exc)) from None
+        meta = DocumentMeta(
+            doc_type=body.doc_type, source_owner=body.source_owner.strip(),
+            confidentiality=Confidentiality.public, version_label=body.version_label,
+            doc_date=body.doc_date, source_url=got.final_url,
+            retrieved_at=got.fetched_at if snapshot else None,
+        )  # fmt: skip
+        doc = register_document(session, settings, case, got.path, meta, _file_name(got.final_url),
+                                actor=user.username)  # fmt: skip
+        append_event(session, case_id=case.id, actor=user.username, action="document.fetched",
+                     entity_type="document", entity_id=doc.id,
+                     after={"requested_url": got.requested_url, "final_url": got.final_url,
+                            "bytes": got.size, "sha256": doc.sha256,
+                            "fetched_at": got.fetched_at.isoformat()})  # fmt: skip
         session.commit()
     if doc.duplicate_of is None:
         background.add_task(_run_job, request, doc.id)
