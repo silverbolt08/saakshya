@@ -22,6 +22,7 @@
     --color-narrative: #6A3FA0;
     --color-exception-fill: #FFE8B0;
     --color-exception-text: #8A5A00;
+    --shadow-card: 0 1px 2px rgba(14, 42, 36, 0.06), 0 4px 16px -6px rgba(14, 42, 36, 0.12);
     --font-heading: Cambria, 'Iowan Old Style', Georgia, serif;
     --font-sans: 'Geist Variable', sans-serif;
     --color-sidebar-ring: var(--sidebar-ring);
@@ -88,7 +89,7 @@
     --chart-3: #2F5EA8;
     --chart-4: #6A3FA0;
     --chart-5: #C2473A;
-    --radius: 0.375rem;
+    --radius: 0.75rem;
     --sidebar: #EEF3F0;
     --sidebar-foreground: #0E2A24;
     --sidebar-primary: #0E2A24;
@@ -120,6 +121,18 @@
   }
 }
 
+/* Figures line up in columns. */
+.figure { font-variant-numeric: tabular-nums lining-nums; }
+
+/* The page the reader lands on after following a citation: one saffron pulse. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-pulse="true"] { animation: evidence-pulse 1100ms ease-out 1; }
+}
+@keyframes evidence-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(233, 162, 59, 0.55); }
+  100% { box-shadow: 0 0 0 14px rgba(233, 162, 59, 0); }
+}
+
 /* The evidence highlight: a saffron marker stroke over the cited words. */
 .evidence-mark {
   position: absolute;
@@ -136,3 +149,16 @@
   from { transform: scaleX(0.2); opacity: 0; }
   to { transform: scaleX(1); opacity: 1; }
 }
+
+/* The same marker stroke, for text set inline (the sign-in page's sample). */
+.evidence-inline {
+  background: linear-gradient(transparent 12%, rgba(233, 162, 59, 0.9) 12%, rgba(233, 162, 59, 0.9) 92%, transparent 92%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .evidence-inline {
+    background-size: 0% 100%;
+    background-repeat: no-repeat;
+    animation: mark-sweep 900ms 500ms ease-out forwards;
+  }
+}
+@keyframes mark-sweep { to { background-size: 100% 100%; } }

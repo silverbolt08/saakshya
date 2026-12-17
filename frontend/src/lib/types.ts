@@ -38,6 +38,16 @@ export interface CaseListItem {
   provisional: boolean | null
   latest_version: number | null
   latest_state: OutputState | null
+  /** The latest New IPO pipeline run for this case, if it was made from the browser. */
+  pipeline?: CasePipelineState | null
+}
+
+export type PipelineStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'interrupted'
+
+export interface CasePipelineState {
+  job_id: number
+  status: PipelineStatus
+  failed_stage: string | null
 }
 
 /** GET /cases/{slug}/summary. */

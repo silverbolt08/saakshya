@@ -2,6 +2,7 @@ import { ChevronLeft } from 'lucide-react'
 import { Link, NavLink, Outlet, useParams } from 'react-router-dom'
 import { SyntheticBanner } from '@/components/SyntheticBanner'
 import { UserMenu } from '@/components/UserMenu'
+import { Wordmark } from '@/components/Wordmark'
 import { CaseContext } from '@/lib/caseContext'
 import { humanise, istDateTime } from '@/lib/format'
 import { useCases, useDocuments } from '@/lib/queries'
@@ -33,27 +34,28 @@ export function CaseLayout() {
 
   return (
     <CaseContext.Provider value={kase}>
-      <div className="flex h-svh flex-col">
+      <div className="flex h-svh flex-col bg-mist">
         <header className="bg-ink text-white">
-          <div className="flex items-center gap-6 px-5 py-2.5">
+          <div className="flex items-center gap-5 px-5 pt-3 pb-2">
             <Link
               to="/cases"
-              className="flex items-center gap-1 rounded-sm text-sm text-sage hover:text-white"
+              className="flex items-center gap-1 rounded-sm text-sage hover:text-white"
               aria-label="All cases"
             >
               <ChevronLeft className="size-4" />
-              <span className="font-heading text-base text-white">Saakshya</span>
+              <Wordmark />
             </Link>
+            <span aria-hidden className="h-8 w-px bg-white/15" />
             <div className="min-w-0 flex-1">
-              <h1 className="truncate font-heading text-lg leading-tight">{kase.issuer_name}</h1>
+              <h1 className="truncate font-heading text-[1.5rem] leading-tight">{kase.issuer_name}</h1>
               <p className="text-xs text-sage">
-                {humanise(kase.issue_profile)} · {humanise(kase.lifecycle_stage)} · as of{' '}
-                {istDateTime(kase.as_of)}
+                {humanise(kase.issue_profile)} issue, {humanise(kase.lifecycle_stage).toLowerCase()},
+                as of {istDateTime(kase.as_of)}
               </p>
             </div>
-            <div className="text-right text-xs leading-tight">
+            <div className="hidden text-right text-xs leading-tight sm:block">
               <p className="text-sage">Latest output</p>
-              <p className="text-sm text-white" data-testid="latest-version">
+              <p className="figure text-sm text-white" data-testid="latest-version">
                 {kase.latest_version === null
                   ? 'None yet'
                   : `v${kase.latest_version} · ${humanise(kase.latest_state ?? 'draft')}`}
@@ -67,10 +69,10 @@ export function CaseLayout() {
                 key={t.path}
                 to={t.path}
                 className={({ isActive }) =>
-                  `whitespace-nowrap rounded-t-md px-3 py-2 text-sm ${
+                  `relative whitespace-nowrap px-3 pt-1.5 pb-2.5 text-sm transition-colors ${
                     isActive
-                      ? 'bg-white font-medium text-ink'
-                      : 'text-white/75 hover:bg-white/10 hover:text-white'
+                      ? 'font-medium text-white after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:rounded-full after:bg-saffron'
+                      : 'text-white/65 hover:text-white'
                   }`
                 }
               >
@@ -80,7 +82,7 @@ export function CaseLayout() {
           </nav>
         </header>
         {synthetic && <SyntheticBanner detail="this case includes synthetic policy or exposure data" />}
-        <main className="min-h-0 flex-1 overflow-auto bg-white">
+        <main className="min-h-0 flex-1 overflow-auto bg-mist">
           {/* Keyed by case, so no page state (a what-if result, a selection) survives a switch. */}
           <Outlet key={slug} />
         </main>

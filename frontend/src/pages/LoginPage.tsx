@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Wordmark } from '@/components/Wordmark'
 import { ApiError } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 
@@ -38,31 +39,37 @@ export function LoginPage() {
   return (
     <main className="grid min-h-svh lg:grid-cols-[1.1fr_1fr]">
       <section className="relative hidden flex-col justify-between overflow-hidden bg-ink p-12 text-white lg:flex">
-        <div>
-          <p className="font-heading text-2xl">Saakshya</p>
-          <p className="mt-1 text-sm text-sage">साक्ष्य · evidence</p>
-        </div>
-        <div className="max-w-md">
-          <p className="font-heading text-[2.1rem] leading-tight">
+        <Wordmark size="lg" />
+        <div className="max-w-lg">
+          <p className="font-heading text-[2.4rem] leading-[1.15]">
             Every number in the IC note carries its evidence.
           </p>
-          <figure className="mt-10 rounded-md bg-ink-soft p-5 text-[13px] leading-6 text-white/80">
-            <p>
-              …the Restated Statement of Profit and Loss shows{' '}
-              <mark className="rounded-[2px] bg-saffron/90 px-1 text-ink">profit for the year</mark>{' '}
-              alongside the period column it belongs to…
+          <figure className="mt-10 rounded-xl bg-ink-soft p-6 shadow-[0_20px_50px_-20px_rgba(0,0,0,0.6)]">
+            <p className="font-heading text-[15px] leading-7 text-white/80">
+              …the Restated Consolidated Statement of Profit and Loss shows{' '}
+              <mark className="evidence-inline rounded-[2px] px-1 text-ink">revenue from operations</mark>{' '}
+              in the column for the year it belongs to…
             </p>
-            <figcaption className="mt-3 inline-flex rounded-full bg-tint px-2.5 py-0.5 text-xs text-ink">
-              Source page · highlighted line
+            <figcaption className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-sage">
+              <span className="inline-flex rounded-full bg-tint px-2.5 py-0.5 whitespace-nowrap text-ink">
+                Prospectus, cited page
+              </span>
+              <span>Five checks before a figure is usable.</span>
             </figcaption>
           </figure>
         </div>
         <p className="text-xs text-sage">Decision support, never decision making.</p>
       </section>
 
-      <section className="flex items-center justify-center bg-white p-6">
-        <form onSubmit={submit} className="w-full max-w-sm" aria-labelledby="login-title">
-          <p className="font-heading text-xl text-ink lg:hidden">Saakshya</p>
+      <section className="flex items-center justify-center bg-mist p-6">
+        <form
+          onSubmit={submit}
+          className="w-full max-w-sm rounded-2xl bg-white p-8 shadow-card"
+          aria-labelledby="login-title"
+        >
+          <p className="font-heading text-xl text-ink lg:hidden">
+            Saakshya <span lang="hi" className="text-base text-saffron">साक्ष्य</span>
+          </p>
           <h1 id="login-title" className="mt-2 font-heading text-[1.65rem] text-ink">
             Sign in to the review workspace
           </h1>
