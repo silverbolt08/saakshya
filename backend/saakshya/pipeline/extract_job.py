@@ -26,6 +26,7 @@ from __future__ import annotations
 import logging
 import time
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from sqlalchemy import select
@@ -49,6 +50,18 @@ from saakshya.verify.score import build_field_values
 log = logging.getLogger(__name__)
 ACTOR = "system"
 STATUSES = ("usable", "review", "exception", "missing")
+
+
+Progress = Callable[[str, int, int], None]
+"""`progress(phase, done, total)`; phase is rules, llm, gap_hunt or build. It may raise
+`Cancelled` to stop the run (audited as extraction.run_failed)."""
+
+
+class Cancelled(Exception):
+    """Raised by a progress callback to stop a run."""
+
+    def __init__(self, message: str = "cancelled") -> None:
+        super().__init__(message)
 
 
 @dataclass
@@ -148,6 +161,7 @@ def run_extraction(
     *,
     provider: LLMProvider | None = None,
     catalog: FieldCatalog | None = None,
+    progress: Progress | None = None,
 ) -> ExtractionReport:
     """Run one extraction for the case (see the module docstring). `provider_name` is ollama,
     gemini, replay or none (None: `settings.llm_provider`); `provider` overrides it (tests)."""
@@ -176,6 +190,8 @@ def run_extraction(
     gap_found: set[tuple[str, str | None]] = set()
     try:
         docs = _documents(session, case_id)
+        report_progress = progress or (lambda phase, done, total: None)
+        report_progress("rules", 0, len(docs))
         rule_cands: list[FieldCandidate] = []
         for d in docs:
             for fn in RULE_EXTRACTORS.values():
@@ -186,7 +202,8 @@ def run_extraction(
         index = PageIndex.build(session, case_id) if llm is not None else None
         if llm is not None:
             got = extract_with_llm(
-                session, case_id, llm, cat, run_id=run_id, index=index, on_replay_miss="error"
+                session, case_id, llm, cat, run_id=run_id, index=index, on_replay_miss="error",
+                progress=lambda done, total: report_progress("llm", done, total),
             )
             got = _with_anchors(session, got, cat)
             _write(session, case_id, run_id, "llm", got)
@@ -199,7 +216,8 @@ def run_extraction(
             missing = [(v.field_id, v.period) for v in values
                        if v.status in ("missing", "exception")]  # fmt: skip
             gap = hunt_gaps(session, case_id, llm, cat, index, run_id, missing,
-                            on_replay_miss="error")  # fmt: skip
+                            on_replay_miss="error",
+                            progress=lambda done, total: report_progress("gap_hunt", done, total))  # fmt: skip
             gap = _with_anchors(session, gap, cat)
             if gap:
                 _write(session, case_id, run_id, "gap_hunt", gap)
@@ -211,6 +229,7 @@ def run_extraction(
                 (v.field_id, v.period) for v in values
                 if v.status in ("usable", "review") and v.candidate_id in from_gap
             }  # fmt: skip
+        report_progress("build", 1, 1)
     except Exception as exc:
         session.rollback()
         append_event(

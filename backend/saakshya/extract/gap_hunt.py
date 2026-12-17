@@ -45,6 +45,7 @@ def hunt_gaps(
     missing: list[tuple[str, str | None]],
     *,
     on_replay_miss: str = "raise",
+    progress=None,
 ) -> list[FieldCandidate]:
     """Unsaved candidates for the critical fields among `missing` ((field_id, period) pairs that
     are missing or in exception after the first pass). Non-critical and unknown fields, and
@@ -64,7 +65,9 @@ def hunt_gaps(
     all_periods = case_periods(session, case_id)
     extractor = f"llm:{provider.name}:{provider.model}{SUFFIX}"
     out: list[FieldCandidate] = []
-    for fid, periods in wanted.items():
+    for done, (fid, periods) in enumerate(wanted.items(), start=1):
+        if progress is not None:
+            progress(done - 1, len(wanted))
         spec = applicable[fid]
         asked = [p for p in all_periods if p in periods] or all_periods
         hits = index.search(_query(spec), doc_types=set(spec.doc_types), k=K)
@@ -87,4 +90,6 @@ def hunt_gaps(
         for c in got:
             c.extractor = (c.extractor or "") + SUFFIX
         out.extend(got)
+    if progress is not None and wanted:
+        progress(len(wanted), len(wanted))
     return out

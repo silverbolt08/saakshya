@@ -381,6 +381,7 @@ def extract_with_llm(
     periods: list[str] | None = None,
     index: PageIndex | None = None,
     on_replay_miss: str = "raise",
+    progress=None,
 ) -> list[FieldCandidate]:
     """Unsaved candidates (found / not_found / error) for `fields` (default: every catalog field
     that applies to the case's issue profile), one model call per group of fields.
@@ -395,7 +396,8 @@ def extract_with_llm(
 
     `index` reuses an already built page index. A `ReplayMiss` (no recorded response) is raised
     by default; with `on_replay_miss="error"` the group's (field, period) pairs become error
-    candidates ("no recording") and the remaining groups still run."""
+    candidates ("no recording") and the remaining groups still run. `progress(done, total)` is
+    called after each model call (it may raise to stop the run)."""
     if on_replay_miss not in ("raise", "error"):
         raise ValueError(f"on_replay_miss must be raise or error, got {on_replay_miss!r}")
     case = session.get(Case, case_id)
@@ -409,20 +411,22 @@ def extract_with_llm(
     for s in specs:
         groups.setdefault(_group_key(s), []).append(s)
     out: list[FieldCandidate] = []
-    for key, members in groups.items():
-        for chunk in _chunks(members, periods):
-            override = (pages_override or {}).get(key)
-            try:
-                got = _run_chunk(
-                    session, case_id, provider, index, key, chunk, periods, run_id, extractor,
-                    override,
-                )
-            except ReplayMiss:
-                if on_replay_miss == "raise":
-                    raise
-                log.warning("no recorded response for group %s: %d fields", key, len(chunk))
-                got = _unrecorded(session, case_id, chunk, periods, run_id, extractor)
-            out.extend(got)
+    calls = [(key, chunk) for key, members in groups.items() for chunk in _chunks(members, periods)]
+    for done, (key, chunk) in enumerate(calls, start=1):
+        override = (pages_override or {}).get(key)
+        try:
+            got = _run_chunk(
+                session, case_id, provider, index, key, chunk, periods, run_id, extractor,
+                override,
+            )
+        except ReplayMiss:
+            if on_replay_miss == "raise":
+                raise
+            log.warning("no recorded response for group %s: %d fields", key, len(chunk))
+            got = _unrecorded(session, case_id, chunk, periods, run_id, extractor)
+        out.extend(got)
+        if progress is not None:
+            progress(done, len(calls))
     return out
 
 
