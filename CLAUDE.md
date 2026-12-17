@@ -16,7 +16,7 @@ Product: **Saakshya** (साक्ष्य, "evidence"), tagline "Every number
 ## How to run (Windows; uv is not on PATH, so use `python -m uv`)
 ```
 cd backend
-python -m uv run pytest -q              # 1250 passed, 1 skipped (Hindi OCR) as of 2026-12-16 (run with SAAKSHYA_STORAGE_DIR unset)
+python -m uv run pytest -q              # 1279 passed, 1 skipped (Hindi OCR) as of 2026-12-18 (run with SAAKSHYA_STORAGE_DIR unset)
 python -m uv run saakshya extract tonbo --provider replay   # offline replay of the recorded qwen2.5:7b run (~7 s)
 python -m uv run saakshya eval extraction tonbo --include-unverified   # score vs gold (gold unverified)
 python -m uv run saakshya groundtruth check tonbo   # Phase 1 configs + gold set
@@ -27,7 +27,7 @@ python -m uv run saakshya serve          # FastAPI on :8000, /docs; needs SAAKSH
 python -m uv run saakshya users sync     # demo users from config/users.yaml (password <firstname>-demo-pass)
 python -m uv run saakshya eval all       # rubric scorecard for every seeded case → storage/eval/scorecard.{json,md}; --no-determinism is faster
 ```
-Frontend (from `frontend/`): `npm run lint`, `npm test -- --run` (77 tests), `npm run build`, `npm run dev` (:5173, proxies /api → :8000). Playwright: `E2E_BASE_URL=http://localhost:8080 npm run e2e` (smoke; required variable; it WRITES to that stack) and `CAPTURE_DIR=… E2E_BASE_URL=… npm run capture` (numbered PNGs).
+Frontend (from `frontend/`): `npm run lint`, `npm test -- --run` (106 tests), `npm run build`, `npm run dev` (:5173, proxies /api → :8000). Playwright: `E2E_BASE_URL=http://localhost:8080 npm run e2e` (smoke; required variable; it WRITES to that stack) and `CAPTURE_DIR=… E2E_BASE_URL=… npm run capture` (numbered PNGs).
 Whole stack: `docker compose up --build` → http://localhost:8080 (seeds both cases from replay on first start, healthy ≈ 209 s with warm caches; reset with `docker compose down -v`). A blank `SAAKSHYA_JWT_SECRET` makes the entrypoint generate a random secret into the volume. `scripts/demo.ps1` (wait + print logins; `-E2E` runs the smoke), `scripts/ci.ps1` (ruff + pytest + npm ci/lint/test/build; same as `.github/workflows/ci.yml`).
 Tesseract 5.4: Program Files tessdata (not writable) has eng+osd; eng, osd and hin are in C:/Users/Acer/AppData/Local/saakshya/tessdata, used via `SAAKSHYA_TESSDATA_DIR` (set it when seeding). Second OCR engine: rapidocr-onnxruntime (pip). LibreOffice is not installed.
 LLM: Ollama 0.40 installed (`%LOCALAPPDATA%/Programs/Ollama/ollama.exe`, model qwen2.5:7b, ~60 s cold start, full live extract ≈ 28 min). Gemini via `GEMINI_API_KEY` in env or `backend/.env` (gitignored) — **not configured yet**. Providers: `--provider ollama|gemini|replay|none`; `--record` writes replay fixtures to data/replay/ (public docs only; private → data/replay_private, gitignored).
@@ -96,6 +96,12 @@ LLM: Ollama 0.40 installed (`%LOCALAPPDATA%/Programs/Ollama/ollama.exe`, model q
   - **Scorecard (`saakshya eval all`):** tonbo 12 pass / 1 info / 0 fail; govindah 11 pass / 2 info / 0 fail. Extraction rows are INFO while gold is unverified (tonbo 117/148 = 79.1%, govindah 23/59 = 39.0%). Recalc 0 mismatches in both tiers; traceability 100%; determinism identical.
   - **Tonbo now:** rating.rating MISSING (4.2.1 MANUAL_REVIEW "no rating"); 26 hard blocks (was 30: not-applicable OFS fields no longer block). Utilisation at bid 10: 4.3.1 96.00%, 4.4.1 40.00, 4.4.2 74.00, 4.4.3 75.20.
   - **Demo (R15):** meera.approver corrects, regenerates, submits; her approval gets 409 (maker-checker); kabir.approver approves; nina.viewer sees masks. No real CONFLICT exists in either case — never fabricate one. Present the correction as `risk.top_customer_concentration` FY2026 98.17 → 77.83 (RHP p.29); see `docs/demo-script.md`.
+- **UI redesign + New IPO page: DONE on branch `saakshya-ui` (2026-12-18), NOT merged to `main`** (merge only when the user says). Built natively (no subagents). Spec `docs/superpowers/specs/2026-12-17-saakshya-ui-redesign-and-new-ipo-design.md`, plan `docs/superpowers/plans/2026-12-17-saakshya-ui-redesign-and-new-ipo.md`, ledger `.superpowers/sdd/2026-12-17-saakshya-ui-redesign-and-new-ipo/progress.md` (rulings + deferred minors; final review was a self-review).
+  - **Look:** ink #0E2A24 / saffron #E9A23B / mist palette, Cambria headings, saffron "evidence marker"; Dashboard is a verdict page; Fields has a gate bar and pulsing PDF highlight; IC note is a paper document with provenance underlines and a Source drawer (dialog). The browser still computes no amounts.
+  - **New IPO:** `/cases/new` (form; needs `run`) and `/runs/:jobId` (live stepper, log, Cancel/Retry/Open case). Backend `saakshya/pipeline/new_ipo.py` (PipelineJob, one run at a time on a daemon thread, stages register→parse→extract→analyse→render→score, interrupted jobs swept at startup) and `api/routes_pipeline.py` (`GET /pipeline/providers`, `GET /pipeline/bank-industries`, `GET/POST /pipeline/runs`, `GET /pipeline/runs/{id}`, `POST …/cancel`, `POST …/retry`). Case files go to `storage/cases/<slug>/` with the synthetic bank policy and a generated CME. Docker reaches host Ollama via `SAAKSHYA_OLLAMA_HOST` (default host.docker.internal:11434).
+  - **Live proof:** Govindah RHP as `govindah-live` with qwen2.5:7b (scratch storage) succeeded in ~60 min (extract 50 min 55 s, render 6 min 36 s); 4 usable / 30 review / 147 missing; verify-audit ok (35 events). Screens `docs/demo-screens/15–19`.
+  - **Limits:** one run at a time (409 otherwise); a new case has no answer key ("no answer key" rows); industry mapping unconfirmed → industry-limit rule needs review; Ollama must be running on the host (it is not auto-started).
+  - **Tests:** backend 1279 passed, 1 skipped; frontend 106 (Vitest); Playwright smoke 1 passed on a fresh Docker stack.
 - **User to-do (current, consolidated):**
   1. Hand-verify both gold sets (`data/cases/{tonbo,govindah}/ground_truth.yaml`, with each `GROUND_TRUTH_NOTES.md`). Check the row and period column by eye. At least 75 Tonbo entries must be verified.
   2. Sign off the policy rules in `config/policy_rules.yaml`, or leave them unsigned (conclusions stay "provisional").

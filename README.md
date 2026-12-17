@@ -174,6 +174,13 @@ How to read it:
   promoters' post-issue holding and a rating rationale are not in our evidence pack. 4.3.1
   (industry exposure) passes near the limit at a ₹10 crore bid (38 + 10 = 48 ≤ 50) and fails at
   ₹15 crore (53). Govindah is also BLOCKED.
+- **A live New IPO run, measured (2026-12-17).** The Govindah prospectus (432 pages) uploaded
+  through the New IPO page as `govindah-live`, with `qwen2.5:7b` on a laptop: register 0 s, read
+  and OCR 1 min 51 s, extract and verify 50 min 55 s, analyse 11 s, write the outputs 6 min 36 s,
+  score 10 s, about **60 minutes** in all. Extraction left 4 values usable, 30 for review and 147
+  missing (of 181 field-periods), close to the recorded Govindah run. The case has no answer
+  key, so its accuracy rows read "no answer key"; its audit chain verifies (35 events) and
+  output v1 exists. Screens 15–19 in [docs/demo-screens/](docs/demo-screens/).
 - The Docker stack builds its scorecard with `--no-determinism` to start faster, so its dashboard
   lacks the last row; the rest matches.
 
@@ -270,8 +277,13 @@ one. GitHub Actions runs the same steps as `scripts/ci.ps1` (`.github/workflows/
 - **Thin AI narrative.** The local `qwen2.5:7b` passes the critic on few sections (Tonbo:
   Executive Summary and Strengths; Govindah: Executive Summary and Valuation). The rest read
   "AI narrative unavailable – reviewer to draft". Gemini is not configured yet.
-- **No live LLM in the demo.** Docker, CI and the scorecard use recorded answers. A prompt change
-  needs a re-record with Ollama (tens of minutes).
+- **The seeded cases use recorded answers.** Docker, CI and the scorecard replay a recorded
+  model run; a prompt change needs a re-record with Ollama (tens of minutes). Only the New IPO
+  page calls a live model, and it needs Ollama (or a Gemini key) on the host.
+- **New IPO runs one at a time, and slowly.** About an hour for a 400–500 page prospectus with
+  the local 7B model; a second run waits with a 409 until the first ends. A new case has no
+  answer key, and its bank-industry mapping is unconfirmed, so the industry-limit rule goes to
+  manual review.
 - **Low SME recall** (23/59 on Govindah), for the parsing reason above.
 - **Viewer masking covers numbers, not free text.** Comments and override reasons are shown to
   viewers as written; whether they should be masked is a policy decision left to the bank.
