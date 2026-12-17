@@ -8,6 +8,7 @@ import type {
   Comment,
   CommentEntity,
   Dismissal,
+  DocType,
   DocumentItem,
   DocumentMeta,
   ExceptionItem,
@@ -345,3 +346,21 @@ function useRunAction(jobId: number, action: 'cancel' | 'retry') {
 
 export const useCancelRun = (jobId: number) => useRunAction(jobId, 'cancel')
 export const useRetryRun = (jobId: number) => useRunAction(jobId, 'retry')
+
+/** POST /cases/{id}/documents/fetch: the server fetches a public PDF from an allowlisted host. */
+export interface FetchDocumentIn {
+  url: string
+  doc_type: DocType
+  source_owner: string
+  doc_date: string | null
+  version_label: string | null
+}
+
+export function useFetchDocument(caseId: number) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (body: FetchDocumentIn) =>
+      apiFetch<DocumentItem>(`/cases/${caseId}/documents/fetch`, { method: 'POST', body: JSON.stringify(body) }),
+    onSuccess: () => client.invalidateQueries({ queryKey: qk.documents(caseId) }),
+  })
+}

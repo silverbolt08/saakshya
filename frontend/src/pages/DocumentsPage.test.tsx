@@ -38,11 +38,13 @@ describe('DocumentsPage', () => {
     expect(screen.getByText('abcdef012345')).toBeInTheDocument()
     expect(screen.getAllByText('Masked – DCM-only').length).toBeGreaterThan(0)
     expect(screen.queryByRole('button', { name: /upload/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add from a link' })).not.toBeInTheDocument()
   })
 
   it('shows Upload to an analyst', async () => {
     renderCaseTab(<DocumentsPage />, 'analyst')
     expect(await screen.findByText('rhp.pdf')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /upload document/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add from a link' })).toBeInTheDocument()
   })
 })

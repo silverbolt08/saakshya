@@ -74,6 +74,18 @@ it), or a Gemini key in `SAAKSHYA_GEMINI_API_KEY` (only the public prospectus is
 Gemini). A new case gets the same synthetic bank policy and exposure data as the demo cases,
 and has no answer key, so its accuracy row reads "no answer key".
 
+### Add a public document from a link
+
+On a case's Documents page, **Add from a link** (analyst and above) takes the link to a public PDF:
+an exchange filing, a price-band ad, a rating rationale, the prospectus, or a web-archive copy of
+a page. The server fetches it, registers it like an upload, and records the link, the address
+actually served, the size, the SHA-256 and the time in the audit chain. Guardrails: https only, the
+host must be on [config/fetch_allowlist.yaml](config/fetch_allowlist.yaml) (SEBI, BSE, NSE, the
+rating agencies, web.archive.org; the bank can add more), every address the host resolves to must
+be public, at most 3 redirects (each re-checked), 30 s, 100 MB, and the body must be a PDF.
+A primary document needs its publication date, which decides admissibility; a market snapshot is
+stamped with its fetch time instead.
+
 ### Demo logins
 
 Synthetic, fictional users for the **local demo only** (`config/users.yaml` stores only scrypt
@@ -288,6 +300,10 @@ one. GitHub Actions runs the same steps as `scripts/ci.ps1` (`.github/workflows/
 - **Viewer masking covers numbers, not free text.** Comments and override reasons are shown to
   viewers as written; whether they should be masked is a policy decision left to the bank.
 - **No backup video yet.** [docs/demo-screens/](docs/demo-screens/) holds the screenshot sequence.
+- **Fetch by link takes PDFs only, from allowlisted hosts.** An HTML page must be saved as PDF
+  and uploaded. The private-address check runs when the host is resolved; a host that changes
+  its DNS answer before the connection (DNS rebinding) is not fully defended against, so keep
+  the allowlist to well-known public sites.
 - Prototype scope: SQLite, a single node, local JWT users (no SSO), no migrations.
 
 ## Design decisions (ADRs)

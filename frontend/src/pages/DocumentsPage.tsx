@@ -2,6 +2,7 @@ import { Check, Copy } from 'lucide-react'
 import { useState } from 'react'
 import { MaskedValue } from '@/components/MaskedValue'
 import { StatusBadge } from '@/components/StatusBadge'
+import { FetchDialog } from '@/components/FetchDialog'
 import { DOC_TYPE_LABELS, UploadDialog } from '@/components/UploadDialog'
 import {
   Table,
@@ -70,7 +71,12 @@ export function DocumentsPage() {
             Rank 1 is the most authoritative source.
           </p>
         </div>
-        {can('run') && <UploadDialog caseId={kase.id} />}
+        {can('run') && (
+          <div className="flex gap-2">
+            <FetchDialog caseId={kase.id} />
+            <UploadDialog caseId={kase.id} />
+          </div>
+        )}
       </div>
 
       {docs.isLoading && <p className="mt-6 text-sm text-slate">Loading documents…</p>}
