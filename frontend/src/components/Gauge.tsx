@@ -5,11 +5,12 @@ export interface GaugeProps {
   utilisationPct: string | null | undefined
   nearLimit?: boolean
   failed?: boolean
+  size?: 'sm' | 'lg'
 }
 
 /** A limit's utilisation as a bar. The bar width is presentation geometry taken from the
  * server's string; no amount is computed here. */
-export function Gauge({ utilisationPct, nearLimit = false, failed = false }: GaugeProps) {
+export function Gauge({ utilisationPct, nearLimit = false, failed = false, size = 'sm' }: GaugeProps) {
   if (utilisationPct === null || utilisationPct === undefined)
     return <span className="text-xs text-slate">—</span>
   if (isMasked(utilisationPct)) return <MaskedValue />
@@ -25,11 +26,11 @@ export function Gauge({ utilisationPct, nearLimit = false, failed = false }: Gau
         aria-valuemax={100}
         aria-valuenow={width}
         aria-valuetext={`${utilisationPct}% of the limit used`}
-        className="h-2 overflow-hidden rounded-full bg-mist ring-1 ring-border ring-inset"
+        className={`${size === 'lg' ? 'h-3.5' : 'h-2'} overflow-hidden rounded-full bg-mist ring-1 ring-border ring-inset`}
       >
         <div className={`h-full rounded-full ${tone}`} style={{ width: `${width}%` }} />
       </div>
-      <span className="text-[11px] text-slate">{`${utilisationPct}%`}</span>
+      <span className={`figure ${size === 'lg' ? 'font-heading text-[1.5rem] leading-tight text-ink' : 'text-[11px] text-slate'}`}>{`${utilisationPct}%`}</span>
     </div>
   )
 }

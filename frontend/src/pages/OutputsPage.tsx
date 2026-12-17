@@ -99,9 +99,9 @@ function Workflow({ latest }: { latest: OutputVersion }) {
   }
 
   return (
-    <section className="rounded-md border border-border p-4" aria-label="Review workflow">
+    <section className="rounded-xl border-t-4 border-t-saffron bg-white p-5 shadow-card" aria-label="Review workflow">
       <div className="flex items-center gap-2">
-        <h3 className="font-heading text-base text-ink">Workflow · v{latest.version}</h3>
+        <h3 className="font-heading text-[1.2rem] text-ink">Workflow · v{latest.version}</h3>
         <StatusBadge status={state} />
       </div>
       <div className="mt-3 flex flex-wrap items-end gap-3">
@@ -146,9 +146,9 @@ function Workflow({ latest }: { latest: OutputVersion }) {
           {errorText(move.error)}
         </p>
       )}
-      <ol className="mt-3 grid gap-1 text-xs text-slate" aria-label="Transitions">
+      <ol className="mt-4 grid gap-1.5 border-l-2 border-mist pl-4 text-xs text-slate" aria-label="Transitions">
         {(history.data ?? []).map((t) => (
-          <li key={t.id}>
+          <li key={t.id} className="relative before:absolute before:top-1.5 before:-left-[21px] before:size-2 before:rounded-full before:bg-jade">
             {istDateTime(t.created_at)} · <strong className="text-ink">{t.actor}</strong> {t.action}: {t.from_state} →{' '}
             {t.to_state}
             {t.reason && <> · “{t.reason}”</>}
@@ -167,8 +167,8 @@ function Compare({ versions }: { versions: OutputVersion[] }) {
   const [pair, setPair] = useState<{ from: number; to: number } | null>(null)
   const diff = useDiff(slug, pair)
   return (
-    <section className="rounded-md border border-border p-4" aria-label="Compare versions">
-      <h3 className="font-heading text-base text-ink">Compare versions</h3>
+    <section className="rounded-xl bg-white p-5 shadow-card" aria-label="Compare versions">
+      <h3 className="font-heading text-[1.1rem] text-ink">Compare versions</h3>
       <div className="mt-2 flex items-end gap-3">
         <div className="grid gap-1">
           <Label htmlFor="cmp-from" className="text-xs text-slate">
@@ -229,17 +229,23 @@ export function OutputsPage() {
   const versions = [...(outputs.data ?? [])].sort((a, b) => b.version - a.version)
 
   return (
-    <div className="grid gap-5 p-6">
+    <div className="mx-auto grid max-w-6xl gap-5 p-6">
       <div className="flex items-start justify-between gap-6">
         <div>
-          <h2 className="font-heading text-xl text-ink">Outputs</h2>
+          <h2 className="font-heading text-[1.6rem] text-ink">Outputs</h2>
           <p className="text-sm text-slate">
             Every render is a new, append-only version. The server sends the masked pack to anyone without DCM
             clearance.
           </p>
         </div>
       </div>
-      {can('run') && <Regenerate latestBid={latest !== null} />}
+      {latest && <Workflow key={`wf-${latest.version}`} latest={latest} />}
+      {can('run') && (
+        <div className="rounded-xl bg-white p-5 shadow-card">
+          <Regenerate latestBid={latest !== null} />
+        </div>
+      )}
+      <div className="rounded-xl bg-white p-2 shadow-card">
       <table className="w-full text-[13px]">
         <thead className="text-left text-xs text-slate">
           <tr>
@@ -254,8 +260,16 @@ export function OutputsPage() {
         <tbody>
           {versions.map((v) => (
             <tr key={v.version} aria-label={`v${v.version}`} className="border-t border-border align-top">
-              <td className="px-2 py-2 font-medium">v{v.version}</td>
-              <td className="px-2 py-2">{istDateTime(v.created_at)}</td>
+              <td className="px-2 py-2">
+                <span className="flex items-center gap-2">
+                  <span
+                    aria-hidden
+                    className={`size-2.5 rounded-full ring-4 ${latest && v.version === latest.version ? 'bg-saffron ring-tint' : 'bg-slate/40 ring-mist'}`}
+                  />
+                  <span className="figure font-heading text-[1.05rem] text-ink">v{v.version}</span>
+                </span>
+              </td>
+              <td className="figure px-2 py-2">{istDateTime(v.created_at)}</td>
               <td className="px-2 py-2">{v.provider}</td>
               <td className="px-2 py-2">
                 <StatusBadge status={v.state} />
@@ -276,7 +290,7 @@ export function OutputsPage() {
           )}
         </tbody>
       </table>
-      {latest && <Workflow key={`wf-${latest.version}`} latest={latest} />}
+      </div>
       {versions.length > 1 && (
         // Keyed by the latest version (distinct from the workflow card's key), so a new render
         // resets the default pair to the newest two.

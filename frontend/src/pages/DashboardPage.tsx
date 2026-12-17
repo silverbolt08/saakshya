@@ -94,6 +94,7 @@ function VerdictBand({ slug }: { slug: string }) {
               utilisationPct={lead.utilisation_pct}
               nearLimit={lead.near_limit}
               failed={lead.status === 'FAIL'}
+              size="lg"
             />
           </div>
           {lead.measure_display && lead.threshold && (

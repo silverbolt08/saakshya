@@ -47,12 +47,13 @@ export function MetricsPage() {
   if (rows.length === 0) return <p className="p-6 text-sm text-slate">No analysis yet for this case.</p>
 
   return (
-    <div className="p-6">
-      <h2 className="font-heading text-xl text-ink">Metrics</h2>
+    <div className="mx-auto max-w-7xl p-6">
+      <h2 className="font-heading text-[1.6rem] text-ink">Metrics</h2>
       <p className="mb-3 text-sm text-slate">
         Every metric is computed by the engine from cited facts. Open a row to see its formula,
         the exact result and where each input came from.
       </p>
+      <div className="mt-4 rounded-xl bg-white p-2 shadow-card">
       <table className="w-full text-[13px]">
         <thead className="text-left text-xs text-slate">
           <tr className="border-b border-border">
@@ -111,6 +112,7 @@ export function MetricsPage() {
           })}
         </tbody>
       </table>
+      </div>
     </div>
   )
 }

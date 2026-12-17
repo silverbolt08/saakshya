@@ -61,10 +61,10 @@ export function DocumentsPage() {
   const docs = useDocuments(kase.id)
 
   return (
-    <div className="px-6 py-5">
+    <div className="mx-auto max-w-7xl px-6 py-6">
       <div className="flex items-end justify-between gap-4">
         <div>
-          <h2 className="font-heading text-xl text-ink">Source documents</h2>
+          <h2 className="font-heading text-[1.6rem] text-ink">Source documents</h2>
           <p className="mt-0.5 text-sm text-slate">
             The registry of every file this case reads, with its checksum and when it was captured.
             Rank 1 is the most authoritative source.
@@ -83,7 +83,7 @@ export function DocumentsPage() {
         <p className="mt-6 text-sm text-slate">No documents yet. Upload the RHP to start.</p>
       )}
       {docs.data && docs.data.length > 0 && (
-        <div className="mt-5 overflow-x-auto rounded-md border border-border">
+        <div className="mt-5 overflow-x-auto rounded-xl bg-white p-2 shadow-card">
           <Table className="text-[13px]">
             <TableHeader className="bg-mist">
               <TableRow>

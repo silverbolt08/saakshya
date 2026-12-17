@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react'
+import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Gauge } from '@/components/Gauge'
 import { MaskedValue, isMasked } from '@/components/MaskedValue'
@@ -42,9 +42,9 @@ function Banner({ report }: { report: PolicyReport }) {
         ? 'border-vermilion bg-vermilion/8'
         : 'border-saffron bg-tint/60'
   return (
-    <div role="status" className={`rounded-md border-l-4 px-4 py-3 ${tone}`}>
+    <div role="status" className={`rounded-xl border-l-4 bg-white px-5 py-4 shadow-card ${tone}`}>
       <p className="text-xs text-slate">Policy conclusion</p>
-      <p className="font-heading text-2xl leading-tight text-ink">{conclusionText(report)}</p>
+      <p className="font-heading text-[1.7rem] leading-tight text-ink">{conclusionText(report)}</p>
       {report.reasons.length > 0 && (
         <ul className="mt-2 grid gap-0.5 text-[13px] text-ink">
           {report.reasons.map((r, i) => (
@@ -69,52 +69,65 @@ function Threshold({ r }: { r: RuleResult }) {
   return <span>{r.threshold === null ? word : `${word} ${r.threshold}`}</span>
 }
 
-function RuleRow({ r, whatIf }: { r: RuleResult; whatIf: RuleResult | null | undefined }) {
+function RuleCard({ r, whatIf }: { r: RuleResult; whatIf: RuleResult | null | undefined }) {
+  const limit = r.comparator === '<=' && r.utilisation_pct != null
   return (
-    <tr className="border-b border-border/70 align-top">
-      <td className="py-2 pr-3">
-        <p className="font-mono text-[11px] text-slate">{r.rule_id}</p>
-        <p className="font-medium text-ink">{r.title}</p>
-      </td>
-      <td className="py-2 pr-3">
-        <div className="flex flex-col items-start gap-1">
+    <article
+      aria-label={r.title}
+      className={`grid gap-4 rounded-xl bg-white p-5 shadow-card ${limit ? 'md:grid-cols-[minmax(0,1fr)_16rem]' : ''}`}
+    >
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="figure text-[11px] text-slate">{r.rule_id}</p>
           <StatusBadge status={r.status} />
           {r.near_limit && (
-            <span className="rounded-sm bg-exception-fill px-1.5 text-[11px] text-exception-text">Near limit</span>
+            <span className="rounded-full bg-exception-fill px-2 py-px text-[11px] text-exception-text">Near limit</span>
+          )}
+          {whatIf !== undefined && (
+            <span className="ml-auto inline-flex items-center gap-1.5 text-xs text-slate">
+              What-if
+              {whatIf ? (
+                <span data-testid="what-if-status">
+                  <StatusBadge status={whatIf.status} />
+                </span>
+              ) : (
+                '—'
+              )}
+              {whatIf?.measure_display && <span className="figure">{whatIf.measure_display}</span>}
+            </span>
           )}
         </div>
-      </td>
-      {whatIf !== undefined && (
-        <td className="py-2 pr-3">
-          {whatIf ? (
-            <div className="flex flex-col items-start gap-1">
-              <span data-testid="what-if-status">
-                <StatusBadge status={whatIf.status} />
-              </span>
-              {whatIf.measure_display && <span className="text-xs text-slate">{whatIf.measure_display}</span>}
-            </div>
-          ) : (
-            '—'
-          )}
-        </td>
+        <h4 className="mt-1 font-heading text-[1.15rem] text-ink">{r.title}</h4>
+        <dl className="mt-2 grid grid-cols-[6rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-[13px]">
+          <dt className="text-slate">Measure</dt>
+          <dd className="figure break-words text-ink">
+            <Text value={r.measure_display} />
+          </dd>
+          <dt className="text-slate">Threshold</dt>
+          <dd className="figure text-ink">
+            <Threshold r={r} />
+          </dd>
+        </dl>
+        {r.reasons.length > 0 && (
+          <ul className="mt-3 grid gap-0.5 border-t border-border/70 pt-2 text-xs text-ink/85">
+            {r.reasons.map((x, i) => (
+              <li key={i}>{isMasked(x) ? <MaskedValue /> : x}</li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {r.utilisation_pct != null && (
+        <div className={limit ? 'self-center rounded-lg bg-mist/70 p-4' : ''}>
+          {limit && <p className="mb-2 text-xs text-slate">Share of the limit used</p>}
+          <Gauge
+            utilisationPct={r.utilisation_pct}
+            nearLimit={r.near_limit}
+            failed={r.status === 'FAIL'}
+            size={limit ? 'lg' : 'sm'}
+          />
+        </div>
       )}
-      <td className="py-2 pr-3 break-words">
-        <Text value={r.measure_display} />
-      </td>
-      <td className="py-2 pr-3">
-        <Threshold r={r} />
-      </td>
-      <td className="py-2 pr-3">
-        <Gauge utilisationPct={r.utilisation_pct} nearLimit={r.near_limit} failed={r.status === 'FAIL'} />
-      </td>
-      <td className="py-2 text-xs text-ink">
-        <ul className="grid gap-0.5">
-          {r.reasons.map((x, i) => (
-            <li key={i}>{isMasked(x) ? <MaskedValue /> : x}</li>
-          ))}
-        </ul>
-      </td>
-    </tr>
+    </article>
   )
 }
 
@@ -141,7 +154,7 @@ function WhatIfForm({ onResult }: { onResult: (bid: string, r: PolicyReport) => 
       ? run.error.detail
       : run.error?.message
   return (
-    <form onSubmit={submit} className="flex flex-wrap items-end gap-3 rounded-md bg-mist/60 px-4 py-3">
+    <form onSubmit={submit} className="flex flex-wrap items-end gap-3 rounded-xl bg-ink px-5 py-4 text-white shadow-card [&_label]:text-sage">
       <div className="grid gap-1">
         <Label htmlFor="wi-bid" className="text-xs text-slate">
           Proposed bid (₹ crore)
@@ -155,15 +168,15 @@ function WhatIfForm({ onResult }: { onResult: (bid: string, r: PolicyReport) => 
           onChange={(e) => setBid(e.target.value)}
         />
       </div>
-      <Button type="submit" size="sm" disabled={run.isPending}>
+      <Button type="submit" size="sm" className="bg-saffron text-ink hover:bg-saffron/85" disabled={run.isPending}>
         {run.isPending ? 'Running…' : 'Run what-if'}
       </Button>
-      <p className="max-w-md text-xs text-slate">
+      <p className="max-w-md text-xs text-sage">
         Recomputes the bid-dependent limits for this amount. Nothing is saved except an audit
         event; the saved analysis does not change.
       </p>
       {error && (
-        <p role="alert" className="basis-full text-sm text-vermilion">
+        <p role="alert" className="basis-full rounded-sm bg-white px-2 py-1 text-sm text-vermilion">
           {error}
         </p>
       )}
@@ -192,11 +205,10 @@ export function PolicyPage() {
     { title: 'Checks', rows: report.results.filter((r) => r.kind !== 'limit') },
     { title: 'Limits', rows: report.results.filter((r) => r.kind === 'limit') },
   ].filter((g) => g.rows.length > 0)
-  const cols = whatIf ? 7 : 6
 
   return (
-    <div className="grid gap-4 p-6">
-      <h2 className="font-heading text-xl text-ink">Policy</h2>
+    <div className="mx-auto grid max-w-7xl gap-5 p-6">
+      <h2 className="font-heading text-[1.6rem] text-ink">Policy</h2>
       <Banner report={report} />
       {dcm && (
         <WhatIfForm onResult={(bid, r) => setWhatIf({ bid, report: r })} />
@@ -206,33 +218,16 @@ export function PolicyPage() {
           What-if at ₹ {whatIf.bid} crore: <strong>{conclusionText(whatIf.report)}</strong>
         </p>
       )}
-      <table className="w-full text-[13px]">
-        <thead className="text-left text-xs text-slate">
-          <tr className="border-b border-border">
-            <th className="py-1.5 pr-3 font-medium">Rule</th>
-            <th className="w-28 py-1.5 pr-3 font-medium">Status</th>
-            {whatIf && <th className="w-32 py-1.5 pr-3 font-medium">{`What-if at ₹ ${whatIf.bid} crore`}</th>}
-            <th className="py-1.5 pr-3 font-medium">Measure</th>
-            <th className="w-32 py-1.5 pr-3 font-medium">Threshold</th>
-            <th className="w-36 py-1.5 pr-3 font-medium">Utilisation</th>
-            <th className="py-1.5 font-medium">Reasons</th>
-          </tr>
-        </thead>
-        <tbody>
-          {groups.map((g) => (
-            <Fragment key={g.title}>
-              <tr>
-                <th colSpan={cols} scope="colgroup" className="bg-mist/60 px-2 py-1 text-left text-xs font-semibold text-ink">
-                  {g.title}
-                </th>
-              </tr>
-              {g.rows.map((r) => (
-                <RuleRow key={r.rule_id} r={r} whatIf={whatIf ? (byId.get(r.rule_id) ?? null) : undefined} />
-              ))}
-            </Fragment>
-          ))}
-        </tbody>
-      </table>
+      {groups.map((g) => (
+        <section key={g.title} aria-label={g.title} className="grid gap-3">
+          <h3 className="font-heading text-[1.15rem] text-ink">{g.title}</h3>
+          <div className="grid gap-3 xl:grid-cols-2">
+            {g.rows.map((r) => (
+              <RuleCard key={r.rule_id} r={r} whatIf={whatIf ? (byId.get(r.rule_id) ?? null) : undefined} />
+            ))}
+          </div>
+        </section>
+      ))}
     </div>
   )
 }

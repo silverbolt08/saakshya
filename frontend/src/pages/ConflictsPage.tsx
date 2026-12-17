@@ -54,7 +54,7 @@ function AlternativeCard({ fact, alt }: { fact: Fact; alt: Alternative }) {
 function ConflictCard({ fact, onResolve }: { fact: Fact; onResolve?: () => void }) {
   const titleId = `conflict-${fact.field_id}-${fact.period ?? 'none'}`
   return (
-    <article aria-labelledby={titleId} className="rounded-lg border border-border bg-mist/40 p-4">
+    <article aria-labelledby={titleId} className="rounded-xl border-t-4 border-t-vermilion bg-white p-5 shadow-card">
       <header className="mb-3 flex items-start justify-between gap-4">
         <div>
           <h2 id={titleId} className="font-heading text-lg leading-snug text-ink">
@@ -99,9 +99,9 @@ export function ConflictsPage() {
     )
   const facts = conflicts.data ?? []
   return (
-    <div className="grid gap-4 p-6">
+    <div className="mx-auto grid max-w-7xl gap-5 p-6">
       <div>
-        <h2 className="font-heading text-xl text-ink">Conflicts</h2>
+        <h2 className="font-heading text-[1.6rem] text-ink">Conflicts</h2>
         <p className="text-sm text-slate">
           Sources that disagree on a value. Each alternative shows the line it was read from. A
           reviewer chooses one with a written reason; the ranking is a suggestion only.
@@ -112,7 +112,18 @@ export function ConflictsPage() {
           Resolution recorded. {REGENERATE_NOTE}
         </p>
       )}
-      {facts.length === 0 && <p className="text-sm text-slate">No field has conflicting sources.</p>}
+      {facts.length === 0 && (
+        <div className="flex items-start gap-4 rounded-xl bg-white p-6 shadow-card">
+          <span aria-hidden className="mt-1 size-3 shrink-0 rounded-full bg-jade ring-4 ring-jade/15" />
+          <div>
+            <p className="font-heading text-[1.15rem] text-ink">No field has conflicting sources.</p>
+            <p className="mt-1 max-w-xl text-sm text-slate">
+              Every field read from more than one place agreed within its tolerance. When sources disagree, each
+              alternative appears here beside the page it came from.
+            </p>
+          </div>
+        </div>
+      )}
       {facts.map((f) => (
         <ConflictCard
           key={`${f.field_id}|${f.period ?? ''}`}

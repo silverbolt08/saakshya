@@ -74,10 +74,10 @@ export function AuditPage() {
   const rows = events.data ?? []
 
   return (
-    <div className="grid gap-4 p-6">
+    <div className="mx-auto grid max-w-7xl gap-5 p-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h2 className="font-heading text-xl text-ink">Audit</h2>
+          <h2 className="font-heading text-[1.6rem] text-ink">Audit</h2>
           <p className="text-sm text-slate">
             Every state change, hash-chained. Each event’s hash covers the one before it.
           </p>
@@ -90,7 +90,9 @@ export function AuditPage() {
           {verify.data && (
             <p
               role="status"
-              className={`text-sm font-medium ${verify.data.ok ? 'text-jade' : 'text-vermilion'}`}
+              className={`inline-flex items-center gap-2 rounded-full px-4 py-1.5 font-heading text-[1.05rem] text-white shadow-card ${
+                verify.data.ok ? 'bg-jade' : 'bg-vermilion'
+              }`}
             >
               {verify.data.ok
                 ? `Chain OK — ${verify.data.checked} events checked`
@@ -117,6 +119,7 @@ export function AuditPage() {
       ) : events.isLoading ? (
         <p className="text-sm text-slate">Loading the audit log…</p>
       ) : (
+        <div className="rounded-xl bg-white p-2 shadow-card">
         <table className="w-full table-fixed text-[13px]">
           <thead className="text-left text-xs text-slate">
             <tr>
@@ -142,6 +145,7 @@ export function AuditPage() {
             )}
           </tbody>
         </table>
+        </div>
       )}
       <div className="flex items-center gap-2">
         <Button type="button" variant="outline" size="sm" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>

@@ -74,8 +74,8 @@ export async function runDemo(page: Page, snap: Snap) {
   await expect(page.locator('a[href^="/cases/"]').first()).toBeVisible()
   await snap('cases')
   await page.goto(`/cases/${CASE}/dashboard`)
-  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Scorecard' }).getByRole('table')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Verdict' })).toBeVisible()
+  await expect(page.getByRole('region', { name: /Evaluation scorecard/ }).getByRole('table')).toBeVisible()
   await snap('dashboard')
 
   // 2. Fields: PAT FY2026 opens on its source page with the cited words highlighted.
@@ -127,7 +127,7 @@ export async function runDemo(page: Page, snap: Snap) {
   await expect(page.getByRole('heading', { level: 3, name: 'Executive Summary' })).toBeVisible()
   const line = page.getByRole('listitem').filter({ hasText: 'Profit after tax (FY2026)' })
   await line.getByRole('button', { name: /^RHP p\.\d+$/ }).click()
-  const pane = page.getByRole('complementary', { name: 'Source' })
+  const pane = page.getByRole('dialog', { name: 'Source' })
   await expect(pane.getByTestId('evidence-mark').first()).toBeVisible({ timeout: 60_000 })
   await line.scrollIntoViewIfNeeded()
   await snap('note-click-to-source')

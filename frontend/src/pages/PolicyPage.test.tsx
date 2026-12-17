@@ -76,7 +76,7 @@ describe('PolicyPage', () => {
 
   it('lists every rule with status, measure, threshold, near-limit and a server-driven gauge', async () => {
     renderCaseTab(<PolicyPage />)
-    const row = (await screen.findByText('Industry exposure')).closest('tr') as HTMLElement
+    const row = (await screen.findByText('Industry exposure')).closest('article') as HTMLElement
     expect(within(row).getByText('Pass')).toBeInTheDocument()
     expect(within(row).getByText(/near limit/i)).toBeInTheDocument()
     const gauge = within(row).getByRole('meter')
@@ -96,7 +96,7 @@ describe('PolicyPage', () => {
     )
     const call = mocked.mock.calls.find(([p]) => p === '/cases/tonbo/what-if')
     expect(JSON.parse(call?.[1]?.body as string)).toEqual({ bid_amount: '15' })
-    const row = screen.getByText('Industry exposure').closest('tr') as HTMLElement
+    const row = screen.getByText('Industry exposure').closest('article') as HTMLElement
     expect(await within(row).findByTestId('what-if-status')).toHaveTextContent('Fail')
     expect(within(row).getByText('Pass')).toBeInTheDocument()
   })
@@ -112,7 +112,7 @@ describe('PolicyPage', () => {
   it('gives a viewer no what-if form and shows masked values as masked', async () => {
     mockApi(maskedReport)
     renderCaseTab(<PolicyPage />, 'viewer')
-    const row = (await screen.findByText('Industry exposure')).closest('tr') as HTMLElement
+    const row = (await screen.findByText('Industry exposure')).closest('article') as HTMLElement
     expect(within(row).getAllByTitle('Visible to the DCM desk only').length).toBeGreaterThanOrEqual(3)
     expect(within(row).queryByRole('meter')).not.toBeInTheDocument()
     expect(screen.queryByLabelText(/proposed bid/i)).not.toBeInTheDocument()
