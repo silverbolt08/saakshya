@@ -12,7 +12,8 @@ ENV PYTHONUNBUFFERED=1 \
 RUN apt-get update \
     && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-hin libgl1 libglib2.0-0 \
     && rm -rf /var/lib/apt/lists/* \
-    && pip install --no-cache-dir uv
+    && pip install --no-cache-dir uv==0.13.13 \
+    && useradd --create-home --uid 10001 saakshya
 
 WORKDIR /app/backend
 # Dependencies first (cached unless the lock changes), then the project itself.
@@ -26,8 +27,10 @@ COPY config ./config
 COPY data ./data
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN sed -i 's/\r$//' /usr/local/bin/entrypoint.sh && chmod +x /usr/local/bin/entrypoint.sh \
-    && mkdir -p /app/storage
+    && mkdir -p /app/storage && chown saakshya:saakshya /app/storage
 
+# Run as an unprivileged user; it owns only the storage volume.
+USER saakshya
 WORKDIR /app/backend
 EXPOSE 8000
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

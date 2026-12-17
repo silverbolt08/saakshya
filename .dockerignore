@@ -12,6 +12,7 @@ storage/
 **/*.pyc
 backend/.env
 **/.env
+**/.env.*
 frontend/dist/
 frontend/test-results/
 frontend/playwright-report/

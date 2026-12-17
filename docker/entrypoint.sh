@@ -19,8 +19,9 @@ fi
 
 if [ ! -f "$MARKER" ]; then
     echo "[entrypoint] first start: seeding the demo cases (replay fixtures, no LLM)"
-    # A half-seeded DB from an interrupted start is discarded; the marker is written last.
-    rm -f "$STORAGE/saakshya.db"
+    # Anything left by an interrupted start (DB, WAL files, output folders) is discarded, so
+    # the demo always starts at v1; only the JWT secret is kept. The marker is written last.
+    find "$STORAGE" -mindepth 1 -maxdepth 1 ! -name .jwt-secret -exec rm -rf {} +
     saakshya users sync
     for entry in tonbo:10 govindah:1; do
         slug="${entry%%:*}"
