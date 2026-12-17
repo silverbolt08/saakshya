@@ -802,6 +802,12 @@ fields:
   aliases:
   - 'Restated Profit / (Loss) for the period / year, net of tax'
   - Restated profit for the year
+  row_labels:
+  - Profit for the period/year
+  - Profit for the year/period
+  - Profit for the year
+  - Profit for the period
+  - Profit After Tax
   category: financial
   unit: INR_crore
   periods: annual_3_plus_stub
@@ -854,6 +860,8 @@ fields:
   label: Finance costs
   aliases:
   - Finance Costs
+  row_labels:
+  - Finance Cost
   category: financial
   unit: INR_crore
   periods: annual_3_plus_stub
@@ -872,6 +880,8 @@ fields:
   aliases:
   - Depreciation and Amortisation Expenses
   - Depreciation and amortization expense
+  row_labels:
+  - Depreciation and Amortisation Expense
   category: financial
   unit: INR_crore
   periods: annual_3_plus_stub
@@ -889,6 +899,8 @@ fields:
   label: Net worth
   aliases:
   - Net Worth
+  row_labels:
+  - Restated Net Worth
   category: financial
   unit: INR_crore
   periods: annual_3_plus_stub

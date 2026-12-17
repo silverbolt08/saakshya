@@ -143,6 +143,8 @@ _UNIT_PAREN = re.compile(
     rf"\(\s*(?:all\s+)?(?:(?:amounts?|figures?)\s+)?(?:are\s+)?(?:in\s+)?(?:({_CUR})\s*)?"
     rf"(?:in\s+)?(?:{_SCALE}(?![\w']))?\s*(?:[,;][^()]*)?\)"
 )
+# "(Face value INR 10 per share)" describes the EPS row, not the table's unit.
+_FACE_VALUE = re.compile(r"\bface\s+value\b|\bper\s+(?:equity\s+)?share\b")
 _UNIT_PROSE = re.compile(rf"\b(?:amounts?\s+are\s+)?in\s+{_SCALE}\s+of\s+indian\s+rupees")
 
 
@@ -157,7 +159,7 @@ def unit_scale(page_text: str) -> Scale | None:
         m = _UNIT_PAREN.fullmatch(p[0])
         if m and (m[1] or m[2]):
             found.add(scale_key(m[2]) if m[2] else "none")
-        elif _HAS_CUR.search(p[0]):
+        elif _HAS_CUR.search(p[0]) and not _FACE_VALUE.search(p[0]):
             return None
     for m in _UNIT_PROSE.finditer(t):
         found.add(scale_key(m[1]))
@@ -184,12 +186,16 @@ _TRAIL = [
 ]
 
 
+# A list marker before a row's name: "I. ", "IX. ", "A. ", "1. ", "(a) ", "(iv) ".
+_LEAD_MARKER = re.compile(r"^(?:(?:[ivxlcdm]{1,5}|[a-z]|\d{1,2})\.|\((?:[ivxlcdm]{1,5}|[a-z]|\d{1,2})\))\s+")
+
+
 def clean_label(label: str) -> tuple[str, str | None]:
     """(core label, unit hint). The core is normalised with trailing units, note numbers,
     footnote markers and formula references removed. The unit hint is a scale word
     ("million", "lakh", ...), "inr" (plain rupees), "percent", "times", None, or
     "conflict" when the label states two different units."""
-    s = normalise_text(label)
+    s = _LEAD_MARKER.sub("", normalise_text(label), count=1)
     units: set[str] = set()
     changed = True
     while changed and s:

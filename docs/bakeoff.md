@@ -54,6 +54,12 @@ The replay run re-serves the recorded ollama answers, so its scores match the la
 | none (rules only), after fix round 1 | none | 20261214T162842Z-none | 1.4 | 20.3% | 12 | 0 | 0 | 0 | 47 | 59 |
 | ollama (local, live, re-recorded), after fix round 1 | qwen2.5:7b | 20261214T162853Z-ollama | 698.0 * | 39.0% | 23 | 0 | 4 | 0 | 32 | 59 |
 | replay, after fix round 1 | qwen2.5:7b | 20261214T164042Z-replay | 4.1 | 39.0% | 23 | 0 | 4 | 0 | 32 | 59 |
+| none (rules only), after fix round 2 | none | 20261217T221214Z-none | 2.2 | 20.3% | 12 | 0 | 0 | 0 | 47 | 59 |
+| ollama (local, live, changed prompts re-recorded), after fix round 2 | qwen2.5:7b | 20261217T215229Z-ollama | 1024.0 † | 33.9% | 20 | 0 | 4 | 0 | 35 | 59 |
+
+† record mode answers unchanged prompts from the existing fixtures and calls the model only for prompts that changed, so the time is not a full live run.
+
+**Fix round 2** (2026-12-18, from the second live run on the Mehta Hitech RHP) strips list markers from row labels ("I. ", "IX. ", "(a) "), lets a page keep its unit when the only other rupee parenthetical is a face value ("(Face value INR 10 per share)"), and adds catalog `row_labels` read only by the rule extractors and gate 3 ("Profit for the period/year"). On Mehta Hitech the rules now read 11 financial fields instead of 2. Tonbo is unchanged (rules only 111, replay 117). On Govindah the rules still read nothing new (reason (1) below stands), but some pages now have a unit, which changes the page header the model is shown; the model answered those changed prompts differently: RoNW FY2024–FY2026 (3 values that matched the gold, all at review) became not found and two valuation text fields appeared at review. Net 23 → 20 correct, usable-wrong still 0. We did not re-run calls to get a better draw.
 
 \* the re-record sent the same prompts as the first run (no fixture changed), so part of the time is the model answering from a warm cache; not comparable with the 2916 s first run.
 

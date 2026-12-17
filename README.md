@@ -157,7 +157,7 @@ from [docs/bakeoff.md](docs/bakeoff.md).
 
 | Rubric | Item | Tonbo (mainboard) | Govindah (SME) |
 |---|---|---|---|
-| Extraction accuracy | Accuracy vs UNVERIFIED gold | 79.1% (117/148), INFO | 39.0% (23/59), INFO |
+| Extraction accuracy | Accuracy vs UNVERIFIED gold | 79.1% (117/148), INFO | 33.9% (20/59), INFO |
 | Extraction accuracy | Usable values that are wrong | **0** (99/99 usable correct) | **0** (3/3) |
 | Numerical accuracy | Working formulas recomputed independently | 133, 0 mismatches; masked 116, 0 | 40, 0 mismatches; masked 24, 0 |
 | Numerical accuracy | Metrics agree with the prospectus's own figure | 100% (10/10) | nothing to cross-check, INFO |
@@ -175,7 +175,7 @@ How to read it:
 
 - **Recall is the weak side; wrong-but-trusted values are zero.** On Tonbo, rules alone get 111
   of 148 with no wrong value; adding the local model gets 117–118. Every wrong value lands in
-  *review*, where a person sees it. On the SME case recall is low (23/59). Its restated tables
+  *review*, where a person sees it. On the SME case recall is low (20/59). Its restated tables
   use a bare-date stub column that breaks row parsing; the fix touches the column model shared
   with gate 3 and was parked to protect Tonbo's zero usable-wrong.
 - **Productivity is measured on a replay run** (Tonbo pipeline about 11 s), so 99.98% flatters
@@ -298,7 +298,7 @@ one. GitHub Actions runs the same steps as `scripts/ci.ps1` (`.github/workflows/
   the local 7B model; a second run waits with a 409 until the first ends. A new case has no
   answer key, and its bank-industry mapping is unconfirmed, so the industry-limit rule goes to
   manual review.
-- **Low SME recall** (23/59 on Govindah), for the parsing reason above.
+- **Low SME recall** (20/59 on Govindah), for the parsing reason above.
 - **Viewer masking covers numbers, not free text.** Comments and override reasons are shown to
   viewers as written; whether they should be masked is a policy decision left to the bank.
 - **No backup video yet.** [docs/demo-screens/](docs/demo-screens/) holds the screenshot sequence.

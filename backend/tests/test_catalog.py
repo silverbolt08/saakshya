@@ -133,3 +133,18 @@ def test_every_multi_period_field_has_aliases():
             assert f.aliases, f.id
             assert all(a.strip() for a in f.aliases), f.id
     assert "Revenue from Operations" in cat.get("financial.revenue_from_operations").aliases
+
+
+def test_row_labels_never_reach_a_model_or_routing():
+    """row_labels widen only the rule extractors and gate 3; prompts and page routing read the
+    label and aliases, so adding a row label leaves recorded replay prompts unchanged."""
+    from saakshya.extract.gap_hunt import _query
+    from saakshya.extract.prompts import field_line
+
+    root = Path(__file__).resolve().parents[2]
+    cat = load_field_catalog(root / "config" / "field_catalog.yaml", root / "config" / "rhp_sections.yaml")
+    spec = next(s for s in cat.fields if s.id == "financial.pat")
+    assert "Profit for the period/year" in spec.row_labels
+    bare = spec.model_copy(update={"row_labels": []})
+    assert field_line(spec, ["FY2026"]) == field_line(bare, ["FY2026"])
+    assert _query(spec) == _query(bare)

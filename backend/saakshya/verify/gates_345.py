@@ -162,7 +162,7 @@ def _with_issue_wording(names: list[str]) -> list[str]:
 def _label_patterns(spec: FieldSpec) -> list[str]:
     senses = sorted(spec.other_senses, key=len, reverse=True)  # longest phrase first
     return _Patterns(
-        dict.fromkeys(label_regex(a) for a in _with_issue_wording([spec.label, *spec.aliases])),
+        dict.fromkeys(label_regex(a) for a in _with_issue_wording([spec.label, *spec.aliases, *spec.row_labels])),
         [label_regex(o) for o in senses],
     )
 

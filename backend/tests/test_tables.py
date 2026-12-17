@@ -98,6 +98,10 @@ def test_period_label(header, expected):
         ("(₹ in ’000)", "thousand"),
         ("(INR mn)", "million"),
         ("(in ₹)", "none"),
+        # an EPS row's face value is not the table's unit (Mehta Hitech RHP p.416)
+        ("(All amount in Rs. millions, unless otherwise stated) ... (Face value INR 10 per share)",
+         "million"),
+        ("(₹ in million) ... (face value of ₹ 2 each)", "million"),
         # conflicting, unresolved or absent -> None
         ("(₹ in million) ... (₹ in lacs)", None),
         ("(₹ in million) and a fee of (₹ [●] million)", None),
@@ -127,6 +131,16 @@ def test_unit_scale(text, expected):
         ("Net Asset Value per Equity Share (in ₹)", "net asset value per equity share", "inr"),
         ("Net Debt to EBITDA (in times)", "net debt to ebitda", "times"),
         ("Total (₹ in million) (%)", "total", "conflict"),
+        # leading list markers are not part of the name (Mehta Hitech RHP p.99)
+        ("I. Revenue from Operations", "revenue from operations", None),
+        ("III. Total Income (I + II)", "total income", None),
+        ("IX. Profit/(Loss) Before Tax (VII-VIII)", "profit/(loss) before tax", None),
+        ("(a) Current Tax", "current tax", None),
+        ("A. Cash flow from operating activities", "cash flow from operating activities", None),
+        ("1. Revenue", "revenue", None),
+        # ...but a word that only looks like one stays
+        ("Mix of products", "mix of products", None),
+        ("I-T refunds", "i-t refunds", None),
     ],
 )
 def test_clean_label(label, core, unit):

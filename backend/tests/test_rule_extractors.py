@@ -451,3 +451,21 @@ def test_real_tonbo_rule_candidates_match_gold(tmp_path):
     finally:
         s.close()
         engine.dispose()
+
+
+def test_restated_summary_reads_numbered_rows_and_a_face_value_note(session, case):
+    """Shaped like the Mehta Hitech RHP (pp.99, 416): list markers before row names, the EPS
+    row's "(Face value INR 10 per share)" beside the page's unit, and "Profit for the
+    period/year" as the profit row."""
+    page = _statement("Restated Consolidated Statement of Profit and Loss", [
+        ("I. Revenue from Operations", ["867.92", "3,291.45", "2,561.18", "1,950.30"]),
+        ("(a) Finance Cost", ["7.71", "32.25", "41.34", "30.60"]),
+        ("Profit for the period/year", ["43.16", "119.78", "185.29", "66.14"]),
+        ("Basic EPS (Face value INR 10 per share)", ["1.10", "3.05", "4.72", "1.68"]),
+    ], unit="(All amount in Rs. millions, unless otherwise stated)")  # fmt: skip
+    d = _doc(session, case, [page], [("restated_financial_information", 1, 1)])
+    got = _by(restated_summary(session, case.id, d, catalog=CATALOG))
+    assert got[("financial.revenue_from_operations", "FY2026")].value == "329.145"
+    assert got[("financial.finance_costs", "FY2025")].value == "4.134"
+    pat = got[("financial.pat", "FY2026")]
+    assert (pat.value, pat.row_label) == ("11.978", "Profit for the period/year")

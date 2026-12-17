@@ -420,7 +420,7 @@ def restated_summary(
         ]
         if not nos:
             nos = [p.page_no for p in _search_pages(session, document, spec.label, k=8)]
-        regexes = list(dict.fromkeys(label_regex(a) for a in [spec.label, *spec.aliases]))
+        regexes = list(dict.fromkeys(label_regex(a) for a in [spec.label, *spec.aliases, *spec.row_labels]))
         for no in nos:
             if no not in by_no:
                 continue

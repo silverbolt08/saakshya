@@ -145,7 +145,7 @@ Version numbers: a fresh Docker stack starts each case at **v1**, so the regener
 - **Do:** **Dashboard** of Tonbo, then back → Govindah Nutrition → **Dashboard**.
 - **See:** the rubric scorecard. Tonbo: 12 pass, 1 info, 0 fail. Govindah: 11 pass, 2 info,
   0 fail. The extraction rows are **info, not pass**: the gold sets are not hand-verified yet
-  (Tonbo 79.1%, 117/148; Govindah 39.0%, 23/59). In both, no wrong value was ever marked usable.
+  (Tonbo 79.1%, 117/148; Govindah 33.9%, 20/59). In both, no wrong value was ever marked usable.
 - **Say:** "The second case is an SME issue written differently. Recall drops, but nothing wrong
   slips through as usable, and it says so."
 - The Docker stack builds its scorecard with `--no-determinism` to start faster, so it lacks
