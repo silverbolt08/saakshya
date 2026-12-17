@@ -138,7 +138,7 @@ def create_job(
     (folder / "request.json").write_text(req.model_dump_json(indent=2), encoding="utf-8")
 
     job = PipelineJob(
-        case_slug=req.slug, provider=req.provider, bid=req.bid, status="queued",
+        case_slug=req.slug, issuer_name=req.issuer_name, provider=req.provider, bid=req.bid, status="queued",
         stages_json=json.dumps(_stage_list()), cancel_requested=False, created_by=actor,
     )  # fmt: skip
     session.add(job)

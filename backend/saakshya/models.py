@@ -480,6 +480,7 @@ class PipelineJob(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     case_slug: Mapped[str] = mapped_column(String(40), index=True)
+    issuer_name: Mapped[str] = mapped_column(String(200), default="")
     provider: Mapped[str] = mapped_column(String(32))
     bid: Mapped[str] = mapped_column(String(40))
     status: Mapped[str] = mapped_column(String(16), index=True)

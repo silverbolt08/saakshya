@@ -114,8 +114,20 @@ def list_cases(
             "provisional": run.provisional if run else None,
             "latest_version": version,
             "latest_state": output_state(session, latest_ov.id) if latest_ov else None,
+            "pipeline": _pipeline_state(session, case.slug),
         })  # fmt: skip
     return out
+
+
+def _pipeline_state(session: Session, slug: str) -> dict | None:
+    from saakshya.pipeline.new_ipo import latest_job_for
+
+    job = latest_job_for(session, slug)
+    if job is None:
+        return None
+    stages = json.loads(job.stages_json)
+    failed = next((s["name"] for s in stages if s["status"] in ("failed", "cancelled")), None)
+    return {"job_id": job.id, "status": job.status, "failed_stage": failed}
 
 
 @router.get("/cases/{slug}/summary")

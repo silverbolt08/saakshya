@@ -63,6 +63,17 @@ Then open **http://localhost:8080**.
 - **Reset** to a clean demo: `docker compose down -v` (the review loop writes overrides, versions
   and approvals into the volume).
 
+### A new IPO from the browser
+
+The **New IPO** page (Cases → New IPO; analyst, reviewer or approver) takes any prospectus PDF
+and runs the whole pipeline on it with a **live** model: read and OCR, extract and verify,
+analyse at your bid, write the outputs, score. Progress shows stage by stage; it takes about
+30–60 minutes with the local `qwen2.5:7b`. It needs Ollama running on the host with that model
+pulled (Docker reaches it at `host.docker.internal:11434`; set `SAAKSHYA_OLLAMA_HOST` to change
+it), or a Gemini key in `SAAKSHYA_GEMINI_API_KEY` (only the public prospectus is ever sent to
+Gemini). A new case gets the same synthetic bank policy and exposure data as the demo cases,
+and has no answer key, so its accuracy row reads "no answer key".
+
 ### Demo logins
 
 Synthetic, fictional users for the **local demo only** (`config/users.yaml` stores only scrypt

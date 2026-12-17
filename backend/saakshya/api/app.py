@@ -47,6 +47,9 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     from saakshya.auth import sync_users
 
     sweep_interrupted_parses(app.state.session_factory)
+    from saakshya.pipeline.new_ipo import sweep_interrupted_jobs
+
+    sweep_interrupted_jobs(app.state.session_factory)
     users_file = app.state.settings.config_dir / "users.yaml"
     if users_file.is_file():
         with app.state.session_factory() as session:
@@ -73,6 +76,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     from saakshya.api.routes_documents import router as documents_router
     from saakshya.api.routes_eval import router as eval_router
     from saakshya.api.routes_outputs import router as outputs_router
+    from saakshya.api.routes_pipeline import router as pipeline_router
     from saakshya.api.routes_review import router as review_router
     from saakshya.api.routes_workspace import router as workspace_router
 
@@ -83,4 +87,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(review_router)
     app.include_router(outputs_router)
     app.include_router(eval_router)
+    app.include_router(pipeline_router)
     return app
