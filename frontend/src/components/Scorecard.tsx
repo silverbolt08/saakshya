@@ -39,7 +39,7 @@ export function Scorecard({ card, slug }: { card: Card; slug: string }) {
               <tr key={it.id} className="border-t border-border align-top" title={it.detail}>
                 <td className="px-2 py-1.5 text-slate">{it.rubric}</td>
                 <td className="px-2 py-1.5">{it.label}</td>
-                <td className="px-2 py-1.5">{it.value}</td>
+                <td className="figure px-2 py-1.5">{it.value}</td>
                 <td className="px-2 py-1.5 text-slate">{it.target}</td>
                 <td className="px-2 py-1.5">
                   <span

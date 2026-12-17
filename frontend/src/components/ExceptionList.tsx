@@ -1,3 +1,4 @@
+import { ChevronRight } from 'lucide-react'
 import { useState } from 'react'
 import { MaskedValue, isMasked } from '@/components/MaskedValue'
 import { StatusBadge } from '@/components/StatusBadge'
@@ -64,13 +65,19 @@ export function ExceptionList() {
   if (items.length === 0) return <p className="text-sm text-slate">No exceptions in the latest analysis.</p>
 
   return (
-    <div className="grid gap-4">
+    <div className="grid gap-2">
       {groupExceptions(items).map(([category, group]) => (
-        <section key={category}>
-          <h4 className="text-sm font-semibold text-ink">
-            {humanise(category)} <span className="font-normal text-slate">({group.length})</span>
-          </h4>
-          <ul className="mt-1 grid gap-1">
+        <details key={category} className="group rounded-lg border border-border bg-white">
+          <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 [&::-webkit-details-marker]:hidden">
+            <ChevronRight aria-hidden className="size-4 text-slate transition-transform group-open:rotate-90" />
+            <h4 className="flex-1 text-sm font-semibold text-ink">
+              {humanise(category)} <span className="figure font-normal text-slate">({group.length})</span>
+            </h4>
+            {group.some((e) => e.hard_block && e.dismissal === null) && (
+              <StatusBadge status="BLOCKED" label="Has hard blocks" />
+            )}
+          </summary>
+          <ul className="grid gap-1 border-t border-border px-2 py-2">
             {group.map((e) => {
               const open = e.dismissal === null
               const id = `exc-${e.id}`
@@ -108,7 +115,7 @@ export function ExceptionList() {
               )
             })}
           </ul>
-        </section>
+        </details>
       ))}
       {reviewer && (
         <div className="grid gap-2 rounded-md border border-border p-3">
