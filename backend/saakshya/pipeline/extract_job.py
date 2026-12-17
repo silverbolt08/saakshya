@@ -190,7 +190,15 @@ def run_extraction(
     gap_found: set[tuple[str, str | None]] = set()
     try:
         docs = _documents(session, case_id)
-        report_progress = progress or (lambda phase, done, total: None)
+        def report_progress(phase: str, done: int, total: int) -> None:
+            if progress is None:
+                return
+            # End this session's read transaction first (WAL: a stale snapshot cannot write
+            # after another connection commits, e.g. the caller's progress bookkeeping).
+            if not (session.new or session.dirty or session.deleted):
+                session.commit()
+            progress(phase, done, total)
+
         report_progress("rules", 0, len(docs))
         rule_cands: list[FieldCandidate] = []
         for d in docs:

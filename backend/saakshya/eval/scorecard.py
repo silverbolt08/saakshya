@@ -31,13 +31,14 @@ UNVERIFIED_BANNER = (
 )
 
 
-def discover_cases(settings: Settings) -> list[str]:
-    """Slugs under data/cases/ that have a ground_truth.yaml and are seeded in the DB."""
+def discover_cases(settings: Settings, *, include_ungolded: bool = False) -> list[str]:
+    """Slugs under data/cases/ that have a ground_truth.yaml and are seeded in the DB; with
+    `include_ungolded`, also every other case in the DB (UI-made cases have no answer key)."""
     root = settings.data_dir / "cases"
     candidates = sorted(
         p.name for p in root.iterdir() if p.is_dir() and (p / "ground_truth.yaml").is_file()
     ) if root.is_dir() else []  # fmt: skip
-    if not candidates:
+    if not candidates and not include_ungolded:
         return []
     engine = make_engine(settings.db_url)
     try:
@@ -45,7 +46,10 @@ def discover_cases(settings: Settings) -> list[str]:
             seeded = set(session.scalars(select(Case.slug)))
     finally:
         engine.dispose()
-    return [s for s in candidates if s in seeded]
+    golded = [s for s in candidates if s in seeded]
+    if not include_ungolded:
+        return golded
+    return golded + sorted(seeded - set(golded))
 
 
 def _guard(rid: str, rubric: str, label: str, fn: Callable[[], c.ScoreItem]) -> c.ScoreItem:
@@ -68,20 +72,30 @@ def _case_items(
     if case is None:
         raise ValueError(f"unknown case {slug!r}")
     case_dir = settings.data_dir / "cases" / slug
-    gold = load_ground_truth(case_dir / "ground_truth.yaml", slug)
-    verified = bool(gold.entries) and len(gold.scorable()) == len(gold.entries)
+    gold_path = case_dir / "ground_truth.yaml"
+    gold = load_ground_truth(gold_path, slug) if gold_path.is_file() else None
+    verified = gold is not None and bool(gold.entries) and len(gold.scorable()) == len(gold.entries)
     items: list[c.ScoreItem] = []
 
     # extraction and gate calibration share one scoring run
-    try:
-        score = score_extraction(session, slug, None, gold, include_unverified=not verified)
-    except ValueError as exc:
-        for rid, label in (("extraction", "Extraction accuracy"),
-                           ("gate_calibration", "Gate calibration (usable values correct)")):  # fmt: skip
-            items.append(c.ScoreItem(rid, "Extraction accuracy", label, "not scored", "-", "fail", str(exc)))
+    if gold is None:
+        note = "this case was created from the New IPO page; nobody has written its answer key"
+        items += [
+            c.ScoreItem("extraction", "Extraction accuracy", "Extraction accuracy",
+                        "no answer key", "-", "info", note),
+            c.ScoreItem("gate_calibration", "Extraction accuracy",
+                        "Gate calibration (usable values correct)", "no answer key", "-", "info", note),
+        ]  # fmt: skip
     else:
-        items.append(c.extraction_item(score, verified=verified, cfg=cfg))
-        items.append(c.gate_calibration_item(session, slug, gold, score=score))
+        try:
+            score = score_extraction(session, slug, None, gold, include_unverified=not verified)
+        except ValueError as exc:
+            for rid, label in (("extraction", "Extraction accuracy"),
+                               ("gate_calibration", "Gate calibration (usable values correct)")):  # fmt: skip
+                items.append(c.ScoreItem(rid, "Extraction accuracy", label, "not scored", "-", "fail", str(exc)))
+        else:
+            items.append(c.extraction_item(score, verified=verified, cfg=cfg))
+            items.append(c.gate_calibration_item(session, slug, gold, score=score))
 
     # everything below reads the latest analysis and the latest rendered version
     run = latest_analysis(session, slug)

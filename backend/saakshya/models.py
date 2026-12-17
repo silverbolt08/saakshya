@@ -469,3 +469,22 @@ for _table in (
                 f"BEGIN SELECT RAISE(ABORT, '{_table.name} is append-only'); END"
             ).execute_if(dialect="sqlite"),
         )
+
+
+class PipelineJob(Base):
+    """One New IPO pipeline run (`saakshya.pipeline.new_ipo`). `stages_json` lists
+    `{name, status, started_at, finished_at, detail}` per stage; status is queued, running,
+    succeeded, failed, cancelled or interrupted."""
+
+    __tablename__ = "pipeline_jobs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    case_slug: Mapped[str] = mapped_column(String(40), index=True)
+    provider: Mapped[str] = mapped_column(String(32))
+    bid: Mapped[str] = mapped_column(String(40))
+    status: Mapped[str] = mapped_column(String(16), index=True)
+    stages_json: Mapped[str] = mapped_column(Text, default="[]")
+    cancel_requested: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_by: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, onupdate=utc_now)
