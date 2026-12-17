@@ -231,3 +231,32 @@ def test_cli_prints_metrics_defined():
 
     res = CliRunner().invoke(app, ["groundtruth", "check", "tonbo"])
     assert "Metrics: 32 defined" in res.output
+
+
+def _na(field_id, unit):
+    return _entry(
+        field_id=field_id, unit=unit, expected_status="not_applicable", value=None, page=None,
+        quote=None, reason="pure OFS",
+    )  # fmt: skip
+
+
+def test_groundtruth_not_applicable_matches_catalog(tmp_path):
+    # not_applicable on a field that always applies is a config problem
+    rep, _ = _status(tmp_path / "a", [_na("issue.issue_type", "text")])
+    assert any("issue.issue_type" in e and "applies_when" in e for e in rep.config_errors)
+    assert not rep.ok
+    # a found entry that the case's offer_structure excludes is a config problem
+    case = _make_case(tmp_path / "b", [_entry()])  # issue.ofs_shares, found
+    (case / "analysis.yaml").write_text(
+        yaml.safe_dump({"cme_issuer_label": "x", "bank_industry": "y", "offer_structure": "fresh_only"})
+    )
+    rep = run_check(case, ROOT / "config")
+    assert any("issue.ofs_shares" in e and "excludes" in e for e in rep.config_errors)
+    # the right structure and a correctly not_applicable field: no problem
+    case = _make_case(tmp_path / "c", [_entry(), _na("objects.capex_amount", "INR_crore")])
+    (case / "analysis.yaml").write_text(
+        yaml.safe_dump({"cme_issuer_label": "x", "bank_industry": "y", "offer_structure": "ofs_only"})
+    )
+    assert run_check(case, ROOT / "config").config_errors == []
+    # Tonbo's real files give no such problem
+    assert run_check(ROOT / "data" / "cases" / "tonbo", ROOT / "config").config_errors == []

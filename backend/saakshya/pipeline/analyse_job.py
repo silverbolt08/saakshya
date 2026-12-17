@@ -1,12 +1,15 @@
 """One analysis of a case: facts, metrics, policy and exceptions, persisted in one transaction.
 
 `run_analysis` resolves the facts of an extraction run (latest finished one unless named),
-computes every metric and evaluates the policy for the bid, builds the exception list, then
-writes the `AnalysisRun` (already complete, never updated) with all its rows and the
-`analysis.finished` audit event in a single commit. `analysis.started` is committed first so a
-failure leaves a trace: on any error the rows are rolled back and one `analysis.failed` event is
-written. `what_if` recomputes the bid-dependent metrics and the policy from a persisted
-analysis for another bid; it only appends one `policy.what_if` audit event.
+applies the case's reviewer overrides (`saakshya.analyse.overrides`), computes every metric
+and evaluates the policy for the bid, builds the exception list, then writes the `AnalysisRun`
+(already complete, never updated) with all its rows and the `analysis.finished` audit event in
+a single commit. Dismissals of identical exceptions of the previous analysis are carried over
+in the same transaction (`saakshya.review.carry_dismissals`). `analysis.started` is committed
+first so a failure leaves a trace: on any error the rows are rolled back and one
+`analysis.failed` event is written. `what_if` recomputes the bid-dependent metrics and the
+policy from a persisted analysis for another bid; it only appends one `policy.what_if` audit
+event.
 """
 
 from __future__ import annotations
@@ -36,6 +39,7 @@ from saakshya.analyse.metrics import (
     compute_metrics,
     load_metrics,
 )
+from saakshya.analyse.overrides import apply_overrides
 from saakshya.analyse.policy import (
     CaseAnalysisConfig,
     PolicyReport,
@@ -61,10 +65,12 @@ from saakshya.models import (
     Document,
     FactRow,
     FieldCandidate,
+    FieldOverride,
     MetricRow,
     PolicyRow,
 )
 from saakshya.policy.rules import load_policy_rules
+from saakshya.review import carry_dismissals
 from saakshya.settings import Settings, get_settings
 
 log = logging.getLogger(__name__)
@@ -233,7 +239,19 @@ def run_analysis(
             session, case_id, extraction_run, ctx.catalog,
             admissibility=load_admissibility(cfg / "admissibility.yaml"),
             materiality=load_materiality(cfg / "materiality.yaml"),
+            offer_structure=ctx.case_cfg.offer_structure,
         )  # fmt: skip
+        overrides = list(session.scalars(
+            select(FieldOverride).where(FieldOverride.case_id == case_id).order_by(FieldOverride.id)
+        ))  # fmt: skip
+        chosen_ids = {o.chosen_candidate_id for o in overrides if o.chosen_candidate_id}
+        chosen = (
+            {c.id: c for c in session.scalars(
+                select(FieldCandidate).where(FieldCandidate.id.in_(chosen_ids)))}
+            if chosen_ids else {}
+        )  # fmt: skip
+        facts = apply_overrides(facts, overrides, chosen)
+        applied = sorted({f.override_id for f in facts if f.override_id is not None})
         thr, units = policy_thresholds(ctx.rules)
         metrics = compute_metrics(
             ctx.specs, facts, ctx.periods,
@@ -262,6 +280,7 @@ def run_analysis(
         session.add_all(_policy_row(analysis_id, i, r) for i, r in enumerate(policy.results))
         session.add_all(_exception_row(analysis_id, e) for e in items)
         session.flush()
+        carried = carry_dismissals(session, analysis_id)
         append_event(
             session, case_id=case_id, actor=actor, action="analysis.finished",
             entity_type="analysis", entity_id=analysis_id,
@@ -269,6 +288,8 @@ def run_analysis(
                 "extraction_run": extraction_run, "bid_amount": _bid_text(bid),
                 "conclusion": policy.conclusion, "provisional": policy.provisional,
                 "inputs": fingerprint,
+                "overrides_applied": applied,
+                "dismissals_carried": carried,
                 "facts": _counts(facts, lambda f: f.status),
                 "metrics": _counts(metrics, lambda m: m.status),
                 "rules": _counts(policy.results, lambda r: r.status),
@@ -304,6 +325,8 @@ def _fact_row(aid: str, f: Fact) -> FactRow:
         alternatives_json=json.dumps([asdict(a) for a in f.alternatives]),
         suggested_candidate_id=f.suggested_candidate_id,
         reasons_json=json.dumps(list(f.reasons)),
+        gates_json=json.dumps(list(f.gates), ensure_ascii=False), quote=f.quote,
+        override_id=f.override_id, review_state=f.review_state,
     )  # fmt: skip
 
 
@@ -345,11 +368,16 @@ def _id_number(analysis_id: str) -> int:
     return int(m.group(1)) if m else 1
 
 
+def analysis_order_key(r: AnalysisRun) -> tuple:
+    """Creation time; ties (same second) go to the higher numeric id suffix."""
+    return (r.created_at, r.id.split("-")[0], _id_number(r.id))
+
+
 def latest_analysis(session: Session, case_slug: str) -> AnalysisRun | None:
     """Newest by creation time; ties (same second) go to the higher numeric id suffix."""
     case = _case(session, case_slug)
     runs = session.scalars(select(AnalysisRun).where(AnalysisRun.case_id == case.id)).all()
-    return max(runs, key=lambda r: (r.created_at, r.id.split("-")[0], _id_number(r.id)), default=None)
+    return max(runs, key=analysis_order_key, default=None)
 
 
 def _lines(text: str) -> tuple[InputLineage, ...]:
@@ -360,27 +388,18 @@ def load_analysis(session: Session, analysis_id: str) -> LoadedAnalysis:
     run = session.get(AnalysisRun, analysis_id)
     if run is None:
         raise ValueError(f"no analysis {analysis_id!r}")
-    quotes = dict(
-        session.execute(
-            select(FieldCandidate.id, FieldCandidate.quote).where(
-                FieldCandidate.id.in_(
-                    select(FactRow.candidate_id).where(
-                        FactRow.analysis_id == analysis_id, FactRow.candidate_id.is_not(None)
-                    )
-                )
-            )
-        ).all()
-    )
     facts = [
         Fact(
             r.field_id, r.period, r.status, r.value, r.unit,  # type: ignore[arg-type]
             basis=r.basis, basis_source=r.basis_source,  # type: ignore[arg-type]
             candidate_id=r.candidate_id, document_id=r.document_id, page_no=r.page_no,
-            quote=quotes.get(r.candidate_id), retrieved_at=r.retrieved_at, stale=r.stale,
+            quote=r.quote, retrieved_at=r.retrieved_at, stale=r.stale,
             gates_passed=r.gates_passed,
             alternatives=tuple(Alternative(**a) for a in json.loads(r.alternatives_json)),
             suggested_candidate_id=r.suggested_candidate_id,
             reasons=tuple(json.loads(r.reasons_json)),
+            gates=tuple(json.loads(r.gates_json)),
+            override_id=r.override_id, review_state=r.review_state,  # type: ignore[arg-type]
         )
         for r in session.scalars(
             select(FactRow).where(FactRow.analysis_id == analysis_id).order_by(FactRow.id)

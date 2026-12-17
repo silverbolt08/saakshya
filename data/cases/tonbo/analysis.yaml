@@ -5,3 +5,4 @@ bank_industry: "Defence & Aerospace Electronics"
 industry_mapping_confirmed_by: "Risk Management (synthetic)"
 rating_licence_cleared: false
 cme_max_age_days: 92
+offer_structure: ofs_only

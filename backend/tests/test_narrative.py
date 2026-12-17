@@ -802,3 +802,26 @@ def test_deterministic_section_with_nothing_to_template_is_empty_not_ai_fallback
     a.metrics = []
     r = draft_narrative(SECTIONS["Compliance Status"], a, None, None, None, catalog=CATALOG)
     assert (r.status, r.sentences, r.attempts) == ("ok", [], 0)
+
+
+def test_field_ok_fails_closed():
+    a = analysis()
+    pub = Document(id=1, case_id=1, doc_type=DocType.rhp, file_name="r.pdf", source_owner="x",
+                   confidentiality=Confidentiality.public, sha256="0" * 64, storage_path="p",
+                   parse_status=ParseStatus.parsed)  # fmt: skip
+    docs = {1: pub}
+    before = allowed_facts(SECTIONS["Financial Analysis"], a, CATALOG, documents=docs)
+    users = {
+        k: next(m for m in a.metrics
+                if f"metric:{m.metric_id}" + (f"@{m.period}" if m.period else "") == k)
+        for k in before if k.startswith("metric:")
+    }  # fmt: skip
+    victim = next(
+        (i.ref for m in users.values() for i in m.inputs if i.ref.startswith("field:")), None
+    )
+    assert victim, "need a metric with a field input"
+    fid, _, period = victim[len("field:"):].partition("@")
+    a.facts = [f for f in a.facts if (f.field_id, f.period) != (fid, period or None)]
+    after = allowed_facts(SECTIONS["Financial Analysis"], a, CATALOG, documents=docs)
+    gone = {k for k, m in users.items() if any(i.ref == victim for i in m.inputs)}
+    assert gone and not (gone & set(after))

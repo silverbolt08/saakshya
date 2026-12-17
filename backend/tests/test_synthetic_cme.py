@@ -89,3 +89,29 @@ def test_cme_output_is_deterministic(tmp_path):
     with zipfile.ZipFile(a) as z:
         core = z.read("docProps/core.xml").decode()
     assert "2026-09-30T00:00:00Z" in core
+
+
+def test_cme_issuer_label_changes_only_the_single_issuer_row(tmp_path):
+    base, other = tmp_path / "t.xlsx", tmp_path / "g.xlsx"
+    _generate(base)
+    subprocess.run(
+        [sys.executable, str(SCRIPT), "--issuer-label", "Govindah", "--out", str(other)],
+        check=True, cwd=REPO_ROOT,
+    )  # fmt: skip
+    a, b = openpyxl.load_workbook(base), openpyxl.load_workbook(other)
+    rows_a = list(a["Limits"].iter_rows(values_only=True))
+    rows_b = list(b["Limits"].iter_rows(values_only=True))
+    diff = [(x, y) for x, y in zip(rows_a, rows_b, strict=True) if x != y]
+    assert diff == [(("Single issuer (Tonbo)", "IP/EQ/4.4.1", 25, 0),
+                     ("Single issuer (Govindah)", "IP/EQ/4.4.1", 25, 0))]  # fmt: skip
+    assert _holdings(a) == _holdings(b)
+    assert b["Limits"]["A1"].value == WATERMARK
+
+
+def test_cme_issuer_label_rejects_odd_names(tmp_path):
+    r = subprocess.run(
+        [sys.executable, str(SCRIPT), "--issuer-label", "<script>", "--out", str(tmp_path / "x.xlsx")],
+        check=False, cwd=REPO_ROOT, capture_output=True,
+    )  # fmt: skip
+    assert r.returncode == 2
+    assert not (tmp_path / "x.xlsx").exists()

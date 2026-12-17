@@ -7,6 +7,7 @@ import pymupdf
 import yaml
 
 from saakshya.analyse.metrics import load_metrics
+from saakshya.analyse.policy import load_case_config
 from saakshya.catalog import FieldSpec, load_field_catalog
 from saakshya.domain import IssueProfile
 from saakshya.groundtruth import GroundTruthEntry, load_ground_truth
@@ -93,6 +94,19 @@ def _catalog_mismatches(e: GroundTruthEntry, spec: FieldSpec) -> list[str]:
     return out
 
 
+def _applicability_problems(e: GroundTruthEntry, spec: FieldSpec, structure: str | None) -> list[str]:
+    if e.expected_status == "not_applicable" and spec.applies_when is None:
+        return [f"{e.field_id}: gold says not_applicable but the catalog has no applies_when"]
+    if (
+        e.expected_status == "found"
+        and structure is not None
+        and spec.applies_when is not None
+        and structure not in spec.applies_when
+    ):
+        return [f"{e.field_id}: gold has a value but the case offer_structure {structure} excludes it"]
+    return []
+
+
 def run_check(case_dir: Path, config_dir: Path) -> CheckReport:
     """Run gates 1-2 on every gold entry.
 
@@ -131,6 +145,12 @@ def run_check(case_dir: Path, config_dir: Path) -> CheckReport:
         report.unknown_metrics = sorted(metrics - defined - {"policy_conclusion"})
     except (OSError, ValueError) as exc:
         report.config_errors.append(f"metrics.yaml: {exc}")
+    structure = None
+    if (case_dir / "analysis.yaml").is_file():
+        try:
+            structure = load_case_config(case_dir / "analysis.yaml").offer_structure
+        except (OSError, ValueError) as exc:
+            report.config_errors.append(f"analysis.yaml: {exc}")
     open_docs: dict[Path, pymupdf.Document] = {}
 
     try:
@@ -141,7 +161,9 @@ def run_check(case_dir: Path, config_dir: Path) -> CheckReport:
                 continue
             row = CheckRow(e.field_id, e.period, PASS)
             report.rows.append(row)
-            report.config_errors += _catalog_mismatches(e, catalog.get(e.field_id))
+            spec = catalog.get(e.field_id)
+            report.config_errors += _catalog_mismatches(e, spec)
+            report.config_errors += _applicability_problems(e, spec, structure)
             if e.expected_status == "missing":
                 row.status, row.detail = SKIPPED_MISSING_EXPECTED, e.reason or ""
                 continue

@@ -15,7 +15,8 @@ from saakshya.pipeline.render_job import RenderError, render_outputs
 from tests.test_analyse_job import analysed_db, real_cfg  # noqa: F401
 
 FILES = (
-    "IPO_Working_v{n}.xlsx", "IC_Note_v{n}.docx", "IC_Note_v{n}.pdf", "Exceptions_v{n}.pdf",
+    "IPO_Working_v{n}.xlsx", "IC_Note_v{n}.docx", "IC_Note_v{n}.pdf", "IC_Note_v{n}.json",
+    "Exceptions_v{n}.pdf",
     "Exceptions_v{n}.json", "Audit_v{n}.csv", "Audit_v{n}.json", "manifest.json",
 )  # fmt: skip
 
@@ -125,7 +126,8 @@ def test_manifest_hashes_match_files(analysed_db):
         data = (folder / e["name"]).read_bytes()
         assert hashlib.sha256(data).hexdigest() == e["sha256"] and len(data) == e["bytes"]
     stored = {e["name"]: e["sha256"] for e in json.loads(row.files_json)}
-    assert set(stored) == {f.format(n=1) for f in FILES}
+    full = {f.format(n=1) for f in FILES}
+    assert set(stored) == full | {f"internal/{n}" for n in full - {"manifest.json"}}
     for name, sha in stored.items():
         assert hashlib.sha256((folder / name).read_bytes()).hexdigest() == sha
     ev = _rendered_events(session)[0]

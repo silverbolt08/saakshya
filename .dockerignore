@@ -1,0 +1,22 @@
+# Keep the build context small and never ship local state or secrets.
+.git
+.github
+storage/
+**/storage/
+.superpowers/
+**/.venv/
+**/node_modules/
+**/__pycache__/
+**/.pytest_cache/
+**/.ruff_cache/
+**/*.pyc
+backend/.env
+**/.env
+**/.env.*
+frontend/dist/
+frontend/test-results/
+frontend/playwright-report/
+data/replay_private/
+pitch/
+docs/
+UC2_*.pdf

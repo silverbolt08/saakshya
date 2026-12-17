@@ -266,3 +266,38 @@ def test_standalone_only_stays_ok(db):
          extractor="llm:ollama:q")  # fmt: skip
     f = _facts(session, case)[(REV, "FY2026")]
     assert f.status == "OK" and f.basis == "standalone" and not f.alternatives
+
+
+CAPEX = "objects.capex_amount"
+
+
+def test_ofs_fields_not_applicable(db):
+    session, case, _rhp, _snap = db
+    session.commit()
+    cat = FieldCatalog(fields=[CATALOG.get(CAPEX)])
+    ofs = resolve_facts(session, case.id, "run1", cat, admissibility=RULES,
+                        offer_structure="ofs_only")  # fmt: skip
+    assert [(f.status, f.value, f.reasons) for f in ofs] == [
+        ("NOT_APPLICABLE", None, ("not applicable to ofs_only",))
+    ]
+    both = resolve_facts(session, case.id, "run1", cat, admissibility=RULES,
+                         offer_structure="fresh_and_ofs")  # fmt: skip
+    assert [f.status for f in both] == ["MISSING"]
+    none = resolve_facts(session, case.id, "run1", cat, admissibility=RULES)
+    assert [f.status for f in none] == ["MISSING"]
+
+
+def test_value_found_for_not_applicable_field_is_review(db):
+    session, case, rhp, _snap = db
+    fresh = "issue.fresh_issue_size"
+    cat = FieldCatalog(fields=[CATALOG.get(fresh)])
+    _add(session, case, rhp, fresh, None, "362.648", QUOTE)
+    session.commit()
+    f = resolve_facts(session, case.id, "run1", cat, admissibility=RULES,
+                      offer_structure="ofs_only")[0]  # fmt: skip
+    assert f.status == "REVIEW" and f.value == "362.648"
+    assert f.reasons[0] == "value found for a field not applicable to ofs_only"
+    # with the right structure the same candidate is judged normally
+    g = resolve_facts(session, case.id, "run1", cat, admissibility=RULES,
+                      offer_structure="fresh_and_ofs")[0]  # fmt: skip
+    assert g.status != "NOT_APPLICABLE" and g.reasons[:1] != f.reasons[:1]

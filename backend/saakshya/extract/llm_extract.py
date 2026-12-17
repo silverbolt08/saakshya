@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from saakshya.catalog import FieldCatalog, FieldSpec
 from saakshya.domain import DocType, ParseStatus, Unit
 from saakshya.extract.prompts import SYSTEM_PROMPT, build_prompt, field_line
+from saakshya.extract.rating import NO_EVIDENCE, rating_evidence_ok
 from saakshya.extract.rules import _fmt
 from saakshya.extract.tables import unit_scale
 from saakshya.index.page_index import PageIndex, PageRef, route_pages
@@ -57,14 +58,87 @@ def case_periods(session: Session, case_id: int) -> list[str]:
         raise ValueError(f"no case {case_id}")
     as_of = case.as_of
     fy = as_of.year + 1 if as_of.month >= 4 else as_of.year
-    stub = None
+    eligible: list[tuple[str, date]] = []
     for month, day, q in _QUARTER_ENDS:
         end = date(fy - 1 if month >= 4 else fy, month, day)
         if (as_of.date() - end).days >= _RESULTS_LAG_DAYS:
-            stub = f"Q{q}FY{fy}"
+            eligible.append((f"Q{q}FY{fy}", end))
+    stub = eligible[-1][0] if eligible else None
+    if len(eligible) > 1:
+        stub = _stated_stub(session, case_id, eligible, default=stub)
     last = fy - 1
     years = [f"FY{last - i}" for i in range(3)]
     return ([stub] if stub else []) + years
+
+
+_STUB_SECTIONS = ("restated_financial_information",)
+
+
+def _date_patterns(d: date) -> re.Pattern[str]:
+    """A quarter-end date as RHPs write it: "June 30, 2026", "30th June 2026", "30-06-2026"."""
+    mon = _MONTHS[d.month - 1]
+    name = rf"(?:{mon}|{mon[:3]}\.?|{mon[:4]}\.?)"
+    day = rf"0?{d.day}(?:st|nd|rd|th)?"
+    num = rf"0?{d.day}\s*[-./]\s*0?{d.month}\s*[-./]\s*{d.year}"
+    return re.compile(
+        rf"(?<!\d){name}\s+{day}\s*,?\s*{d.year}(?!\d)|(?<!\d){day}\s+(?:of\s+)?{name}\s*,?\s*{d.year}(?!\d)"
+        rf"|(?<![\d./-]){num}(?![\d./-])"
+    )
+
+
+def _stated_stub(
+    session: Session, case_id: int, eligible: list[tuple[str, date]], *, default: str | None
+) -> str | None:
+    """When more than one quarter qualifies by date, the stub is the latest one whose end date
+    the RHP's restated financial statements actually print: an RHP may carry results up to six
+    months old (Govindah, as_of 10-Dec-2026, reports June 30, not September 30). With no parsed
+    RHP section to read, the date rule's answer stands."""
+    from saakshya.models import SectionSpan
+
+    doc = session.scalar(
+        select(Document)
+        .where(
+            Document.case_id == case_id,
+            Document.doc_type == DocType.rhp,
+            Document.parse_status == ParseStatus.parsed,
+            Document.duplicate_of.is_(None),
+        )
+        .order_by(Document.id)
+        .limit(1)
+    )
+    if doc is None:
+        return default
+    nos: set[int] = set()
+    for s in session.scalars(
+        select(SectionSpan).where(
+            SectionSpan.document_id == doc.id, SectionSpan.section_key.in_(_STUB_SECTIONS)
+        )
+    ):
+        nos.update(range(s.start_page, s.end_page + 1))
+    if not nos:
+        return default
+    pages = list(
+        session.scalars(
+            select(Page)
+            .where(Page.document_id == doc.id, Page.page_no.in_(sorted(nos)))
+            .order_by(Page.page_no)
+        )
+    )
+    if not pages:
+        return default
+    first = normalise_text(pages[0].text or "")
+    rest = " ".join(normalise_text(p.text or "") for p in pages[1:])
+    for label, end in reversed(eligible):
+        date_rx = _date_patterns(end).pattern
+        # the section's first page (the auditor's report names the periods it covers), or a
+        # period heading elsewhere ("as at 30-06-2026", "period ended June 30, 2026"); a date
+        # in a notes paragraph ("subsequent to September 30, 2026 ...") does not move the stub
+        if re.search(date_rx, first) or re.search(rf"{_STUB_LEAD}(?:{date_rx})", rest):
+            return label
+    return default
+
+
+_STUB_LEAD = r"(?:\bended|\bas\s+(?:at|on|of))(?:\s+on)?\s*[:,]?\s*"
 
 
 def _expected_periods(spec: FieldSpec, periods: list[str]) -> list[str | None]:
@@ -272,6 +346,8 @@ def _candidate(
         value = " ".join(written.split())
     if not value:
         return FieldCandidate(**common, status="error", error="empty value_as_written")
+    if spec.id == "rating.rating" and not rating_evidence_ok(value, quote or ""):
+        return FieldCandidate(**common, status="not_found", error=NO_EVIDENCE)
     return FieldCandidate(**common, value=value, status="found")
 
 

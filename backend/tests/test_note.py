@@ -4,7 +4,14 @@ from docx import Document as Docx
 
 from saakshya.output_map import NOTE_SECTIONS
 from saakshya.render.narrative import FALLBACK_TEXT, NarrativeResult, NarrativeSentence
-from saakshya.render.note import Note, build_note, write_docx, write_pdf
+from saakshya.render.note import (
+    Note,
+    NoteSectionModel,
+    _Filler,
+    build_note,
+    write_docx,
+    write_pdf,
+)
 from saakshya.render.style import BANNER
 from saakshya.render.working import Lookups
 from tests.test_policy_engine import CATALOG
@@ -342,3 +349,54 @@ def test_compliance_status_shows_analysed_bid():
 def test_recommendation_bid_wording():
     rec = lines(bare(analysis()), "Recommendation")
     assert any(ln.text == "Proposed bid amount: IC to confirm or amend" for ln in rec)
+
+
+def test_clean_applied_to_names(tmp_path):
+    n = build_note(analysis(), OMAP, {}, version=1, synthetic=True, catalog=CATALOG,
+                   case_name="Tonbo\x07 Imaging")  # fmt: skip
+    n.sections[0] = NoteSectionModel("Strengths\x0b & Risks", n.sections[0].lines)
+    assert n.case_name == "Tonbo Imaging" and n.sections[0].name == "Strengths & Risks"
+    write_docx(n, tmp_path / "c.docx")
+    write_pdf(n, tmp_path / "c.pdf")
+    d = Docx(str(tmp_path / "c.docx"))
+    dtext = "\n".join(p.text for p in d.paragraphs) + "".join(
+        c.text for t in d.tables for r in t.rows for c in r.cells
+    )
+    ptext = "".join(p.get_text() for p in fitz.open(tmp_path / "c.pdf"))
+    for text in (dtext, ptext):
+        assert "\x07" not in text and "\x0b" not in text
+        assert "Tonbo Imaging" in text.replace("\n", " ")
+        assert "Strengths & Risks" in text.replace("\n", " ")
+
+
+def test_not_applicable_fact_is_grey_text_not_exception(tmp_path):
+    from dataclasses import replace
+
+    a = analysis()
+    a.facts = [
+        replace(f, status="NOT_APPLICABLE", value=None, reasons=("not applicable to ofs_only",))
+        if f.field_id == REV else f
+        for f in a.facts
+    ]  # fmt: skip
+    fl = _Filler(a, None, CATALOG, [])
+    ln = fl.field_line(f"field:{REV}")
+    assert ln.text == "Not applicable \u2013 offer structure is ofs_only"
+    assert ln.grey and not ln.exception
+
+
+def test_note_json_refs_are_parallel_to_citations():
+    """Task 10 review: `refs[i]` belongs to `citations[i]`; a citation with no page is null."""
+    from saakshya.render.note import note_to_dict
+
+    d = note_to_dict(make())
+    all_lines = [ln for s in d["sections"] for ln in s["lines"]]
+    for ln in all_lines:
+        assert len(ln["refs"]) == len(ln["citations"]), ln
+        for cite, ref in zip(ln["citations"], ln["refs"], strict=True):
+            if ref is not None:
+                assert cite.endswith(f"p.{ref[1]}"), (cite, ref)
+    calc = [ln for ln in all_lines if ln["tag"] == "CALCULATED" and ln["citations"]]
+    assert calc and all(r is None for ln in calc for r in ln["refs"])
+    paged = [ln for ln in all_lines if ln["tag"] == "EXTRACTED" and ln["refs"]]
+    assert paged and all(r == [1, int(c.rsplit("p.", 1)[1])] for ln in paged
+                         for c, r in zip(ln["citations"], ln["refs"], strict=True))  # fmt: skip

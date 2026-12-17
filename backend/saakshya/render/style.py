@@ -16,6 +16,7 @@ TAG_COLOURS: dict[Tag, str] = {
     "AI_NARRATIVE": "6A3FA0",
     "EXCEPTION": "8A5A00",
 }
+NOT_APPLICABLE_COLOUR = "808080"  # grey text: a field that does not exist for this offer
 EXCEPTION_FILL = "FFE8B0"
 INPUT_FILL = "DDEBF7"  # a cell the analyst may edit (bid, policy thresholds, CME inputs)
 HEADER_FILL = "1F3864"

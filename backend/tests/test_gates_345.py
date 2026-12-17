@@ -285,6 +285,19 @@ def test_gate3_real_offer_date_quotes_pass_for_rule_and_llm(field_id, value, quo
         assert _date_gate(field_id, value, quote, ex).result == "pass", (field_id, ex)
 
 
+@pytest.mark.parametrize(
+    ("field_id", "value", "quote"),
+    [
+        ("issue.bid_open_date", "2026-12-11", "BID / ISSUE OPENS ON: Friday, December 11, 2026"),
+        ("issue.bid_close_date", "2026-12-15", "BID / ISSUE CLOSES ON: Tuesday, December 15, 2026"),
+    ],
+)  # fmt: skip
+def test_gate3_issue_wording_names_an_offer_field(field_id, value, quote):
+    # a fresh-issue-only RHP says "Bid / Issue" where the catalog says "Bid/Offer"
+    assert _date_gate(field_id, value, quote, "rule:offer_dates").result == "pass"
+    assert _date_gate(field_id, value, "Opens on " + value, "rule:offer_dates").result == "fail"
+
+
 def test_gate3_date_value_must_follow_the_label_when_the_quote_has_two_dates():
     q = "Remaining lock-in: 50% until November 19, 2026, the rest until January 18, 2027"
     r = _date_gate("anchor.lock_in_remaining_date", "2027-01-18", q)

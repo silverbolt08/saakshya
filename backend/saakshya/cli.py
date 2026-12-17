@@ -1,4 +1,5 @@
 import sys
+from pathlib import Path
 
 import typer
 import uvicorn
@@ -26,6 +27,8 @@ groundtruth_app = typer.Typer(help="Gold-set tools", no_args_is_help=True)
 app.add_typer(groundtruth_app, name="groundtruth")
 eval_app = typer.Typer(help="Evaluation against the gold set", no_args_is_help=True)
 app.add_typer(eval_app, name="eval")
+users_app = typer.Typer(help="Demo users", no_args_is_help=True)
+app.add_typer(users_app, name="users")
 
 
 @app.command()
@@ -368,6 +371,48 @@ def groundtruth_check(slug: str) -> None:
         raise typer.Exit(1)
 
 
+@eval_app.command("all")
+def eval_all(
+    out: str | None = typer.Option(None, "--out", help="Output folder (default storage/eval)"),
+    no_determinism: bool = typer.Option(
+        False, "--no-determinism", help="Skip the twice-replayed determinism check (slow)"
+    ),
+) -> None:
+    """Score every seeded case against the rubric; write scorecard.json and scorecard.md.
+
+    Exit 0 when no item failed (info items never fail), 1 when any item failed, 2 when there
+    is nothing to score.
+    """
+    from saakshya.eval.scorecard import (
+        build_scorecard,
+        discover_cases,
+        failed_items,
+        write_scorecard,
+    )
+
+    settings = get_settings()
+    slugs = discover_cases(settings)
+    if not slugs:
+        typer.echo("No seeded case with a ground_truth.yaml; run saakshya seed first.", err=True)
+        raise typer.Exit(2)
+    engine = make_engine(settings.db_url)
+    try:
+        with make_session_factory(engine)() as session:
+            card = build_scorecard(session, settings, slugs, determinism=not no_determinism)
+    finally:
+        engine.dispose()
+    jpath, mpath = write_scorecard(card, Path(out) if out else settings.storage_dir / "eval")
+    for slug, body in card["cases"].items():
+        typer.echo(f"{slug}{'' if card['gold_verified'][slug] else ' (UNVERIFIED GOLD)'}:")
+        for it in body["items"]:
+            typer.echo(f"  {it['status'].upper():<5} {it['label']}: {it['value']} (target {it['target']})")
+    typer.echo(f"wrote {jpath} and {mpath}")
+    failed = failed_items(card)
+    if failed:
+        typer.echo("FAILED: " + ", ".join(f"{s}/{i}" for s, i in failed), err=True)
+        raise typer.Exit(1)
+
+
 @eval_app.command("extraction")
 def eval_extraction(
     slug: str,
@@ -424,3 +469,30 @@ def eval_extraction(
         typer.echo(
             f"  WRONG [{w.status}] {w.field_id} {w.period or '-'}: got {w.got!r}, gold {w.expected!r}"
         )
+
+
+@users_app.command("sync")
+def users_sync() -> None:
+    """Insert or update the users in config/users.yaml (no-op when unchanged)."""
+    from saakshya.auth import sync_users
+
+    settings = get_settings()
+    path = settings.config_dir / "users.yaml"
+    if not path.is_file():
+        typer.echo(f"No users file at {path}", err=True)
+        raise typer.Exit(2)
+    settings.storage_dir.mkdir(parents=True, exist_ok=True)
+    engine = make_engine(settings.db_url)
+    init_db(engine)
+    with make_session_factory(engine)() as session:
+        changed = sync_users(session, path)
+        session.commit()
+    typer.echo(f"synced {len(changed)} user(s): {', '.join(changed) or '-'}")
+
+
+@users_app.command("hash-password")
+def users_hash_password() -> None:
+    """Print a scrypt hash for a password read from the prompt (paste it into users.yaml)."""
+    from saakshya.auth import hash_password
+
+    typer.echo(hash_password(typer.prompt("Password", hide_input=True, confirmation_prompt=True)))

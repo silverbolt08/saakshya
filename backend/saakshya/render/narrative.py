@@ -223,7 +223,7 @@ def allowed_facts(
 
     def field_ok(fid: str, period: str | None) -> bool:
         f = facts_by.get((fid, period))
-        return f is None or origin_ok(f)
+        return f is not None and origin_ok(f)  # a ref with no fact fails closed
 
     tainted = _tainted(results, field_ok if documents is not None else None)
     out: dict[str, str] = {}

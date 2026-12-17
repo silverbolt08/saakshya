@@ -11,6 +11,7 @@ from saakshya.audit import verify_chain
 from saakshya.cli import app as cli_app
 from saakshya.models import AnalysisRun, AuditEvent, MetricRow
 from saakshya.pipeline.analyse_job import run_analysis, what_if
+from tests.conftest import login
 from tests.test_analyse_job import analysed_db, real_cfg  # noqa: F401  (fixtures)
 
 runner = CliRunner()
@@ -115,6 +116,8 @@ def test_whatif_api(analysed_db):  # noqa: F811
     session, cfg, _ = analysed_db
     run_analysis(session, "tonbo", settings=cfg)
     with TestClient(create_app(cfg)) as client:
+        assert client.post("/cases/tonbo/what-if", json={"bid_amount": "15"}).status_code == 401
+        login(client, "asha.analyst")
         r = client.post("/cases/tonbo/what-if", json={"bid_amount": "15"})
         assert r.status_code == 200, r.text
         body = r.json()

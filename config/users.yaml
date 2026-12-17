@@ -1,0 +1,7 @@
+# SYNTHETIC – FOR PROTOTYPE. Fictional DCM-desk users for the local demo; no real bank or person.
+users:
+  - {username: asha.analyst, display_name: "Asha Rao (Analyst)", role: analyst, password_hash: "scrypt$16384$8$1$i0NaGaGm+H0ISlYWLasUCA==$azj1NcyT0V93ZcFZ2wWXyDhjyvuUfKdlVROe7HlKYHY="}
+  - {username: vikram.reviewer, display_name: "Vikram Sen (Reviewer)", role: reviewer, password_hash: "scrypt$16384$8$1$QGQJytPLLx/C57mViqC9Kw==$04rYb5T1lMXVBvriZCjGi4G61Kz5dhNjKNFHEBfFJZk="}
+  - {username: meera.approver, display_name: "Meera Pillai (Approver)", role: approver, password_hash: "scrypt$16384$8$1$EraB4FGP0j7Qf8XlN+u8zg==$Rijh8wzs63JzkaT0P2QN1VCZrLxFXy3zkeBqusswuMQ="}
+  - {username: kabir.approver, display_name: "Kabir Das (Approver)", role: approver, password_hash: "scrypt$16384$8$1$FupHFODtaf92ovZncJ8VuQ==$/InRtUHLBK1YSaQvNXjcNE2FrcYpMVJ1bOXIcpBejDs="}
+  - {username: nina.viewer, display_name: "Nina Thomas (Viewer)", role: viewer, password_hash: "scrypt$16384$8$1$+v3QeTh3tVKBtqT1HxPDbg==$jUQFlyBHI9yXrHPXolfgB8UQBZv67VQ/uW/ijqktiM0="}

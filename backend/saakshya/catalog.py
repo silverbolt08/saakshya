@@ -8,6 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from saakshya.domain import DocType, IssueProfile, Unit
 
+OfferStructure = Literal["fresh_only", "ofs_only", "fresh_and_ofs"]
+
 Category = Literal[
     "issuer", "issue", "financial", "valuation", "market", "risk", "objects", "anchor", "rating"
 ]
@@ -27,6 +29,8 @@ class FieldSpec(BaseModel):
     target_sections: list[str]
     doc_types: list[DocType] = Field(min_length=1)
     notes: str = ""
+    # Offer structures this field exists under; None means always.
+    applies_when: list[OfferStructure] | None = None
     # Words a value must not start with ("Registrar KFin ..."): read only by gate 3's
     # dirty-text-value check, never used to find or name the field.
     value_prefixes: list[str] = []

@@ -1,0 +1,13 @@
+slug: govindah
+issuer_name: "Govindah Nutrition Limited"
+issue_profile: sme
+lifecycle_stage: pre_anchor
+# 18:00 IST on the day before the issue opens (Bid/Issue opens Friday, December 11, 2026; RHP p.2)
+as_of: 2026-12-10T18:00:00+05:30
+documents:
+  - path: public/rhp.pdf
+    meta: {doc_type: rhp, source_owner: Govindah Nutrition Limited, confidentiality: public}
+  - path: synthetic/investment_policy_scanned.pdf
+    meta: {doc_type: investment_policy, source_owner: Bank (synthetic), confidentiality: confidential, is_synthetic: true}
+  - path: synthetic/cme_summary_2026-09-30.xlsx
+    meta: {doc_type: cme_summary, source_owner: Bank (synthetic), confidentiality: confidential, is_synthetic: true}

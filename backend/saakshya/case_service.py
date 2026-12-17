@@ -16,6 +16,7 @@ def create_case(
     issue_profile: IssueProfile,
     lifecycle_stage: LifecycleStage,
     as_of: datetime,
+    actor: str = "system",
 ) -> Case:
     """Insert a case and audit it. Raises IntegrityError on duplicate slug; caller commits."""
     case = Case(
@@ -30,7 +31,7 @@ def create_case(
     append_event(
         session,
         case_id=case.id,
-        actor="system",
+        actor=actor,
         action="create_case",
         entity_type="case",
         entity_id=str(case.id),

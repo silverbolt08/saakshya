@@ -142,10 +142,27 @@ class _Patterns(list):
         self.excludes = list(excludes or [])
 
 
+_OFFER_WORD = re.compile(r"\boffer\b", re.IGNORECASE)
+
+
+def _with_issue_wording(names: list[str]) -> list[str]:
+    """Each name, then its "Issue" form: a fresh-issue-only RHP (common on SME platforms) writes
+    "Bid/Issue Opens On" where the catalog says "Bid/Offer Opens On". Matching only; the
+    catalog (and so every prompt) is unchanged."""
+    out: list[str] = []
+    for n in names:
+        out.append(n)
+        if _OFFER_WORD.search(n):
+            # Some variants are phrases no RHP writes ("Issue for Sale"); they never match, so
+            # they cannot pass a quote that the "Offer" form would not.
+            out.append(_OFFER_WORD.sub("Issue", n))
+    return out
+
+
 def _label_patterns(spec: FieldSpec) -> list[str]:
     senses = sorted(spec.other_senses, key=len, reverse=True)  # longest phrase first
     return _Patterns(
-        dict.fromkeys(label_regex(a) for a in [spec.label, *spec.aliases]),
+        dict.fromkeys(label_regex(a) for a in _with_issue_wording([spec.label, *spec.aliases])),
         [label_regex(o) for o in senses],
     )
 
