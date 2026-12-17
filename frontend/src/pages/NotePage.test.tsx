@@ -43,7 +43,7 @@ const note: NoteJson = {
                    citations: ['Saakshya calculation (Profit after tax / Revenue * 100)'], refs: [null] }),
             // refs are parallel to citations: the ref at index 1 belongs to the second citation,
             // whatever its label says.
-            line({ tag: 'AI_NARRATIVE', text: 'Margins narrowed.', citations: ['analysis input', 'Anchor filing p.2'],
+            line({ tag: 'AI_NARRATIVE', text: 'Margins narrowed. [cites under-review: financial.total_borrowings@FY2026]', citations: ['analysis input', 'Anchor filing p.2'],
                    refs: [null, [5, 2]] }),
             line({ label: 'Total borrowings (FY2026)', text: '₹116.06 Cr (under review)',
                    citations: ['RHP p.396'], refs: [[1, 396]], exception: true,
@@ -96,7 +96,7 @@ describe('NotePage', () => {
     expect(screen.getAllByText('[AI_NARRATIVE]').length).toBeGreaterThan(0)
     const exc = screen.getByText('Total borrowings (FY2026)').closest('li') as HTMLElement
     expect(exc).toHaveAttribute('data-exception', 'true')
-    expect(screen.getByText('For the Investment Committee')).toBeInTheDocument()
+    expect(screen.getByText('For the committee to decide')).toBeInTheDocument()
   })
 
   it('opens the source pane at the clicked citation with the fact’s highlight', async () => {
@@ -150,5 +150,45 @@ describe('NotePage', () => {
     renderCaseTab(<NotePage />)
     await screen.findByText('Executive Summary')
     expect(document.body.textContent).not.toMatch(/\binvest in\b|recommend subscribing/i)
+  })
+
+  it('sets the note as one article named after its version', async () => {
+    renderCaseTab(<NotePage />)
+    const paper = await screen.findByRole('article', { name: 'IC note v3' })
+    expect(within(paper).getAllByRole('heading', { level: 3 })).toHaveLength(10)
+  })
+
+  it('underlines figures in their provenance colour and rules narrative lines in violet', async () => {
+    renderCaseTab(<NotePage />)
+    const pat = await screen.findByText('₹50.88 Cr')
+    expect(pat.className).toMatch(/prov-extracted/)
+    expect(screen.getByText('14.03%').className).toMatch(/prov-calculated/)
+    const narrative = screen.getByText('Revenue fell in FY2026.').closest('li') as HTMLElement
+    expect(narrative.className).toMatch(/border-l-narrative/)
+  })
+
+  it('shows an under-review citation as an amber chip', async () => {
+    renderCaseTab(<NotePage />)
+    const chip = await screen.findByText('Under review: financial.total_borrowings@FY2026')
+    expect(chip.className).toMatch(/bg-exception-fill/)
+    expect(screen.queryByText(/\[cites under-review/)).not.toBeInTheDocument()
+  })
+
+  it('opens the source in a side drawer named Source', async () => {
+    renderCaseTab(<NotePage />)
+    const row = (await screen.findByText('Profit after tax (FY2026)')).closest('li') as HTMLElement
+    await userEvent.click(within(row).getByRole('button', { name: 'RHP p.334' }))
+    const drawer = await screen.findByRole('dialog', { name: 'Source' })
+    expect(within(drawer).getByTestId('pdf-pane')).toHaveAttribute('data-page', '334')
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog', { name: 'Source' })).not.toBeInTheDocument()
+  })
+
+  it('leaves the recommendation blank for the committee', async () => {
+    renderCaseTab(<NotePage />)
+    const heading = await screen.findByRole('heading', { name: 'Recommendation' })
+    const section = heading.closest('section') as HTMLElement
+    expect(within(section).getByText('For the committee to decide')).toBeInTheDocument()
+    expect(within(section).getByLabelText('Left blank for the committee')).toBeEmptyDOMElement()
   })
 })

@@ -162,3 +162,12 @@
   }
 }
 @keyframes mark-sweep { to { background-size: 100% 100%; } }
+
+/* IC note figures: underlined in the colour of where they came from. */
+.prov-extracted, .prov-calculated {
+  text-decoration-line: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+.prov-extracted { text-decoration-color: rgba(47, 94, 168, 0.75); }
+.prov-calculated { text-decoration-color: rgba(46, 125, 50, 0.75); }
