@@ -1,5 +1,5 @@
 import { Check, ChevronLeft, Circle, Loader2, X } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { StatusBadge } from '@/components/StatusBadge'
 import { UserMenu } from '@/components/UserMenu'
@@ -84,6 +84,13 @@ export function PipelineRunPage() {
   const retry = useRetryRun(id)
   const active = run.data?.status === 'running' || run.data?.status === 'queued'
   const now = useNow(active)
+  const logRef = useRef<HTMLOListElement>(null)
+  const logLength = run.data?.log?.length ?? 0
+  useEffect(() => {
+    // Keep the newest event in view as the run writes more.
+    const el = logRef.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [logLength])
 
   const header = (
     <header className="flex items-center justify-between bg-ink px-6 py-3">
@@ -212,7 +219,7 @@ export function PipelineRunPage() {
 
           <section className="rounded-xl bg-ink p-6 text-white shadow-card" aria-label="Run log">
             <h2 className="font-heading text-[1.2rem]">Log</h2>
-            <ol className="mt-3 grid max-h-[28rem] gap-2 overflow-y-auto pr-1 text-[12px]">
+            <ol ref={logRef} className="mt-3 grid max-h-[28rem] gap-2 overflow-y-auto pr-1 text-[12px]">
               {(r.log ?? []).map((e, i) => (
                 <li key={i} className="grid grid-cols-[auto_minmax(0,1fr)] gap-3">
                   <span className="figure text-sage">{istDateTime(e.at).replace(/^\d+ \w+ \d+, /, '')}</span>

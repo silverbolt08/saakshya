@@ -344,6 +344,7 @@ def _stage_register(session: Session, settings: Settings, job, book, provider) -
         if doc_type not in have:
             register_document(session, settings, case, path, meta, actor=job.created_by)
     session.commit()
+    book.detail("register", f"{len(files)} documents registered")
 
 
 def _stage_parse(session: Session, settings: Settings, job, book, provider) -> None:
@@ -365,6 +366,9 @@ def _stage_parse(session: Session, settings: Settings, job, book, provider) -> N
             raise RuntimeError(f"{doc.file_name} could not be read: {doc.parse_error or 'parse failed'}")
         if book.cancelled():
             raise _cancelled()
+    session.commit()
+    pages = sum(d.page_count or 0 for d in docs)
+    book.detail("parse", f"{len(docs)} documents read, {pages} pages")
 
 
 def _cancelled():
@@ -388,15 +392,25 @@ def _stage_extract(session: Session, settings: Settings, job, book, provider) ->
 
     report = run_extraction(session, settings, job.case_slug, job.provider,
                             provider=provider, progress=progress)  # fmt: skip
-    counts = report.counts_by_status
-    book.detail("extract", ", ".join(f"{k} {v}" for k, v in sorted(counts.items())))
+    book.detail("extract", _extract_summary(report.counts_by_status))
+
+
+def _extract_summary(counts: dict) -> str:
+    """"4 usable, 30 to review, 147 missing" plus any other status that is not zero."""
+    c = {str(k): v for k, v in counts.items()}
+    parts = [f"{c.get('usable', 0)} usable", f"{c.get('review', 0)} to review", f"{c.get('missing', 0)} missing"]
+    parts += [f"{v} {k.replace('_', ' ')}" for k, v in sorted(c.items())
+              if k not in ("usable", "review", "missing") and v]  # fmt: skip
+    return ", ".join(parts)
 
 
 def _stage_analyse(session: Session, settings: Settings, job, book, provider) -> None:
     from saakshya.pipeline.analyse_job import run_analysis
 
-    run_analysis(session, job.case_slug, bid=Decimal(job.bid), actor=job.created_by, settings=settings)
+    run = run_analysis(session, job.case_slug, bid=Decimal(job.bid), actor=job.created_by, settings=settings)
+    conclusion = run.conclusion or "none"
     session.commit()
+    book.detail("analyse", f"policy conclusion at ₹ {job.bid} crore: {conclusion}")
 
 
 def _stage_render(session: Session, settings: Settings, job, book, provider) -> None:
@@ -416,6 +430,9 @@ def _stage_score(session: Session, settings: Settings, job, book, provider) -> N
     slugs = discover_cases(settings, include_ungolded=True)
     card = build_scorecard(session, settings, slugs, determinism=False)
     write_scorecard(card, settings.storage_dir / "eval")
+    items = card["cases"].get(job.case_slug, {}).get("items", [])
+    n = {k: sum(1 for i in items if i.get("status") == k) for k in ("pass", "info", "fail")}
+    book.detail("score", f"scorecard: {n['pass']} pass, {n['info']} info, {n['fail']} fail")
 
 
 _STAGE_FNS = {

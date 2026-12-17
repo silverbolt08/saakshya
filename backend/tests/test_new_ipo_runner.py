@@ -2,6 +2,7 @@
 sweep, residency and the scorecard of a case without an answer key."""
 
 import json
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -87,6 +88,12 @@ def test_happy_path_runs_all_stages_in_order(session, factory, cfg, rhp):
     assert {d.doc_type.value: d.confidentiality.value for d in docs} == {
         "rhp": "public", "investment_policy": "confidential", "cme_summary": "confidential"}
     assert (cfg.storage_dir / "eval" / "scorecard.json").is_file()
+    detail = {st["name"]: st["detail"] for st in _stages(job)}
+    assert detail["register"] == "3 documents registered"
+    assert re.fullmatch(r"3 documents read, \d+ pages", detail["parse"])
+    assert re.match(r"\d+ usable, \d+ to review, \d+ missing", detail["extract"])
+    assert detail["analyse"].startswith("policy conclusion at ₹ 10 crore: ")
+    assert re.fullmatch(r"scorecard: \d+ pass, \d+ info, \d+ fail", detail["score"])
 
 
 def test_second_job_while_one_is_queued_conflicts(session, cfg, rhp):
