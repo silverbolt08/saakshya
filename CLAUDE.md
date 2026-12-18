@@ -120,11 +120,11 @@ LLM: Ollama 0.40 installed (`%LOCALAPPDATA%/Programs/Ollama/ollama.exe`, model q
   - No real cross-document CONFLICT even with the new documents. Demo correction (`risk.top_customer_concentration` FY2026 98.17, review) unchanged.
   - Old Govindah recordings keyed on database ids remain in `data/replay/ollama/` (never matched; public pages only).
   - **Tests:** backend 1341 passed, 1 skipped; frontend 111; Playwright smoke 1 passed on a fresh Docker stack (2026-12-18).
+- **2026-12-18: merged and published.** `saakshya-ui` fast-forwarded into `main` (b6446d0) at the user's request; public GitHub repo https://github.com/silverbolt08/saakshya (remote `origin`) holds `main` and every phase branch. `storage.old-pre-phase3/` (old local DB, untracked) was not uploaded.
 - **User to-do (current, consolidated):**
   1. Record the backup demo video by following `docs/demo-script.md` on a fresh stack (the PNGs in `docs/demo-screens/` are the fallback; screens predate the signed policy and new Tonbo documents). The user will do this when everything else is done.
   2. Optional, also deferred by the user: put `GEMINI_API_KEY=...` in `backend/.env` for the Gemini bake-off row and likely better narrative.
   3. The real repo `storage/` is on an old schema (predates the Phase 3–4 tables): delete it and re-seed (`saakshya users sync`, then seed/extract/analyse/render per case), or just use Docker.
-  4. Decide when to merge `saakshya-ui` into `main` (the user chose to keep it on the branch for now).
 
 ## Conventions (binding)
 - **Field and value formats:**
@@ -142,7 +142,7 @@ LLM: Ollama 0.40 installed (`%LOCALAPPDATA%/Programs/Ollama/ollama.exe`, model q
   - The CME xlsx header is on row 2; row 1 is the watermark.
   - Demo moment: proposing ₹15 Cr makes IP/EQ/4.3.1 FAIL (38 + 15 > 50); ₹10 Cr makes it PASS with ₹2 Cr headroom.
 - **Schema changes:** there are no migrations. Delete `storage/` and re-seed.
-- **Commits** end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Work on a branch and merge to `main` only when the user says so.
+- **Commits** end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Work on a branch and merge to `main` only when the user says so; push to `origin` only when the user asks.
 
 ## Working style the user chose
 - **From 2026-12-17: do NOT use subagent-driven development.** The user asked for work to be done directly in the session (no implementer/reviewer subagents). Phases 1–4 were built subagent-driven; their ledgers are under `.superpowers/sdd/`.
