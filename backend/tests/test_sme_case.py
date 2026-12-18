@@ -26,7 +26,7 @@ def test_sme_gold_loads_and_has_40ish_entries():
     gold = load_ground_truth(CASE / "ground_truth.yaml", case="govindah")
     assert 30 <= len(gold.entries) <= 60
     assert sum(e.expected_status == "found" for e in gold.entries) >= 25
-    assert all(e.verified_by is None for e in gold.entries)  # pre-filled, not yet hand-checked
+    assert all(e.verified_by is not None for e in gold.entries)  # hand-checked 2026-12-18
 
 
 def test_sme_catalog_has_no_anchor_fields_for_profile():

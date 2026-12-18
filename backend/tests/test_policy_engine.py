@@ -207,7 +207,7 @@ def test_no_bid_blocks_bid_dependent_rules():
 def test_conclusion_values():
     cleared = CFG.model_copy(update={"rating_licence_cleared": True})
     ok = run(bid="10", cfg=cleared)
-    assert ok.conclusion == "CLEAR" and ok.provisional is True
+    assert ok.conclusion == "CLEAR" and ok.provisional is False  # the repo rules are signed off
     assert {r.status for r in ok.results} <= {"PASS", "CONDITIONAL"}
     breach = run(bid="15", cfg=cleared)
     assert breach.conclusion == "BREACH"
@@ -215,8 +215,8 @@ def test_conclusion_values():
     blocked = run(bid="15")  # licence not cleared -> 4.2.1 MANUAL_REVIEW, plus the FAIL
     assert blocked.conclusion == "BLOCKED"
     assert any("IP/EQ/4.3.1 FAIL" in x for x in blocked.reasons)
-    signed = RULES.model_copy(update={"signed_off_by": "R", "signed_off_at": date(2026, 4, 1)})
-    assert run(bid="10", cfg=cleared, rules=signed).provisional is False
+    unsigned = RULES.model_copy(update={"signed_off_by": None, "signed_off_at": None})
+    assert run(bid="10", cfg=cleared, rules=unsigned).provisional is True
 
 
 def test_load_case_config():

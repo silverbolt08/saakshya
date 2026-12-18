@@ -315,7 +315,8 @@ def _candidate(
     common = {**base, "quote": quote, "row_label": row_label}
     if doc_id not in {d for d, _ in sent}:
         return FieldCandidate(
-            **common, status="error", error=f"cited document {doc_id} not among documents sent"
+            **common, status="error",
+            error=f"cited document {item.get('cited_as', doc_id)} not among documents sent",
         )
     if (doc_id, page_no) not in sent:
         return FieldCandidate(
@@ -457,6 +458,26 @@ def _case_document(session: Session, case_id: int, chunk: list[FieldSpec]) -> in
     return docs[0].id if docs else None
 
 
+def _case_numbers(session: Session, case_id: int) -> dict[int, int]:
+    """Document id -> its number within the case (1, 2, ... in id order). Prompts use these
+    numbers so a recording does not depend on what other cases were seeded first."""
+    ids = session.scalars(select(Document.id).where(Document.case_id == case_id).order_by(Document.id))  # fmt: skip
+    return {doc_id: n for n, doc_id in enumerate(ids, 1)}
+
+
+def _real_document_ids(items: list, numbers: dict[int, int]) -> list:
+    """The model's answers with each cited document number turned back into a document id
+    (a number not in the case becomes -1, which is never among the documents sent); the
+    number as written is kept as `cited_as` for the error message."""
+    back = {n: doc_id for doc_id, n in numbers.items()}
+    out = []
+    for it in items:
+        if isinstance(it, dict) and _is_int(it.get("document_id")):
+            it = {**it, "document_id": back.get(it["document_id"], -1), "cited_as": it["document_id"]}  # fmt: skip
+        out.append(it)
+    return out
+
+
 def _run_chunk(session, case_id, provider, index, key, chunk, periods, run_id, extractor, override):
     expected = {(s.id, p): s for s in chunk for p in _expected_periods(s, periods)}
     schema = _schema(chunk, periods)
@@ -482,12 +503,14 @@ def _run_chunk(session, case_id, provider, index, key, chunk, periods, run_id, e
         msg = f"no pages to read: none routed for group {key!r}"
         return [_candidate(s, p, extractor, case_id, run_id, doc_id, None, error=msg)
                 for (_, p), s in expected.items()]  # fmt: skip
-    if sum(len(_page_block(d.id, p)) for d, p in chosen) > budget:  # a single over-long page
+    numbers = _case_numbers(session, case_id)
+    if sum(len(_page_block(numbers[d.id], p)) for d, p in chosen) > budget:  # one over-long page
         d, p = chosen[0]
         chosen = [(d, p)]
-        pages_text = _page_block(d.id, p, budget - len(_page_block(d.id, p, 0)))
+        n = numbers[d.id]
+        pages_text = _page_block(n, p, budget - len(_page_block(n, p, 0)))
     else:
-        pages_text = "".join(_page_block(d.id, p) for d, p in chosen)
+        pages_text = "".join(_page_block(numbers[d.id], p) for d, p in chosen)
     docs = list({d.id: d for d, _ in chosen}.values())
     first_doc = docs[0].id
     sent = frozenset((d.id, p.page_no) for d, p in chosen)
@@ -497,6 +520,8 @@ def _run_chunk(session, case_id, provider, index, key, chunk, periods, run_id, e
         else None
     )
     items, err = _ask(provider, docs, build_prompt(lines, pages_text), schema)
+    if items is not None:
+        items = _real_document_ids(items, numbers)
     if items is None:
         return [
             _candidate(s, p, extractor, case_id, run_id, first_doc, None, error=err)

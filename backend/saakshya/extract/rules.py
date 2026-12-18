@@ -508,9 +508,48 @@ def offer_dates(
     return _consistent(out, _numeric_field(cat))
 
 
+# --- price_range ---------------------------------------------------------------------------
+
+_PRICE_DOCS = {DocType.exchange_filing, DocType.price_band_ad}
+_PRICE_RANGE = re.compile(
+    rf"Price\s+(?:Range|Band)\s*:?\s*{_RUPEE}\s*(\d{{1,6}})(?:\.00)?\s*(?:to|-|–)\s*"
+    rf"{_RUPEE}\s*(\d{{1,6}})(?:\.00)?\s+per\s+(?:Equity\s+)?Share",
+    re.IGNORECASE,
+)
+
+
+def price_range(
+    session: Session,
+    case_id: int,
+    document: Document,
+    *,
+    catalog: FieldCatalog | None = None,
+    run_id: str = "",
+) -> list[FieldCandidate]:
+    """Floor and cap price from an exchange sheet or price-band ad: "Price Range Rs. 665 to
+    Rs. 700 per Equity Share". The RHP itself prints the band as [●], so it is not read here.
+    A range whose floor is not below its cap, or two different ranges, emit nothing."""
+    if document.doc_type not in _PRICE_DOCS:
+        return []
+    cat = catalog or _default_catalog()
+    out: list[FieldCandidate] = []
+    for page in _pages(session, document, None):
+        for m in _PRICE_RANGE.finditer(_flat(page.text or "")):
+            low, high = int(m[1]), int(m[2])
+            if not 0 < low < high:
+                continue
+            for fid, value in (("issue.price_band_lower", m[1]), ("issue.price_band_upper", m[2])):
+                c = _make(case_id=case_id, document=document, spec=cat.get(fid), page=page,
+                          value=str(int(value)), quote=m[0], name="price_range", run_id=run_id)  # fmt: skip
+                if c is not None:
+                    out.append(c)
+    return _consistent(out, _numeric_field(cat))
+
+
 RULE_EXTRACTORS: dict[str, RuleExtractor] = {
     "the_offer": the_offer,
     "capital_structure": capital_structure,
     "restated_summary": restated_summary,
     "offer_dates": offer_dates,
+    "price_range": price_range,
 }

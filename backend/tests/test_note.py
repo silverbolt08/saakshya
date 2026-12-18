@@ -73,8 +73,13 @@ def test_recommendation_has_no_system_conclusion():
         assert "invest in" not in text and "recommend subscribing" not in text
     ex = [ln for ln in lines(n, "Executive Summary") if "Policy screen" in ln.text]
     assert len(ex) == 1 and ex[0].tag == "CALCULATED"
-    assert ex[0].text == f"Policy screen: {n.conclusion_line.split(': ')[1].split(' ')[0]} (provisional \u2013 rules not signed off)"
+    assert ex[0].text == f"Policy screen: {n.conclusion_line.split(': ')[1].split(' ')[0]}"  # signed rules
     assert n.conclusion_line == ex[0].text
+    from dataclasses import replace
+
+    a = analysis()
+    unsigned = make(replace(a, policy=replace(a.policy, provisional=True)))
+    assert unsigned.conclusion_line.endswith("(provisional \u2013 rules not signed off)")
 
 
 def test_field_line_citation_and_periods():

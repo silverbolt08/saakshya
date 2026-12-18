@@ -1,5 +1,6 @@
 import json
 import logging
+import unicodedata
 from collections.abc import Callable
 from pathlib import Path
 
@@ -86,6 +87,16 @@ def parse_document(
     return pages
 
 
+def looks_scanned(text: str) -> bool:
+    """True when a page's text layer cannot be read: too short, or mostly control and
+    private-use characters (glyph codes with no character map, as in some newspaper ads)."""
+    if len(text.strip()) < SCANNED_TEXT_THRESHOLD:
+        return True
+    chars = [c for c in text if not c.isspace()]
+    junk = sum(1 for c in chars if unicodedata.category(c) in ("Cc", "Co", "Cn"))
+    return junk / len(chars) > 0.3
+
+
 def _extract(
     settings: Settings,
     doc_id: int,
@@ -110,7 +121,7 @@ def _extract(
             words = _native_words(src)
             image_path = img_dir / f"{page_no}.png"
             src.get_pixmap(dpi=RENDER_DPI).save(str(image_path))
-            is_scanned = len(text.strip()) < SCANNED_TEXT_THRESHOLD
+            is_scanned = looks_scanned(text)
             confidence: float | None = None
             text_b, confidence_b = "", None
             if is_scanned and ocr is not None:

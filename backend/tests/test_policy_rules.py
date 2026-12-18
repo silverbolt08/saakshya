@@ -35,7 +35,7 @@ def test_repo_rules_load_with_all_clauses_and_limits():
         "IP/EQ/4.4.3",
     }
     assert rs.version == "3.2" and str(rs.effective_date) == "2026-04-01"
-    assert rs.signed_off_by is None and rs.signed_off_at is None
+    assert rs.signed_off_by == "silverbolt08" and str(rs.signed_off_at) == "2026-12-18"
     assert (CASE / rs.source_path).is_file()
 
 
@@ -84,7 +84,7 @@ def test_unknown_field_input_rejected(tmp_path):
 
 def test_half_signoff_rejected(tmp_path):
     with pytest.raises(ValueError, match="together"):
-        _load(_variant(tmp_path, lambda d: d.update(signed_off_by="A. Checker")))
+        _load(_variant(tmp_path, lambda d: d.update(signed_off_by="A. Checker", signed_off_at=None)))
 
 
 def test_truncated_clause_rejected(tmp_path):

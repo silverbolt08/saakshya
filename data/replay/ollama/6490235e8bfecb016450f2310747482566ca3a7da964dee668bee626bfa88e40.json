@@ -1,0 +1,1 @@
+{"local":true,"model":"qwen2.5:7b","provider":"ollama","response":{"items":[{"document_id":2,"field_id":"anchor.anchor_price","page":1,"period":"none","row_label":"Bid Price / Anchor Investor Allocation Price","scale":"none","status":"found","value_as_written":"700.00","verbatim_quote":"700.00 / Anchor Investor Allocation Price (₹ per Equity Share) "}]}}

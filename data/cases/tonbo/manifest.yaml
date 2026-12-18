@@ -7,15 +7,15 @@ documents:
   - path: public/rhp.pdf
     meta: {doc_type: rhp, source_owner: Tonbo Imaging India Limited, confidentiality: public}
   - path: public/anchor_intimation.pdf
-    meta: {doc_type: anchor_filing, source_owner: Tonbo Imaging India Limited, confidentiality: public}
+    meta: {doc_type: anchor_filing, source_owner: Tonbo Imaging India Limited, confidentiality: public, doc_date: 2026-10-14, source_url: "https://www.bseindia.com/downloads/UploadDocs/Notices/Attach/AnchorIntimationLetter$043bc1d8-35cb-4a88-aa42-389c8342f730.pdf"}
   - path: public/nse_issue_information.pdf
-    meta: {doc_type: exchange_filing, source_owner: NSE, confidentiality: public}
+    meta: {doc_type: exchange_filing, source_owner: NSE, confidentiality: public, version_label: pre-anchor security parameters, doc_date: 2026-10-13, source_url: "https://nsearchives.nseindia.com/content/ipo/PREANCHOR_PARAMETERS_TONBO.zip"}
   - path: public/nse_post_anchor_parameters.pdf
-    meta: {doc_type: exchange_filing, source_owner: NSE, confidentiality: public}
+    meta: {doc_type: exchange_filing, source_owner: NSE, confidentiality: public, version_label: post-anchor security parameters, doc_date: 2026-10-14, source_url: "https://nsearchives.nseindia.com/content/ipo/POSTANCHOR_PARAMETERS_TONBO.zip"}
   - path: public/price_band_ad_financial_express.pdf
-    meta: {doc_type: price_band_ad, source_owner: Financial Express, confidentiality: public}
+    meta: {doc_type: price_band_ad, source_owner: Financial Express, confidentiality: public, doc_date: 2026-10-12, source_url: "https://nsearchives.nseindia.com/content/ipo/RATIOS_TONBO.zip"}
   - path: public/price_band_ad_jansatta.pdf
-    meta: {doc_type: price_band_ad, source_owner: Jansatta, confidentiality: public}
+    meta: {doc_type: price_band_ad, source_owner: Jansatta, confidentiality: public, doc_date: 2026-10-12, source_url: "https://nsearchives.nseindia.com/content/ipo/RATIOS_TONBO.zip"}
   - path: public/rating_rationale.pdf
     optional: true
     meta: {doc_type: rating_rationale, source_owner: Rating agency, confidentiality: public}

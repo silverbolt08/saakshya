@@ -33,8 +33,8 @@ entries:
   page: 2
   quote: the name of our Company was changed to ‘Govindah Nutrition Limited’
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: issuer.cin
   value: U15110MP2017PLC044463
   unit: text
@@ -44,8 +44,8 @@ entries:
   page: 89
   quote: 'Corporate identity number: U15110MP2017PLC044463'
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: issuer.incorporation_date
   value: '2017-11-07'
   unit: date
@@ -56,8 +56,8 @@ entries:
   quote: 'pursuant to a certificate of incorporation bearing CIN: U15110MP2017PTC044463 dated November
     07, 2017'
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: issuer.promoters
   value: Vishal Jaiswal
   unit: text
@@ -67,8 +67,8 @@ entries:
   page: 246
   quote: the Promoter of our Company is Mr. Vishal Jaiswal
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: issuer.promoter_group_holding_pre_issue
   value: '88.21'
   unit: percent
@@ -78,8 +78,8 @@ entries:
   page: 108
   quote: Total Promoters & Promoters Group (A+B) 99,16,596 88.21%
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: issuer.promoter_group_holding_post_issue
   value: '64.85'
   unit: percent
@@ -89,8 +89,8 @@ entries:
   page: 108
   quote: Total Promoters & Promoters Group (A+B) 99,16,596 88.21% 99,16,596 64.85%
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: issue.issue_type
   value: Fresh Issue
   unit: text
@@ -100,8 +100,8 @@ entries:
   page: 79
   quote: 'The Issue Consists of: Fresh Issue Up to 40,49,600 Equity Shares'
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: issue.face_value
   value: '10'
   unit: INR_per_share
@@ -111,8 +111,8 @@ entries:
   page: 2
   quote: The face value of the Equity Shares is ₹ 10 each
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: issue.total_issue_shares
   value: '4049600'
   unit: shares
@@ -122,8 +122,8 @@ entries:
   page: 79
   quote: Equity Shares Offered (1)(2) Up to 40,49,600 Equity shares
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: issue.fresh_issue_shares
   value: '4049600'
   unit: shares
@@ -133,8 +133,8 @@ entries:
   page: 79
   quote: Fresh Issue Up to 40,49,600 Equity Shares of face value ₹ 10.00/- each
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: issue.fresh_issue_size
   value: null
   unit: INR_crore
@@ -146,8 +146,8 @@ entries:
   expected_status: missing
   reason: RHP gives the fresh issue size only as '₹ [●] lakhs' (p.1, p.79); it depends on the price, fixed
     after the RHP
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: issue.price_band_upper
   value: null
   unit: INR_per_share
@@ -159,8 +159,8 @@ entries:
   expected_status: missing
   reason: 'RHP p.2: the price band will be decided later and advertised at least two working days before
     opening; the price band ad is not in this case pack'
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: issue.bid_open_date
   value: '2026-12-11'
   unit: date
@@ -170,8 +170,8 @@ entries:
   page: 2
   quote: 'BID / ISSUE OPENS ON: Friday, December 11, 2026'
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: issue.bid_close_date
   value: '2026-12-15'
   unit: date
@@ -181,8 +181,8 @@ entries:
   page: 2
   quote: 'BID / ISSUE CLOSES ON: Tuesday, December 15, 2026'
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: issue.brlms
   value: Corpwis Advisors Private Limited
   unit: text
@@ -192,8 +192,8 @@ entries:
   page: 90
   quote: 'Name: Corpwis Advisors Private Limited'
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: issue.registrar
   value: Bigshare Services Private Limited
   unit: text
@@ -203,8 +203,8 @@ entries:
   page: 90
   quote: 'Name: Bigshare Services Private Limited'
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: issue.sme_market_maker
   value: Giriraj Stock Broking Private Limited
   unit: text
@@ -214,8 +214,8 @@ entries:
   page: 11
   quote: The Market Maker to the Issue, in this case being Giriraj Stock Broking Private Limited.
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: issue.pre_issue_share_capital
   value: '11241098'
   unit: shares
@@ -225,8 +225,8 @@ entries:
   page: 79
   quote: Equity Shares outstanding prior to the Issue 1,12,41,098 Equity shares
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: issue.post_issue_share_capital
   value: '15290698'
   unit: shares
@@ -236,8 +236,8 @@ entries:
   page: 79
   quote: Equity Shares outstanding after the Issue Up to 1,52,90,698 Equity shares
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: issue.minimum_subscription
   value: '100'
   unit: percent
@@ -247,8 +247,8 @@ entries:
   page: 397
   quote: The Minimum subscription of 100.00% of the Issue size
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: issue.ofs_size
   value: null
   unit: INR_crore
@@ -261,8 +261,8 @@ entries:
   reason: 'Fresh issue only: the cover table gives Offer for Sale size as ''NA'' and ''DETAILS OF OFFER
     FOR SALE BY PROMOTER(S)/ PROMOTER GROUP/ SELLING SHAREHOLDERS- NA'' (RHP p.1); ''Our Issue comprise
     of Fresh Issue only'' (p.113)'
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: issue.ofs_shares
   value: null
   unit: shares
@@ -275,8 +275,8 @@ entries:
   reason: 'Fresh issue only: the cover table gives Offer for Sale size as ''NA'' and ''DETAILS OF OFFER
     FOR SALE BY PROMOTER(S)/ PROMOTER GROUP/ SELLING SHAREHOLDERS- NA'' (RHP p.1); ''Our Issue comprise
     of Fresh Issue only'' (p.113)'
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: issue.selling_shareholders
   value: null
   unit: text
@@ -289,8 +289,8 @@ entries:
   reason: 'Fresh issue only: the cover table gives Offer for Sale size as ''NA'' and ''DETAILS OF OFFER
     FOR SALE BY PROMOTER(S)/ PROMOTER GROUP/ SELLING SHAREHOLDERS- NA'' (RHP p.1); ''Our Issue comprise
     of Fresh Issue only'' (p.113)'
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: issue.ofs_split_by_seller
   value: null
   unit: text
@@ -303,8 +303,8 @@ entries:
   reason: 'Fresh issue only: the cover table gives Offer for Sale size as ''NA'' and ''DETAILS OF OFFER
     FOR SALE BY PROMOTER(S)/ PROMOTER GROUP/ SELLING SHAREHOLDERS- NA'' (RHP p.1); ''Our Issue comprise
     of Fresh Issue only'' (p.113)'
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: objects.capex_amount
   value: '4.6217'
   unit: INR_crore
@@ -314,8 +314,8 @@ entries:
   page: 114
   quote: Capital Expenditure*# 462.17
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: objects.working_capital_amount
   value: '33'
   unit: INR_crore
@@ -325,8 +325,8 @@ entries:
   page: 114
   quote: Capital Expenditure*# 462.17 Working Capital Requirement 3,300.00
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: objects.debt_repayment_amount
   value: '14.6'
   unit: INR_crore
@@ -336,8 +336,8 @@ entries:
   page: 114
   quote: Working Capital Requirement 3,300.00 Repayment of Borrowings# 1,460.00
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: financial.revenue_from_operations
   value: '64.3039'
   unit: INR_crore
@@ -347,8 +347,8 @@ entries:
   page: 259
   quote: Revenue From Operations P 6,430.39
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: financial.revenue_from_operations
   value: '224.6187'
   unit: INR_crore
@@ -358,8 +358,8 @@ entries:
   page: 259
   quote: Revenue From Operations P 6,430.39 22,461.87
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: financial.revenue_from_operations
   value: '176.6144'
   unit: INR_crore
@@ -369,8 +369,8 @@ entries:
   page: 259
   quote: Revenue From Operations P 6,430.39 22,461.87 17,661.44
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: financial.revenue_from_operations
   value: '139.1483'
   unit: INR_crore
@@ -380,8 +380,8 @@ entries:
   page: 259
   quote: Revenue From Operations P 6,430.39 22,461.87 17,661.44 13,914.83
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: financial.pat
   value: '4.2571'
   unit: INR_crore
@@ -391,8 +391,8 @@ entries:
   page: 259
   quote: Profit/(Loss) for the Year (8-9) 425.71
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: financial.pat
   value: '12.2231'
   unit: INR_crore
@@ -402,8 +402,8 @@ entries:
   page: 259
   quote: Profit/(Loss) for the Year (8-9) 425.71 1,222.31
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: financial.pat
   value: '8.0064'
   unit: INR_crore
@@ -413,8 +413,8 @@ entries:
   page: 259
   quote: Profit/(Loss) for the Year (8-9) 425.71 1,222.31 800.64
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: financial.pat
   value: '3.2693'
   unit: INR_crore
@@ -424,8 +424,8 @@ entries:
   page: 259
   quote: Profit/(Loss) for the Year (8-9) 425.71 1,222.31 800.64 326.93
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: financial.ebitda
   value: '6.9564'
   unit: INR_crore
@@ -435,8 +435,8 @@ entries:
   page: 305
   quote: EBITDA (₹ in lakhs) 695.64
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: financial.ebitda
   value: '20.8746'
   unit: INR_crore
@@ -446,8 +446,8 @@ entries:
   page: 305
   quote: EBITDA (₹ in lakhs) 695.64 2,087.46
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: financial.ebitda
   value: '16.0726'
   unit: INR_crore
@@ -457,8 +457,8 @@ entries:
   page: 305
   quote: EBITDA (₹ in lakhs) 695.64 2,087.46 1,607.26
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: financial.ebitda
   value: '9.6417'
   unit: INR_crore
@@ -468,8 +468,8 @@ entries:
   page: 305
   quote: EBITDA (₹ in lakhs) 695.64 2,087.46 1,607.26 964.17
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: financial.net_worth
   value: '42.6495'
   unit: INR_crore
@@ -479,8 +479,8 @@ entries:
   page: 305
   quote: Net worth (₹ in lakhs) 4,264.95
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: financial.net_worth
   value: '38.4416'
   unit: INR_crore
@@ -490,8 +490,8 @@ entries:
   page: 305
   quote: Net worth (₹ in lakhs) 4,264.95 3,844.16
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: financial.net_worth
   value: '26.6127'
   unit: INR_crore
@@ -501,8 +501,8 @@ entries:
   page: 305
   quote: Net worth (₹ in lakhs) 4,264.95 3,844.16 2,661.27
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: financial.net_worth
   value: '8.9059'
   unit: INR_crore
@@ -512,8 +512,8 @@ entries:
   page: 305
   quote: Net worth (₹ in lakhs) 4,264.95 3,844.16 2,661.27 890.59
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: financial.eps_basic
   value: '3.79'
   unit: INR_per_share
@@ -523,8 +523,8 @@ entries:
   page: 259
   quote: Basic (in Rs) 3.79
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: financial.eps_basic
   value: '10.87'
   unit: INR_per_share
@@ -534,8 +534,8 @@ entries:
   page: 259
   quote: Basic (in Rs) 3.79 10.87
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: financial.eps_basic
   value: '16.14'
   unit: INR_per_share
@@ -545,8 +545,8 @@ entries:
   page: 259
   quote: Basic (in Rs) 3.79 10.87 16.14
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: financial.eps_basic
   value: '6.59'
   unit: INR_per_share
@@ -556,8 +556,8 @@ entries:
   page: 259
   quote: Basic (in Rs) 3.79 10.87 16.14 6.59
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: financial.ronw
   value: '10.5'
   unit: percent
@@ -567,8 +567,8 @@ entries:
   page: 305
   quote: Return on Net Worth % 10.50%
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: financial.ronw
   value: '37.58'
   unit: percent
@@ -578,8 +578,8 @@ entries:
   page: 305
   quote: Return on Net Worth % 10.50% 37.58%
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: financial.ronw
   value: '45.08'
   unit: percent
@@ -589,8 +589,8 @@ entries:
   page: 305
   quote: Return on Net Worth % 10.50% 37.58% 45.08%
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: financial.ronw
   value: '44.96'
   unit: percent
@@ -600,8 +600,8 @@ entries:
   page: 305
   quote: Return on Net Worth % 10.50% 37.58% 45.08% 44.96%
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: financial.nav_per_share
   value: '37.94'
   unit: INR_per_share
@@ -611,8 +611,8 @@ entries:
   page: 132
   quote: As at June 30, 2026 37.94
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: financial.nav_per_share
   value: '34.2'
   unit: INR_per_share
@@ -622,8 +622,8 @@ entries:
   page: 132
   quote: As at March 31, 2026 34.20
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: financial.nav_per_share
   value: '23.67'
   unit: INR_per_share
@@ -633,8 +633,8 @@ entries:
   page: 132
   quote: As at March 31, 2025 23.67
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: financial.nav_per_share
   value: '8.98'
   unit: INR_per_share
@@ -644,8 +644,8 @@ entries:
   page: 132
   quote: As at March 31, 2024 8.98
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: financial.total_borrowings
   value: '49.961'
   unit: INR_crore
@@ -655,8 +655,8 @@ entries:
   page: 299
   quote: Total debts (C) 4996.10
   expected_status: found
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: financial.total_borrowings
   value: null
   unit: INR_crore
@@ -669,8 +669,8 @@ entries:
   reason: The RHP states long-term (Annexure B, p.271) and short-term borrowings separately for the year-ends
     but no total; a total is given only as at June 30, 2026 (Annexure ZC p.299, Capitalisation Statement
     p.319)
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: financial.total_borrowings
   value: null
   unit: INR_crore
@@ -683,8 +683,8 @@ entries:
   reason: The RHP states long-term (Annexure B, p.271) and short-term borrowings separately for the year-ends
     but no total; a total is given only as at June 30, 2026 (Annexure ZC p.299, Capitalisation Statement
     p.319)
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18
 - field_id: financial.total_borrowings
   value: null
   unit: INR_crore
@@ -697,5 +697,5 @@ entries:
   reason: The RHP states long-term (Annexure B, p.271) and short-term borrowings separately for the year-ends
     but no total; a total is given only as at June 30, 2026 (Annexure ZC p.299, Capitalisation Statement
     p.319)
-  verified_by: null
-  verified_at: null
+  verified_by: silverbolt08
+  verified_at: 2026-12-18

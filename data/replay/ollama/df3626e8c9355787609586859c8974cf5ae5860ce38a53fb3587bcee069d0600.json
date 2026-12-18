@@ -1,0 +1,1 @@
+{"local":true,"model":"qwen2.5:7b","provider":"ollama","response":{"items":[{"document_id":1,"field_id":"risk.outstanding_litigation_count","page":59,"period":"none","row_label":"Cases against our Company:","scale":"none","status":"found","value_as_written":"3","verbatim_quote":"Nos. of Outstanding Cases 3"}]}}

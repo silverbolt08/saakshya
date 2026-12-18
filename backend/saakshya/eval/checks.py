@@ -472,6 +472,21 @@ def _string_values(obj):
         yield obj
 
 
+def _amount_values(obj, not_amounts: frozenset[str]):
+    """String values that could carry a crore amount: everything except the answer of an
+    extraction item whose field is not a crore amount (a count, date, price or percentage)."""
+    if isinstance(obj, dict):
+        skip = obj.get("field_id") in not_amounts
+        for k, v in obj.items():
+            if not (skip and k == "value_as_written"):
+                yield from _amount_values(v, not_amounts)
+    elif isinstance(obj, list):
+        for v in obj:
+            yield from _amount_values(v, not_amounts)
+    elif isinstance(obj, str):
+        yield obj
+
+
 def _cme_numbers(session: Session, settings: Settings, case: Case) -> set[Decimal]:
     """Every holding and limit number of the case's CME file (empty when it has none)."""
     from saakshya.analyse.cme import read_cme
@@ -498,7 +513,12 @@ def _cme_numbers(session: Session, settings: Settings, case: Case) -> set[Decima
     return {n for n in nums if n is not None}
 
 
-def _replay_leaks(replay_dir: Path, numbers: set[Decimal]) -> tuple[int, list[str]]:
+def _replay_leaks(
+    replay_dir: Path, numbers: set[Decimal], not_amounts: frozenset[str] = frozenset()
+) -> tuple[int, list[str]]:
+    """Recordings holding a SYNTHETIC marker, a policy clause id, or a string equal to a CME
+    holding or limit. The CME holds crore amounts only, so the answers of fields that are not
+    crore amounts (`not_amounts`) are not compared with it."""
     files = sorted(replay_dir.rglob("*.json")) if replay_dir.is_dir() else []
     leaks: list[str] = []
     for path in files:
@@ -513,6 +533,7 @@ def _replay_leaks(replay_dir: Path, numbers: set[Decimal]) -> tuple[int, list[st
                 why.add("SYNTHETIC")
             if "IP/EQ/" in s:
                 why.add("IP/EQ/")
+        for s in _amount_values(data, not_amounts):
             try:
                 if Decimal(s.strip()) in numbers:
                     why.add("a CME holding/limit value")  # never print the number
@@ -526,7 +547,7 @@ def _replay_leaks(replay_dir: Path, numbers: set[Decimal]) -> tuple[int, list[st
 def residency_item(session: Session, slug: str, settings: Settings) -> ScoreItem:
     from saakshya.analyse.metrics import load_metrics
     from saakshya.catalog import load_field_catalog
-    from saakshya.domain import Confidentiality
+    from saakshya.domain import Confidentiality, Unit
     from saakshya.llm import FakeProvider, ResidencyError, generate_for
     from saakshya.output_map import load_output_map
     from saakshya.pipeline.analyse_job import latest_analysis, load_analysis
@@ -550,7 +571,10 @@ def residency_item(session: Session, slug: str, settings: Settings) -> ScoreItem
             pass
 
     # (b) the public replay recordings hold nothing confidential
-    nfiles, leaks = _replay_leaks(settings.replay_dir, _cme_numbers(session, settings, case))
+    cfg = settings.config_dir
+    catalog = load_field_catalog(cfg / "field_catalog.yaml", cfg / "rhp_sections.yaml")
+    not_amounts = frozenset(f.id for f in catalog.fields if f.unit != Unit.INR_crore)
+    nfiles, leaks = _replay_leaks(settings.replay_dir, _cme_numbers(session, settings, case), not_amounts)  # fmt: skip
     problems += [f"(b) {x}" for x in leaks]
 
     # (c) no narrative section may be offered a CME, proposal or threshold figure
@@ -559,8 +583,6 @@ def residency_item(session: Session, slug: str, settings: Settings) -> ScoreItem
     if run is None:
         problems.append("(c) no analysis to check")
     else:
-        cfg = settings.config_dir
-        catalog = load_field_catalog(cfg / "field_catalog.yaml", cfg / "rhp_sections.yaml")
         specs = load_metrics(cfg / "metrics.yaml", catalog)
         rules = load_policy_rules(cfg / "policy_rules.yaml", settings.data_dir / "cases" / slug, cfg)
         omap = load_output_map(cfg / "output_map.yaml", catalog, rules)

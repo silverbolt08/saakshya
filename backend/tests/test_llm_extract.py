@@ -422,3 +422,29 @@ def test_replay_miss_can_become_error_candidates_and_the_run_continues(session, 
     assert len(total) == 1 and total[0].status == "error" and total[0].error == "no recording"
     assert total[0].document_id == offer_doc.id
     assert {c.status for c in out if c.field_id == REV} == {"not_found"}
+
+
+def test_prompt_numbers_documents_within_the_case(session, case):
+    """A second case's documents have database ids that depend on what was seeded before it;
+    the prompt numbers them 1, 2, ... within the case so recorded answers stay valid, and the
+    model's document number maps back to the real id."""
+    other = Case(slug="o", issuer_name="O", issue_profile=IssueProfile.mainboard,
+                 lifecycle_stage=LifecycleStage.post_anchor, as_of=datetime(2026, 10, 14, 12, 30))  # fmt: skip
+    session.add(other)
+    session.commit()
+    _doc(session, other, ["filler"])
+    _doc(session, other, ["filler"])
+    d = _doc(session, case, ["The Offer is of up to 12,174,046 Equity Shares"],
+             spans=[("the_offer", 1, 1)])  # fmt: skip
+    assert d.id == 3
+    seen = []
+
+    def answer(system, prompt, schema):
+        seen.append(prompt)
+        return {"items": [_item(TOTAL, document_id=1, page=1, value_as_written="12,174,046",
+                                verbatim_quote="The Offer is of up to 12,174,046 Equity Shares")]}  # fmt: skip
+
+    out = _run(session, case, FakeProvider(answer), [TOTAL])
+    assert "[DOCUMENT 1 PAGE 1]" in seen[0] and "[DOCUMENT 3 " not in seen[0]
+    got = next(c for c in out if c.field_id == TOTAL)
+    assert got.status == "found" and got.document_id == d.id and got.page_no == 1

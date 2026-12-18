@@ -1,0 +1,1 @@
+{"local":true,"model":"qwen2.5:7b","provider":"ollama","response":{"sentences":[{"fact_ids":["field:anchor.anchor_amount"],"source_pages":[],"text":"The anchor amount raised, {{field:anchor.anchor_amount}}, indicates the level of commitment from strategic investors, which can provide confidence to other investors in the IPO."}]}}

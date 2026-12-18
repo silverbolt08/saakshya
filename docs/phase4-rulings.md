@@ -96,8 +96,9 @@ you disagree with.
   - empty `dcm_metrics` / `hidden_doc_ids` defaults fail open for other callers.
 - **Task 4:**
   - `replaced_value` is masked by its cited document only;
-  - **free-text comments and override reasons are shown to viewers as written** (a policy call
-    for the user);
+  - **free-text comments and override reasons are shown to viewers as written**. The user
+    confirmed this on 2026-12-18: viewers see comments; the masks apply to values from
+    DCM-only documents, not to what reviewers write;
   - a correction's scale is unchecked (a 10× risk, the same as gate 2);
   - correcting a NOT_APPLICABLE field is allowed;
   - a soft dismissal with a blank reason returns 201.

@@ -70,7 +70,7 @@ def test_run_analysis_persists_and_audits(analysed_db):
     assert session.scalar(select(func.count()).select_from(AnalysisRun)) == 1
     for model in (FactRow, MetricRow, PolicyRow, AnalysisException):
         assert session.scalar(select(func.count()).select_from(model)) > 0, model
-    assert run.extraction_run_id == "run1" and run.conclusion == "BLOCKED" and run.provisional
+    assert run.extraction_run_id == "run1" and run.conclusion == "BLOCKED" and not run.provisional
     actions = [e.action for e in session.scalars(select(AuditEvent).order_by(AuditEvent.id))]
     assert actions.index("analysis.started") < actions.index("analysis.finished")
     fin = _audit(session, "analysis.finished")[0]

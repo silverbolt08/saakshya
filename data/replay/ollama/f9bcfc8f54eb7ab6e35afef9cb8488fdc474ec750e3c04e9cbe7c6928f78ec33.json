@@ -1,0 +1,1 @@
+{"local":true,"model":"qwen2.5:7b","provider":"ollama","response":{"items":[{"document_id":7,"field_id":"market.listing_gain_pct","page":1,"period":"none","row_label":"","scale":"none","status":"not_found","value_as_written":"","verbatim_quote":"not_found_with_empty_string"}]}}

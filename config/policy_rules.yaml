@@ -10,8 +10,8 @@ version: "3.2"
 effective_date: 2026-04-01
 source_path: synthetic/investment_policy_scanned.pdf
 source_text_path: data/cases/_synthetic/investment_policy.md
-signed_off_by: null
-signed_off_at: null
+signed_off_by: silverbolt08
+signed_off_at: 2026-12-18
 
 rules:
   - id: IP/EQ/4.2.1

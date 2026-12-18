@@ -375,6 +375,7 @@ def test_registry():
         "capital_structure",
         "restated_summary",
         "offer_dates",
+        "price_range",
     }
 
 
@@ -469,3 +470,31 @@ def test_restated_summary_reads_numbered_rows_and_a_face_value_note(session, cas
     assert got[("financial.finance_costs", "FY2025")].value == "4.134"
     pat = got[("financial.pat", "FY2026")]
     assert (pat.value, pat.row_label) == ("11.978", "Profit for the period/year")
+
+
+def test_price_range_from_an_exchange_sheet(session, case):
+    """NSE's Tonbo security parameters (PREANCHOR/POSTANCHOR_PARAMETERS_TONBO.pdf) state
+    "Price Range Rs. 665 to Rs. 700 per Equity Share"."""
+    from saakshya.extract.rules import price_range
+
+    sheet = _lines(["Security Parameters - Tonbo Imaging India Limited",
+                    "Face Value Rs. 2 per Equity Share",
+                    "Price Range Rs. 665 to Rs. 700 per Equity Share",
+                    "Discount Rs. 65 per Equity Share offered to Eligible Employees"])  # fmt: skip
+    d = _doc(session, case, [sheet], doc_type=DocType.exchange_filing)
+    cands = price_range(session, case.id, d, catalog=CATALOG)
+    _check_evidence(session, cands)
+    got = {c.field_id: c.value for c in cands}
+    assert got == {"issue.price_band_lower": "665", "issue.price_band_upper": "700"}
+    assert all(c.extractor == "rule:price_range" for c in cands)
+    assert "price_range" in RULE_EXTRACTORS
+
+
+def test_price_range_ignores_the_rhp_placeholder_and_a_reversed_range(session, case):
+    from saakshya.extract.rules import price_range
+
+    rhp = _doc(session, case, [_lines(["Price Band: ₹[●] to ₹[●] per Equity Share"])])
+    assert price_range(session, case.id, rhp, catalog=CATALOG) == []
+    odd = _doc(session, case, [_lines(["Price Range Rs. 700 to Rs. 665 per Equity Share"])],
+               doc_type=DocType.exchange_filing)  # fmt: skip
+    assert price_range(session, case.id, odd, catalog=CATALOG) == []

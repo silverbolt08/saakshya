@@ -75,7 +75,7 @@ def test_whatif_cli(analysed_db, monkeypatch):  # noqa: F811
     monkeypatch.setattr("saakshya.cli.get_settings", lambda: cfg)
     res = runner.invoke(cli_app, ["whatif", "tonbo", "--bid", "15"])
     assert res.exit_code == 0, res.output
-    assert "IP/EQ/4.3.1" in res.output and "FAIL" in res.output and "provisional" in res.output
+    assert "IP/EQ/4.3.1" in res.output and "FAIL" in res.output and "provisional" not in res.output
     for bad in ("0", "abc"):
         assert runner.invoke(cli_app, ["whatif", "tonbo", "--bid", bad]).exit_code == 2
     assert runner.invoke(cli_app, ["whatif", "nope", "--bid", "5"]).exit_code == 2
@@ -91,7 +91,7 @@ def test_analyse_cli(analysed_db, monkeypatch):  # noqa: F811
     monkeypatch.setattr("saakshya.cli.get_settings", lambda: cfg)
     res = runner.invoke(cli_app, ["analyse", "tonbo", "--bid", "10"])
     assert res.exit_code == 0, res.output
-    for want in ("Facts:", "Metrics:", "IP/EQ/4.3.1", "Conclusion: BLOCKED", "provisional",
+    for want in ("Facts:", "Metrics:", "IP/EQ/4.3.1", "Conclusion: BLOCKED",
                  "Exceptions:", "policy_breach/high"):  # fmt: skip
         assert want in res.output, want
     assert runner.invoke(cli_app, ["analyse", "tonbo", "--bid", "x"]).exit_code == 2
@@ -123,7 +123,7 @@ def test_whatif_api(analysed_db):  # noqa: F811
         body = r.json()
         by = {x["rule_id"]: x for x in body["results"]}
         assert by["IP/EQ/4.3.1"]["status"] == "FAIL"
-        assert body["conclusion"] == "BLOCKED" and body["provisional"] is True
+        assert body["conclusion"] == "BLOCKED" and body["provisional"] is False
         for bad in ("0", "-5", "abc"):
             assert client.post("/cases/tonbo/what-if", json={"bid_amount": bad}).status_code == 422
         assert client.post("/cases/tonbo/what-if", json={"bid_amount": 15}).status_code == 422

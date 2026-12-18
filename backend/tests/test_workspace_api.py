@@ -48,18 +48,22 @@ def _walk(obj):
 
 
 _HASH = re.compile(r"[0-9a-f]{64}")
+_STAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[+-]\d{2}:\d{2}|Z)?")
 
 
 def _sweepable(obj, keep=()):
     """The strings of a response body to sweep for forbidden text. A 64-hex string is an audit
-    hash (random, so it can contain "212" by chance) and is skipped, unless it is one of `keep`."""
-    return [x for x in _walk(obj) if isinstance(x, str) and (x in keep or not _HASH.fullmatch(x))]
+    hash and an ISO timestamp carries microseconds: both are random, so either can contain
+    "212" or "742" by chance, and both are skipped unless one of `keep`."""
+    return [x for x in _walk(obj) if isinstance(x, str)
+            and (x in keep or not (_HASH.fullmatch(x) or _STAMP.fullmatch(x)))]  # fmt: skip
 
 
 def test_sweepable_skips_hashes_but_not_kept_values():
     h = "0212" + "a" * 60
     assert _sweepable({"hash": h, "t": "ok", "n": 3}) == ["ok"]
     assert _sweepable([h], keep=(h,)) == [h]
+    assert _sweepable(["2026-12-18T12:05:31.742318+00:00", "742 crore"]) == ["742 crore"]
 
 
 def test_unknown_case_404(ws):
@@ -75,7 +79,7 @@ def test_cases_list(ws):
     login(client, "nina.viewer")
     [c] = client.get("/cases").json()
     assert c["id"] == case.id and c["slug"] == "tonbo"
-    assert c["conclusion"] == "BLOCKED" and c["provisional"] is True
+    assert c["conclusion"] == "BLOCKED" and c["provisional"] is False
     assert c["latest_analysis_id"].endswith("-analysis")
     assert c["latest_version"] is None and c["latest_state"] is None
     assert c["as_of"].endswith("+00:00") and c["lifecycle_stage"] == "post_anchor"

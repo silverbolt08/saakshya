@@ -1,0 +1,1 @@
+{"local":true,"model":"qwen2.5:7b","provider":"ollama","response":{"items":[{"document_id":1,"field_id":"issue.price_band_upper","page":157,"period":"none","row_label":"Cap Price","scale":"none","status":"found","value_as_written":"700.00","verbatim_quote":"Cap Price ₹[●]*\n700.00\n*To be updated at the Prospectus stage."}]}}

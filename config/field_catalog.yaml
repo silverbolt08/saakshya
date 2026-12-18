@@ -217,6 +217,8 @@ fields:
   aliases:
   - Price Band
   - Floor Price
+  row_labels:
+  - Price Range
   category: issue
   unit: INR_per_share
   periods: point_in_time
@@ -238,6 +240,8 @@ fields:
   aliases:
   - Price Band
   - Cap Price
+  row_labels:
+  - Price Range
   category: issue
   unit: INR_per_share
   periods: point_in_time

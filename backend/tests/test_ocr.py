@@ -200,3 +200,15 @@ def test_tessdata_config_rejects_path_with_space(monkeypatch, settings, tmp_path
     )
     with pytest.raises(ValueError, match="space"):
         ocr_mod._tessdata_config()
+
+
+def test_a_text_layer_of_unmapped_glyph_codes_counts_as_scanned():
+    """The Tonbo price-band ads (NSE RATIOS_TONBO.zip) carry a text layer of raw glyph codes
+    ('\\x01\\x02\\x03...') with no character map; it must go to OCR like a scan."""
+    from saakshya.parse.pdf import looks_scanned
+
+    garbage = "\x01\x02\n\x03\x04\x05\x06\x05\x07\x04\x06\x08 \t\n\x0b\x0c\t\r\r\n" * 4
+    assert looks_scanned(garbage)
+    assert looks_scanned("   ")
+    assert not looks_scanned("Price Band: ₹665 to ₹700 per Equity Share of face value ₹2 each")
+    assert not looks_scanned("मूल्य दायरा ₹665 से ₹700 प्रति इक्विटी शेयर, अंकित मूल्य ₹2 प्रत्येक")

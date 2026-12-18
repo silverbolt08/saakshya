@@ -41,19 +41,20 @@ def test_scorecard_json_and_md_written(analysed_db, tmp_path):
     render_outputs(session, "tonbo", provider_name="none", actor="vikram.reviewer", settings=cfg)
     card = sc.build_scorecard(session, cfg, ["tonbo"], determinism=False)
     assert set(card) == {"generated_at", "gold_verified", "cases"}
-    assert card["gold_verified"] == {"tonbo": False}
+    assert card["gold_verified"] == {"tonbo": True}
     items = card["cases"]["tonbo"]["items"]
     assert [i["id"] for i in items] == EXPECTED_IDS
     assert all(set(i) == {"id", "rubric", "label", "value", "target", "status", "detail"} for i in items)
     assert not [i for i in items if i["value"] == "check crashed"], items
     by = {i["id"]: i for i in items}
-    assert by["extraction"]["status"] == "info" and "UNVERIFIED GOLD" in by["extraction"]["label"]
+    # the repo gold is hand-verified, so extraction is held to its target (pass or fail, never info)
+    assert by["extraction"]["status"] in ("pass", "fail") and "UNVERIFIED" not in by["extraction"]["label"]
     assert by["recalc"]["status"] == "pass" and by["audit_chain"]["status"] == "pass"
     jpath, mpath = sc.write_scorecard(card, tmp_path / "eval")
     assert json.loads(jpath.read_text(encoding="utf-8")) == card
     md = mpath.read_text(encoding="utf-8")
     assert "## Case: tonbo" in md and "| Rubric | Item | Value | Target | Status |" in md
-    assert "UNVERIFIED GOLD" in md and md.count("| PASS |") + md.count("| FAIL |") + md.count("| INFO |") == 12
+    assert "UNVERIFIED GOLD" not in md and md.count("| PASS |") + md.count("| FAIL |") + md.count("| INFO |") == 12
 
 
 def test_missing_outputs_fail_instead_of_crashing(analysed_db):

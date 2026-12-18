@@ -379,6 +379,19 @@ def test_residency_item_detects_a_cme_number_and_synthetic_marker(resdb):
     assert residency_item(session, "tonbo", cfg).status == "pass"
 
 
+def test_residency_item_ignores_a_cme_sized_count_read_from_a_public_page(resdb):
+    """Tonbo's anchor letter lists 38 anchor investors; 38 is also a synthetic CME holding.
+    The CME holds crore amounts only, so an answer for a count field cannot carry one."""
+    session, cfg = resdb
+    cfg.replay_dir.mkdir(parents=True, exist_ok=True)
+    item = {"field_id": "anchor.anchor_investor_count", "value_as_written": "38"}
+    (cfg.replay_dir / "a.json").write_text(json.dumps({"response": {"items": [item]}}))
+    assert residency_item(session, "tonbo", cfg).status == "pass"
+    item = {"field_id": "issue.total_issue_size_at_upper", "value_as_written": "742"}  # a crore amount
+    (cfg.replay_dir / "a.json").write_text(json.dumps({"response": {"items": [item]}}))
+    assert residency_item(session, "tonbo", cfg).status == "fail"
+
+
 def _pair(chosen="average", alt_matches=False, chosen_matches=True):
     def cc(matches):
         return CrossCheck("financial.ronw", "9.2", "9.75", matches,
