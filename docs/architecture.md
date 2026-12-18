@@ -72,7 +72,8 @@ Stage notes:
   filings, price-band ads and ratings 2, anchor 3, policy and CME 4, snapshots 5). Values that
   disagree beyond `config/materiality.yaml` become CONFLICT with no resolved value; dependent
   metrics are blocked. Any MANUAL_REVIEW rule makes the conclusion BLOCKED; otherwise any FAIL
-  makes it BREACH; otherwise CLEAR. It is provisional while the rules are unsigned.
+  makes it BREACH; otherwise CLEAR. It is marked provisional whenever the rules file is not
+  signed off (the repo's rules were signed off on 2026-12-18).
 - **Render.** Outputs go to `storage/outputs/<slug>/v<N>/` and are never overwritten. Each render
   writes a full pack and a masked pack for viewers.
 

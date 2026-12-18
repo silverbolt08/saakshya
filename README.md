@@ -150,44 +150,45 @@ path, what appears on screen and a screenshot from [docs/demo-screens/](docs/dem
 From `saakshya eval all` on both cases (provider `replay`, the recorded `qwen2.5:7b` run), and
 from [docs/bakeoff.md](docs/bakeoff.md).
 
-> **The gold sets are UNVERIFIED.** Both answer keys were pre-filled from the prospectus pages
-> independently of the pipeline, but no person has hand-checked them yet (`verified_by: null`).
-> Extraction accuracy below measures agreement with an unverified key, so the scorecard shows it
-> as INFO, not PASS.
+Both answer keys were hand-verified by the user on 2026-12-18, so extraction accuracy is now
+scored against the 95% target and shows FAIL: recall is the honest weak side. The policy rules
+were signed off the same day.
 
 | Rubric | Item | Tonbo (mainboard) | Govindah (SME) |
 |---|---|---|---|
-| Extraction accuracy | Accuracy vs UNVERIFIED gold | 79.1% (117/148), INFO | 33.9% (20/59), INFO |
-| Extraction accuracy | Usable values that are wrong | **0** (99/99 usable correct) | **0** (3/3) |
-| Numerical accuracy | Working formulas recomputed independently | 133, 0 mismatches; masked 116, 0 | 40, 0 mismatches; masked 24, 0 |
+| Extraction accuracy | Accuracy vs the verified answer key | 78.4% (116/148), FAIL | 37.3% (22/59), FAIL |
+| Extraction accuracy | Usable values that are wrong | **0** (99/99 usable correct) | **0** (4/4) |
+| Numerical accuracy | Working formulas recomputed independently | 144, 0 mismatches; masked 122, 0 | 32, 0 mismatches; masked 32, 0 |
 | Numerical accuracy | Metrics agree with the prospectus's own figure | 100% (10/10) | nothing to cross-check, INFO |
-| Traceability | Cited quotes found on their page | 100% (113/113) | 100% (39/39) |
-| Traceability | IC note lines trace to a page holding the quote | 100% (43/43) | 100% (26/26) |
-| Policy compliance | Rules evaluated; every flag has an exception | 10/10; 4/4 | 10/10; 6/6 |
-| Completeness | IC note sections populated (Recommendation excluded) | 100% (9/9) | 100% (9/9) |
-| Productivity | Time saved vs a 16 h manual first draft (assumed baseline) | 99.98% (replay run) | 99.99% (replay run) |
+| Traceability | Cited quotes found on their page | 100% (114/114) | 100% (42/42) |
+| Traceability | IC note lines trace to a page holding the quote | 100% (47/47) | 100% (23/23) |
+| Policy compliance | Rules evaluated; every flag has an exception | 10/10; 2/2 | 10/10; 9/9 |
+| Completeness | IC note sections populated (Recommendation excluded) | 100% (9/9) | 88.9% (8/9), FAIL: every Risks line rests on a value under review |
+| Productivity | Time saved vs a 16 h manual first draft (assumed baseline) | 99.98% (replay run) | 99.98% (replay run) |
 | Data governance | Confidential data never reaches a non-local model | 3/3 checks | 3/3 checks |
 | Auditability | Audit chain verifies; no maker approved their own version | pass; pass | pass; pass |
 | Demo reliability | Two replay runs give identical content | identical | identical |
-| **Scorecard** | | **12 pass, 1 info, 0 fail** | **11 pass, 2 info, 0 fail** |
+| **Scorecard** | | **12 pass, 0 info, 1 fail** | **10 pass, 1 info, 2 fail** |
 
 How to read it:
 
 - **Recall is the weak side; wrong-but-trusted values are zero.** On Tonbo, rules alone get 111
-  of 148 with no wrong value; adding the local model gets 117–118. Every wrong value lands in
-  *review*, where a person sees it. On the SME case recall is low (20/59). Its restated tables
-  use a bare-date stub column that breaks row parsing; the fix touches the column model shared
-  with gate 3 and was parked to protect Tonbo's zero usable-wrong.
+  of 148 with no wrong value; adding the local model gets 116–118 depending on the run. Every
+  wrong value lands in *review*, where a person sees it. On the SME case recall is low (22/59).
+  Its restated tables use a bare-date stub column that breaks row parsing; the fix touches the
+  column model shared with gate 3 and was parked to protect Tonbo's zero usable-wrong.
 - **Productivity is measured on a replay run** (Tonbo pipeline about 11 s), so 99.98% flatters
   it. A live run with the local 7B model takes about 28 minutes to extract Tonbo and about 25
   more to draft the narrative; against the assumed 16-hour manual baseline that is still about
   94% saved. The baseline (two analyst-days) is an assumption in `config/eval.yaml`; substitute
   your own.
-- **Tonbo's policy conclusion is BLOCKED (provisional, rules unsigned).** IP/EQ/4.2.1 (rating),
-  4.2.2 (size), 4.2.4 (free float) and 4.2.5 (holding) need MANUAL_REVIEW: the price band, the
-  promoters' post-issue holding and a rating rationale are not in our evidence pack. 4.3.1
-  (industry exposure) passes near the limit at a ₹10 crore bid (38 + 10 = 48 ≤ 50) and fails at
-  ₹15 crore (53). Govindah is also BLOCKED.
+- **Tonbo's policy conclusion is BLOCKED.** The price band (₹665–700) now comes from NSE's
+  security-parameters sheet, so IP/EQ/4.2.2 (size: market cap ₹4,009.75 crore at the cap
+  against ₹2,000 crore) and 4.2.5 (holding: 0.25% at a ₹10 crore bid) pass. Two rules still
+  need a person: 4.2.1 (rating: the Offer is unrated, and no rating rationale is in the pack)
+  and 4.2.4 (free float: the promoters' post-issue holding is not read yet). 4.3.1 (industry
+  exposure) passes near the limit at a ₹10 crore bid (38 + 10 = 48 ≤ 50) and fails at ₹15 crore
+  (53). Govindah is also BLOCKED.
 - **A live New IPO run, measured (2026-12-17).** The Govindah prospectus (432 pages) uploaded
   through the New IPO page as `govindah-live`, with `qwen2.5:7b` on a laptop: register 0 s, read
   and OCR 1 min 51 s, extract and verify 50 min 55 s, analyse 11 s, write the outputs 6 min 36 s,
@@ -198,7 +199,7 @@ How to read it:
 - The Docker stack builds its scorecard with `--no-determinism` to start faster, so its dashboard
   lacks the last row; the rest matches.
 
-Model bake-off (Tonbo, UNVERIFIED gold): rules only 111/148; rules + `qwen2.5:7b` 118/148
+Model bake-off (Tonbo, verified gold): rules only 111/148; rules + `qwen2.5:7b` 116–118/148
 (live run 1,707 s). Gemini: **not run**, no API key configured. Details in
 [docs/bakeoff.md](docs/bakeoff.md).
 
@@ -275,16 +276,18 @@ one. GitHub Actions runs the same steps as `scripts/ci.ps1` (`.github/workflows/
 
 ## Limitations (read before judging)
 
-- **Unverified gold sets.** Neither answer key has been hand-checked; every accuracy figure is
-  provisional.
-- **Missing Tonbo public files.** The anchor allocation intimation, the NSE issue-information
-  and post-anchor pages, and the Financial Express and Jansatta price-band ads could not be
-  fetched without a browser; no rating rationale was found. So price band, issue size, market
-  cap and P/E are missing, and so are the cross-document conflicts (for example ₹852.18 vs
-  ₹852.09 crore issue size) and the Hindi price-band OCR the spec planned to show. The conflict
-  resolver is built and tested but has no real conflict to show.
-- **Unsigned policy.** The policy rules are transcribed but not signed off, so every conclusion
-  is marked provisional.
+- **Small answer keys.** Both keys are hand-verified (2026-12-18), but they are small: 148
+  entries for Tonbo, 59 for Govindah. Extraction accuracy is below the 95% target on both
+  (the scorecard says FAIL), while no wrong value has been marked usable on either.
+- **Tonbo evidence pack.** The anchor allocation letter (BSE), NSE's pre- and post-anchor
+  security-parameter sheets, and the Financial Express and Jansatta price-band ads were added
+  on 2026-12-18 (sources and hashes in `data/cases/tonbo/ACQUISITION.md`). No rating rationale
+  was found, so IP/EQ/4.2.1 stays with a person. The ads are image-only scans read by OCR; the
+  pipeline takes the price band from the NSE sheet, not the ads. No cross-document conflict
+  turned up, so the conflict resolver is built and tested but has no real conflict to show.
+- **Signed-off policy, synthetic content.** The policy rules were signed off by the user on
+  2026-12-18, so conclusions are no longer marked provisional. The policy itself is synthetic
+  (below).
 - **Synthetic bank data.** The investment policy extract and the CME (capital market exposure)
   summary are fictional, watermarked "SYNTHETIC – FOR PROTOTYPE", and name no real bank. The
   demo users are fictional too.
@@ -298,7 +301,7 @@ one. GitHub Actions runs the same steps as `scripts/ci.ps1` (`.github/workflows/
   the local 7B model; a second run waits with a 409 until the first ends. A new case has no
   answer key, and its bank-industry mapping is unconfirmed, so the industry-limit rule goes to
   manual review.
-- **Low SME recall** (20/59 on Govindah), for the parsing reason above.
+- **Low SME recall** (22/59 on Govindah), for the parsing reason above.
 - **Viewer masking covers numbers, not free text.** Comments and override reasons are shown to
   viewers as written; whether they should be masked is a policy decision left to the bank.
 - **No backup video yet.** [docs/demo-screens/](docs/demo-screens/) holds the screenshot sequence.

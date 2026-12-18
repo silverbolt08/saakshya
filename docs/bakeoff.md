@@ -1,11 +1,11 @@
 # Extraction bake-off (Tonbo Imaging RHP)
 
-**UNVERIFIED GOLD. The answer key has 148 entries pre-filled from the RHP and not yet hand-checked by a person. Every figure below is provisional: it measures agreement with an unverified key, not with the truth.**
+**Gold verified 2026-12-18.** The user checked both answer keys (Tonbo 148 entries, Govindah 59) and marked them verified. The sections below were written before that, against the same entries while they were still unverified, and keep their wording as a record; the entries did not change when they were verified, so those figures stand. The latest figures, scored against the verified keys, are in "Verified gold and the new Tonbo documents" at the end.
 
 ## What is being measured
 
 - **RHP**: the Red Herring Prospectus, the company's offer document (554 pages for Tonbo). Saakshya reads it and fills about 190 fields.
-- **Gold set**: the answer key, hand-built from the prospectus (148 entries), awaiting the user's own check. Until then it is unverified.
+- **Gold set**: the answer key, hand-built from the prospectus (148 entries) and verified by the user on 2026-12-18.
 
 Each field gets a status:
 
@@ -81,3 +81,42 @@ The replay run re-serves the recorded ollama answers, so its scores match the la
 - The rule extractors were written against Tonbo's wording. On this RHP they find only the bid dates and the face value (after two small fixes in this task: "Bid / Issue Opens On:" and "₹ 10/- each"). The capital-structure, offer-table and restated-table rules do not fire: the restated statements write column dates as `30-06-2026` (not recognised as a period column), the capital structure says "Share Capital prior to the Issue ... having face value", and the share counts use Indian grouping in a different table shape. Widening them is real work, not a tweak, so it is listed, not done.
 - 35 of the model's 39 values stop at review because gate 3 cannot place them in a period column for the same reason (most are correct: net worth, RoNW, inventories, reserves).
 - The period list was wrong before a fix in this task: `case_periods` chose the stub from as_of alone (Q2FY2027 for as_of 10-Dec), but this RHP's latest results are June 30 (an RHP may carry results up to six months old). The stub is now the latest eligible quarter the restated statements actually print (Q1FY2027 here; Tonbo unchanged).
+
+## Verified gold and the new Tonbo documents (2026-12-18)
+
+Both answer keys were marked verified by the user on 2026-12-18, so the scorecard now scores
+extraction against the 95% target (FAIL on both cases) instead of showing it as INFO.
+
+**Tonbo gained five public documents** (fetched in a browser; sources and hashes in
+`data/cases/tonbo/ACQUISITION.md`): the BSE anchor allocation letter, NSE's pre- and post-anchor
+security-parameter sheets, and the Financial Express and Jansatta price-band ads. Three changes
+came with them:
+
+- **OCR for glyph-code text layers.** The two ads are image-only scans whose text layer is raw
+  glyph codes (`\x01\x02…`, no character map). The parser counted that as text and skipped OCR;
+  a page whose text is mostly control or private-use characters now counts as scanned
+  (`saakshya/parse/pdf.py`, `looks_scanned`). Each ad now reads as about 84,000 characters of
+  English or Hindi.
+- **Price band from the exchange sheet.** A new rule extractor, `price_range`, reads "Price
+  Range Rs. 665 to Rs. 700 per Equity Share" from an exchange filing or price-band ad (never the
+  RHP, which prints [●]). Tonbo's band is now usable at ₹665 / ₹700 from both NSE sheets, so
+  IP/EQ/4.2.2 (size) and 4.2.5 (holding) pass instead of waiting for a person.
+- **Prompts number documents within the case.** A prompt used to label pages with the database
+  id of their document, so adding documents to Tonbo shifted every Govindah id and broke its
+  recordings. Prompts now say DOCUMENT 1, 2, 3… within the case, and the answer maps back to the
+  real id. Tonbo's ids were already 1–10, so its recordings stand; Govindah was re-recorded in
+  full with `qwen2.5:7b` (74 min 12 s).
+
+| Case | Run | Correct | Usable-wrong | Review-wrong | Missed | n | Status counts |
+|---|---|---|---|---|---|---|---|
+| Tonbo | replay `20261218T120648Z` | **116** (78.4%) | **0** | 6 | 26 | 148 | usable 101, review 13, missing 75 |
+| Govindah | replay `20261218T132200Z` | **22** (37.3%) | **0** | 5 | 32 | 59 | usable 5, review 37, missing 139 (record run) |
+
+Tonbo moved 117 → 116: the new pages changed what some prompts contain (new routed pages for
+anchor and issue fields), and the model's answers moved with them; `anchor.anchor_amount`
+(₹255.36 crore, review) and the price band are new. Govindah moved 20 → 22 on a full
+re-record: this is the model's run-to-run variance on changed prompt text, not a fix aimed at
+Govindah. Usable-wrong stays 0 on both.
+
+Recordings that only the old document ids used are left in `data/replay/ollama/`; they are
+never matched and hold public pages only.

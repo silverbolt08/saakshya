@@ -65,10 +65,11 @@ Version numbers: a fresh Docker stack starts each case at **v1**, so the regener
 ## 4. Conflict, then a correction (0:50)
 
 - **Do:** tab **Conflicts**.
-- **See:** an empty list. **Neither case has a real cross-document conflict** in the evidence
-  we hold: the documents that would disagree with the RHP (the anchor intimation, the NSE
-  pages, the price-band ads) are not in the pack yet. We do not fabricate one. The resolver
-  (side-by-side candidates, a required rationale, audited) is covered by tests only.
+- **See:** an empty list. **Neither case has a real cross-document conflict.** Tonbo's pack now
+  holds the anchor allocation letter, both NSE security-parameter sheets and the two price-band
+  ads, and none of what was read from them disagrees with the RHP (the NSE sheets give the same
+  ₹665–700 band). We do not fabricate one. The resolver (side-by-side candidates, a required
+  rationale, audited) is covered by tests only.
 - **Do instead, the correction flow:** **Fields** → filter `top_customer` → row **FY2026**.
   It shows **98.17** in **Review**.
 - **Say:** "The extractor took 98.17 from the June 2026 quarter column. The FY2026 figure on the same row
@@ -88,12 +89,17 @@ Version numbers: a fresh Docker stack starts each case at **v1**, so the regener
 ## 5. Policy (1:00)
 
 - **Do:** tab **Policy**.
-- **See:** the banner **BLOCKED (provisional – rules not signed off)**.
+- **See:** the banner **BLOCKED**. The rules are signed off, so the conclusion is no longer
+  marked provisional.
   - IP/EQ/4.2.1 rating: **Manual review**. The RHP says Tonbo's bank facilities are rated by
     Crisil, but the Offer itself is unrated and no rating rationale is in the pack; whether that
     satisfies the rule is a person's call.
-  - IP/EQ/4.2.2 size and 4.2.4 / 4.2.5: **Manual review**, because the price band and the
-    promoters' post-issue holding are missing (the price-band ad is not in the pack).
+  - IP/EQ/4.2.2 size: **Pass**. Market capitalisation at the ₹700 cap is ₹4,009.75 crore
+    against the ₹2,000 crore floor. The price band comes from NSE's security-parameters sheet
+    (page 1, "Price Range Rs. 665 to Rs. 700 per Equity Share").
+  - IP/EQ/4.2.5 holding: **Pass** (0.25% of post-issue equity at a ₹10 crore bid, under 1%).
+  - IP/EQ/4.2.4 free float: **Manual review**, because the promoters' post-issue holding is
+    not read yet.
   - IP/EQ/4.2.3 profitability: **Pass**, with the Q1FY2027 interim loss of −17.74 crore flagged.
   - IP/EQ/4.3.1 industry exposure: **Pass, near limit**: 38 existing + 10 proposed = 48 against
     50; gauge at 96.00%, headroom 2. Limits 4.4.1–4.4.3 pass (40.00%, 74.00%, 75.20%).
@@ -143,11 +149,14 @@ Version numbers: a fresh Docker stack starts each case at **v1**, so the regener
 ## 8. Scorecard on both cases, and masking (0:45)
 
 - **Do:** **Dashboard** of Tonbo, then back → Govindah Nutrition → **Dashboard**.
-- **See:** the rubric scorecard. Tonbo: 12 pass, 1 info, 0 fail. Govindah: 11 pass, 2 info,
-  0 fail. The extraction rows are **info, not pass**: the gold sets are not hand-verified yet
-  (Tonbo 79.1%, 117/148; Govindah 33.9%, 20/59). In both, no wrong value was ever marked usable.
-- **Say:** "The second case is an SME issue written differently. Recall drops, but nothing wrong
-  slips through as usable, and it says so."
+- **See:** the rubric scorecard. Tonbo: 12 pass, 1 fail. Govindah: 10 pass, 1 info, 2 fail.
+  The answer keys are hand-verified, so extraction is scored against the 95% target and fails
+  on both (Tonbo 78.4%, 116/148; Govindah 37.3%, 22/59). Govindah's note also has one section
+  (Risks) whose every line rests on a value still under review. In both, no wrong value was
+  ever marked usable.
+- **Say:** "The scorecard grades us against our own targets and shows where we fall short.
+  The second case is an SME issue written differently. Recall drops, but nothing wrong slips
+  through as usable, and it says so."
 - The Docker stack builds its scorecard with `--no-determinism` to start faster, so it lacks
   the "two replay runs are identical" row; `saakshya eval all` adds it.
 - **Do:** sign out → `nina.viewer` → Tonbo → **Policy**.

@@ -16,7 +16,7 @@ Product: **Saakshya** (साक्ष्य, "evidence"), tagline "Every number
 ## How to run (Windows; uv is not on PATH, so use `python -m uv`)
 ```
 cd backend
-python -m uv run pytest -q              # 1336 passed, 1 skipped (Hindi OCR) as of 2026-12-18 (run with SAAKSHYA_STORAGE_DIR unset)
+python -m uv run pytest -q              # 1341 passed, 1 skipped (Hindi OCR) as of 2026-12-18 (run with SAAKSHYA_STORAGE_DIR unset)
 python -m uv run saakshya extract tonbo --provider replay   # offline replay of the recorded qwen2.5:7b run (~7 s)
 python -m uv run saakshya eval extraction tonbo --include-unverified   # score vs gold (gold unverified)
 python -m uv run saakshya groundtruth check tonbo   # Phase 1 configs + gold set
@@ -40,16 +40,16 @@ LLM: Ollama 0.40 installed (`%LOCALAPPDATA%/Programs/Ollama/ollama.exe`, model q
     - The 14-Oct 23:02 UTC capture is 10.5 h after as_of.
     - The 19-Oct capture has the anchor figures and would be admissible at the `bidding` stage.
     - Method: Wayback `id_` raw HTML, then headless Edge `--print-to-pdf` with scripts disabled. The replayed page errors.
-  - [ ] `public/anchor_intimation.pdf`: the BSE/NSE announcement from about 14-Oct-2026. The exchange sites are script-rendered, so the user must fetch it in a browser.
-  - [ ] `public/nse_issue_information.pdf` and `public/nse_post_anchor_parameters.pdf`: from NSE, same problem.
-  - [ ] `public/price_band_ad_financial_express.pdf` and `public/price_band_ad_jansatta.pdf`: from the newspapers' online print-edition archives, about 10–12 Oct 2026. Not on the company site.
+  - [x] `public/anchor_intimation.pdf` (BSE anchor allocation letter, 14-Oct-2026), fetched 2026-12-18 in the in-app browser.
+  - [x] `public/nse_issue_information.pdf` and `public/nse_post_anchor_parameters.pdf` (NSE PRE/POSTANCHOR_PARAMETERS_TONBO.pdf), fetched 2026-12-18.
+  - [x] `public/price_band_ad_financial_express.pdf` and `public/price_band_ad_jansatta.pdf` (from NSE's RATIOS_TONBO.zip, 12-Oct-2026, image-only scans read by OCR), fetched 2026-12-18. Sources and hashes in ACQUISITION.md.
   - [ ] `public/rating_rationale.pdf`: none found at CRISIL, ICRA, CARE or India Ratings. It is optional. The RHP itself (PDF p.75, risk factor 49) says Tonbo's bank facilities are rated BBB+/Stable (long term) and A2 (short term) by Crisil Ratings Limited; the Offer itself is unrated (p.108). Whether a bank-facility rating satisfies IP/EQ/4.2.1, and whether the rationale may be used under its licence, are judgement calls for a person.
   - [x] `hin.traineddata` installed 2026-12-10 (user approved) into the user tessdata folder above.
   - [x] Trial section map on the real RHP (throwaway DB): `toc`, offset +5, **30/32 found**, which meets the "at least 25" target. Details are in ACQUISITION.md.
     - `mdna` was missed because the PDF's apostrophe extracts as U+FFFD. Plan 2 must normalise U+FFFD and curly punctuation.
     - `summary_of_offer_document` is genuinely absent from this RHP.
-  - [ ] Run `saakshya seed tonbo` once all required files exist (the full seed refuses while any are missing).
-  - [ ] Pre-fill about 80 `ground_truth.yaml` entries straight from the RHP pages, with `verified_by: null`. The user then verifies them, which takes about 2–3 hours; at least 75 must be scorable.
+  - [x] `saakshya seed tonbo` (full) registers 10 documents; only the optional rating rationale is missing.
+  - [x] Gold set pre-filled (148 entries) and verified by the user on 2026-12-18.
 - **Idea deck:**
   - The submitted deck is `pitch/Saakshya_Idea_Deck.pptx`, 12 slides. The user made it, and it is now the roadmap.
   - `pitch/Pramaan_Idea_Deck.pptx` and `pitch/build_deck.js` are the earlier 10-slide draft, kept for reference. Its visual direction is in `pitch/VISUAL_DIRECTION.md`.
@@ -108,14 +108,23 @@ LLM: Ollama 0.40 installed (`%LOCALAPPDATA%/Programs/Ollama/ollama.exe`, model q
   - **Second live run:** Mehta Hitech RHP (SEBI, 610 pp, 1 Dec 2026) as `mehta-hitech-live` (scratch storage, qwen2.5:7b): succeeded in 53 min 46 s (extract 48 min 46 s, render 2 min 37 s); 16 usable / 49 review / 124 missing; EBITDA FY2026 ₹19.893 Cr checked against RHP p.220; verify-audit ok (35 events).
   - **Rule-reading fixes from that run:** `clean_label` strips list markers ("I. ", "IX. ", "(a) "); `unit_scale` ignores a face-value / per-share parenthetical; catalog `row_labels` (rule extractors + gate 3 only, never prompts or routing — guarded by a test) add "Profit for the period/year" etc. Mehta rule-found fields 2 → 11. Tonbo replay unchanged (117/148). Govindah: the unit fix changes some page headers the model sees, so its changed prompts were re-recorded with qwen2.5:7b (record mode only calls the model on a miss); replay 23 → 20/59 (RoNW ×3 lost, usable-wrong 0) — honest variance, documented in docs/bakeoff.md fix round 2.
   - **Tests:** backend 1336 passed, 1 skipped; frontend 111 (Vitest); Playwright smoke 1 passed on a fresh Docker stack (2026-12-18, after fix round 2; stack scorecard tonbo 11 pass / 1 info, govindah 10 pass / 2 info, 0 fail).
+- **Verified gold, signed policy, Tonbo documents (2026-12-18, commit d480247 on `saakshya-ui`):**
+  - The user verified both answer keys (every entry `verified_by: silverbolt08`, `verified_at: 2026-12-18`) and signed off `config/policy_rules.yaml`; conclusions are no longer "provisional". Tests pin the signed/verified state (an unsigned copy still gives provisional).
+  - The user ruled that viewers see comments and override reasons as written; masks apply to DCM-only values (`docs/phase4-rulings.md`).
+  - Tonbo's five missing public files were fetched in the in-app browser (BSE anchor letter; NSE pre/post-anchor security parameters; FE and Jansatta price-band ads from NSE's RATIOS_TONBO.zip). Hashes and URLs in `data/cases/tonbo/ACQUISITION.md`; manifest has their doc_date/source_url.
+  - Parser: `looks_scanned` in `saakshya/parse/pdf.py` also treats a text layer that is mostly control/private-use characters (glyph codes, as in the ads) as scanned, so it is OCR'd.
+  - Rule `price_range` (exchange filing or price-band ad only, never the RHP): Tonbo band ₹665–700 usable → IP/EQ/4.2.2 PASS (market cap 4,009.75 ≥ 2,000) and 4.2.5 PASS (0.25%). 4.2.1 (no rating) and 4.2.4 (promoter post-issue holding not read) stay MANUAL_REVIEW; conclusion BLOCKED.
+  - Prompts label documents by their number within the case (`_case_numbers` in `extract/llm_extract.py`), and answers map back (`cited_as` keeps the number written). Recordings no longer depend on seed order. Tonbo's ids were already 1–10 (fixtures unchanged); Govindah re-recorded in full (74 min).
+  - Residency check (b) compares CME numbers only with answers of INR_crore fields (Tonbo's 38 anchor investors = synthetic CME holding 38). Viewer-mask test sweep skips ISO timestamps (microseconds made it flaky).
+  - **Results (replay, verified gold):** Tonbo 116/148 (78.4%), usable-wrong 0, usable 101 / review 13 / missing 75; Govindah 22/59 (37.3%), usable-wrong 0. Scorecard: tonbo 12 pass / 1 fail (extraction); govindah 10 pass / 1 info / 2 fail (extraction; completeness 8/9 — every Risks line rests on a value under review). Docker stack (no determinism row) matches; `eval all` exits 1 and the entrypoint tolerates it.
+  - No real cross-document CONFLICT even with the new documents. Demo correction (`risk.top_customer_concentration` FY2026 98.17, review) unchanged.
+  - Old Govindah recordings keyed on database ids remain in `data/replay/ollama/` (never matched; public pages only).
+  - **Tests:** backend 1341 passed, 1 skipped; frontend 111; Playwright smoke 1 passed on a fresh Docker stack (2026-12-18).
 - **User to-do (current, consolidated):**
-  1. Hand-verify both gold sets (`data/cases/{tonbo,govindah}/ground_truth.yaml`, with each `GROUND_TRUTH_NOTES.md`). Check the row and period column by eye. At least 75 Tonbo entries must be verified.
-  2. Sign off the policy rules in `config/policy_rules.yaml`, or leave them unsigned (conclusions stay "provisional").
-  3. Fetch the missing Tonbo public files in a browser: anchor intimation, NSE issue information and post-anchor parameters, the Financial Express and Jansatta price-band ads (rating rationale optional). Price band, issue size, market cap and P/E stay out of the gold set until the price-band ad arrives.
-  4. Decide whether free-text comments and override reasons should be masked for viewers (today they are shown as written) — a policy call.
-  5. Record the backup demo video by following `docs/demo-script.md` on a fresh stack (the PNGs in `docs/demo-screens/` are the fallback).
-  6. Optional: put `GEMINI_API_KEY=...` in `backend/.env` for the Gemini bake-off row and likely better narrative.
-  7. The real repo `storage/` is on an old schema (predates the Phase 3–4 tables): delete it and re-seed (`saakshya users sync`, then seed/extract/analyse/render per case; Tonbo needs `seed --allow-missing`), or just use Docker.
+  1. Record the backup demo video by following `docs/demo-script.md` on a fresh stack (the PNGs in `docs/demo-screens/` are the fallback; screens predate the signed policy and new Tonbo documents). The user will do this when everything else is done.
+  2. Optional, also deferred by the user: put `GEMINI_API_KEY=...` in `backend/.env` for the Gemini bake-off row and likely better narrative.
+  3. The real repo `storage/` is on an old schema (predates the Phase 3–4 tables): delete it and re-seed (`saakshya users sync`, then seed/extract/analyse/render per case), or just use Docker.
+  4. Decide when to merge `saakshya-ui` into `main` (the user chose to keep it on the branch for now).
 
 ## Conventions (binding)
 - **Field and value formats:**
